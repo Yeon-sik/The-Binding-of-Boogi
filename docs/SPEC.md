@@ -2,9 +2,9 @@
 
 ## 1. 문서 목적
 
-이 문서는 `GOAL.md`를 실제 코드로 구현하기 위한 **공유 기술 명세**다.
+이 문서는 `docs/GOAL.md`를 실제 코드로 구현하기 위한 **공유 기술 명세**다.
 
-`GOAL.md`가 "무엇을 만드는가"를 정의한다면, 이 문서는 다음을 정의한다.
+`docs/GOAL.md`가 "무엇을 만드는가"를 정의한다면, 이 문서는 다음을 정의한다.
 
 - 어떤 실행 환경을 사용하는가
 - 서버와 클라이언트의 책임은 무엇인가
@@ -19,6 +19,17 @@
 ---
 
 ## 2. 기준 환경
+
+### 경로 기준
+
+```text
+저장소 루트: Network-Game/
+Java 프로젝트 루트: Network-Game/FinalGame/
+문서 내 상대 경로의 기준: 저장소 루트
+Java 소스 경로: FinalGame/src/
+강의자료 경로: lecture/
+공유 문서 경로: docs/
+```
 
 ### Language
 
@@ -70,7 +81,7 @@ Blockchain-inspired 무결성 계층을 구현할 때는 Java 표준 라이브�
 
 ## 3. Architecture
 
-기본 구조는 다음과 같다.
+최종 목표 구조는 다음과 같다. 각 책임은 해당 Phase에서 구현하며 Ledger/Hash 계층은 Phase 10에 추가한다.
 
 ```text
 ┌──────────────┐
@@ -102,8 +113,9 @@ Blockchain-inspired 무결성 계층을 구현할 때는 Java 표준 라이브�
 ```text
 Client는 행동을 요청한다.
 Server는 행동을 검증하고 상태 변경을 확정한다.
-Server는 확정된 변경을 Ordered Event로 기록한다.
-Server는 승인 Event와 상태를 Client에게 배포한다.
+Server는 Phase 5부터 현재 기능의 최소 검증 후 상태를 확정한다.
+Server는 Phase 9에서 Ledger 대상 승인 변경을 Ordered Event로 순서화한다.
+Server는 확정 상태와 승인 Event를 Client에게 배포한다.
 Client는 승인된 Event/State를 적용한다.
 ```
 
@@ -126,21 +138,26 @@ Client는 승인된 Event/State를 적용한다.
 - 클라이언트별 통신 Thread 관리
 - 한 클라이언트에게 받은 데이터를 다른 클라이언트에 전달
 
-### 게임 단계 이후
+### 게임 단계 — Phase 5~8
 
 - 게임 명령 해석
+- 연결에 배정한 플레이어와 요청의 `playerId`가 일치하는지 확인
+- 현재 기능에 필요한 형식·값·상태 조건 검증
 - 공유 게임 상태 관리
-- 필요한 상태를 클라이언트에 전달
-- 아이템 획득 등 충돌 가능한 상태를 최종 검증
+- 서버가 확정한 상태를 클라이언트에 전달
 
-### Authority / Ledger 단계 이후
+### Authority 완성 — Phase 9
 
-- 클라이언트의 행동 요청을 검증
-- 승인된 상태 변경에 전역 순서 번호(`sequence`) 부여
-- 승인된 상태 변경을 Event Ledger에 append
+- 아이템 획득 등 충돌 요청을 원자적으로 검증·승인하고 상태 변경
+- Ledger 대상 승인 이벤트에 연속 증가하는 전역 `sequence` 부여
+- 승인 이벤트를 발급 순서대로 각 클라이언트에 배포
+
+### Ledger / Integrity — Phase 10
+
+- Phase 9에서 순서화한 Ledger 대상 승인 이벤트를 Event Ledger에 append
 - 새 Ledger Entry의 `previousHash`를 직전 Entry의 `hash`와 연결
 - SHA-256으로 Entry Hash 계산
-- 승인된 Entry를 모든 관련 클라이언트에 전파
+- 동일 Ledger를 복제하는 모든 클라이언트에 Entry를 sequence 순서대로 전파
 - 서버의 Ledger를 authoritative ledger로 취급
 
 서버는 공유 게임 상태와 승인 이벤트 이력의 **최종 권위자**다.
@@ -159,6 +176,8 @@ Client는 승인된 Event/State를 적용한다.
 - Swing 화면 갱신
 - Ledger 단계에서는 서버가 전송한 승인 Entry를 순서대로 복제
 - Ledger Entry의 `previousHash`와 `hash`를 검증하여 불일치 탐지
+- 같은 sequence의 이벤트를 게임 상태에 이중 적용하지 않음
+- Ledger 비대상 상태는 서버가 전송한 상태 메시지로 반영
 
 클라이언트가 계산한 게임 결과를 authoritative state로 간주하지 않는다.
 
@@ -206,20 +225,56 @@ GameLoop Thread
 
 GameLoop Thread는 Phase 7 이전에 선행 구현하지 않는다.
 
-### Ledger 동시성 규칙
+### 현재 Phase의 공유 자원과 동기화
 
-Ledger append와 authoritative shared state 변경은 서로 다른 ClientService Thread에서 동시에 발생할 수 있다.
+동기화는 현재 Phase에서 실제로 공유되는 자원의 안전성을 위해 최소한으로 도입한다. Phase 4부터 연결 목록과 연결별 송신을, GUI/GameLoop 단계부터 공유 상태 접근을 검토한다. Phase 9~10에서는 승인·순서 부여·Ledger 연결 및 배포 순서의 일관성을 추가로 보장한다. Phase 3에서도 목록 등록·제거 등 공유 접근이 생기면 해당 자원을 보호한다.
 
-따라서 Phase 9 이후에는 다음 불변성을 지켜야 한다.
+| 단계 | 보호할 공유 자원 또는 작업 |
+|---|---|
+| Phase 3~4 | 연결 목록의 추가·삭제와 중계 대상 순회 |
+| Phase 4 | 여러 서비스 Thread가 같은 연결에 보내는 메시지 전체 |
+| Phase 6 | Network Thread와 EDT 사이의 상태 전달; Swing 갱신은 EDT에서 처리 |
+| Phase 7~8 | GameLoop·Network Thread·EDT의 게임 상태 접근과 가시성 |
+| Phase 9 | 충돌 요청 검증·승인·상태 변경·sequence 발급과 실제 배포 순서 |
+| Phase 10 | Ledger append·previousHash 결정·Hash 계산과 Entry 배포 순서 |
 
-```text
-하나의 승인된 게임 이벤트
-→ 하나의 고유한 sequence
-→ 하나의 Ledger Entry
-→ 하나의 결정된 previousHash
+Vector 같은 컬렉션의 개별 메소드 동기화가 추가·삭제·순회 전체를 자동으로 안전하게 만들지는 않는다. 보호 범위는 실제 복합 작업에 맞추고 네트워크 I/O 때문에 목록·게임 상태 전체가 오래 잠기지 않도록 한다. 구체적인 락·상태 전달 방식은 해당 Phase에서 확정한다.
+
+### 연결별 메시지 송신
+
+같은 연결의 Writer를 여러 Thread가 사용하면 메시지 본문·줄바꿈·flush를 포함한 송신 작업 전체가 서로 섞이지 않아야 한다.
+
+```java
+out.write(message);
+out.write("\n");
+out.flush();
 ```
 
-필요한 최소 수준의 동기화(`synchronized` 등)는 이 불변성을 지키기 위해서만 도입한다.
+각 호출의 내부 동기화 여부와 별개로 위 전체 작업을 연결별 공통 송신 경로에서 보호한다. 한 번의 write로 본문과 줄바꿈을 합쳐도 애플리케이션의 이벤트 배포 순서까지 자동으로 보장되지는 않는다.
+
+### Phase 9 — 승인과 순서화
+
+충돌하는 공유 상태의 확인·승인·변경은 원자적으로 처리한다. Ledger 대상 승인 이벤트 하나에 고유한 sequence 하나를 부여하며 발급 순서와 각 클라이언트의 수신 순서가 같아야 한다. Ledger 비대상 승인에는 이 sequence를 소비하지 않는다.
+
+```text
+Ledger 대상 이벤트 승인 → 고유한 sequence → 같은 순서의 배포
+```
+
+sequence를 락 안에서 발급하더라도 락 밖에서 여러 Thread가 따로 송신하면 42가 41보다 먼저 전달될 수 있다. 연결별 송신 락은 메시지 섞임을 막지만 sequence 순서 자체를 결정하지 않는다. 직렬 배포 경로 등으로 실제 송신 순서를 보장하고, 방식은 Phase 9에서 확정한다.
+
+### Phase 10 — Ledger 연결
+
+Phase 9의 순서를 유지하며 다음 불변성을 추가한다.
+
+```text
+Ledger 대상 승인 이벤트 하나
+→ 고유한 sequence 하나
+→ Ledger Entry 하나
+→ 직전 Entry의 hash를 사용하는 previousHash 하나
+→ sequence 순서의 append와 배포
+```
+
+Ledger append·Hash 연결·배포가 여러 서비스 Thread에서 충돌하거나 앞뒤가 바뀌지 않도록 한다. 완성된 체인의 중간 Entry를 임의로 변경하거나 건너뛰지 않는다.
 
 ---
 
@@ -266,9 +321,9 @@ MOVE|P1|120|300
 
 ```text
 MOVE    명령 종류
-P1      플레이어 식별자
-120     x 좌표
-300     y 좌표
+P1      해당 연결에 서버가 배정한 플레이어 식별자
+120     요청 x 좌표
+300     요청 y 좌표
 ```
 
 ### Protocol Rules
@@ -282,6 +337,13 @@ P1      플레이어 식별자
 7. 클라이언트의 게임 명령은 기본적으로 **요청(Request)** 이며, 서버 승인 전에는 최종 상태로 간주하지 않는다.
 8. 서버 승인 이벤트와 클라이언트 요청 메시지를 명확하게 구분한다.
 
+### Phase 5의 MOVE 책임
+
+- 서버가 연결과 플레이어를 대응시키며, 클라이언트가 다른 연결의 `playerId`를 주장하는 요청은 거절한다. 식별자 배정 메시지의 구체 형식은 Phase 5에서 확정한다.
+- 요청의 x/y는 클라이언트가 제안한 좌표다. 서버가 형식·숫자 범위와 현재 기능의 좌표 규칙을 확인하여 확정 좌표를 배포한다.
+- 서버 확정 좌표 메시지는 클라이언트의 MOVE 요청과 방향·의미를 구분한다. 구체적인 결과 메시지 형식, 허용 좌표 범위, 거절 정책은 Phase 5에서 확정한다.
+- Phase 5~8에 필요한 최소 검증을 수행하되, 전역 이벤트 순서화·Ledger·Hash Chain은 후반 Phase까지 구현하지 않는다.
+
 ---
 
 ## 9. Protocol Registry
@@ -294,6 +356,7 @@ P1      플레이어 식별자
 | Plain Text | 양방향 | `<text>` | 2 | Planned |
 | Relay Message | Client → Server → Client | TBD | 4 | Planned |
 | MOVE | Client → Server | `MOVE|playerId|x|y` | 5 | Planned |
+| 서버 확정 이동 상태 | Server → Clients | TBD | 5 | Planned |
 | APPROVED_EVENT | Server → Clients | TBD | 9 | Planned |
 | LEDGER_ENTRY | Server → Clients | TBD | 10 | Planned |
 
@@ -305,7 +368,7 @@ Ledger 메시지의 세부 필드 역시 Phase 10에 도달했을 때 실제 요
 
 ## 10. Authoritative State Rules
 
-Phase 9 이후의 핵심 규칙이다.
+서버가 최종 권위자라는 책임 방향은 Phase 5부터 적용한다. Phase 5~8에서는 현재 명령에 필요한 최소 검증 후 서버 확정 상태를 배포하고, Phase 9에서는 충돌 요청의 원자적 승인과 Ledger 대상 이벤트의 전역 순서화를 완성한다.
 
 ### Client Request
 
@@ -343,7 +406,7 @@ Server:
 - 승인 이벤트 생성
 ```
 
-동일한 공유 자원에 대한 충돌은 서버가 결정한다.
+동일한 공유 자원에 대한 충돌은 서버가 결정한다. Phase 9에서는 상태 확인·승인·상태 변경을 다른 충돌 요청과 섞이지 않는 원자적 작업으로 처리하고, Ledger 대상 승인에 sequence를 발급하여 같은 순서로 배포한다.
 
 ---
 
@@ -367,6 +430,8 @@ PLAYER_DIED
 모든 네트워크 메시지를 Ledger에 기록할 필요는 없다.
 
 단순 Ping, GUI 이벤트, 디버그 메시지가 아니라 **공유 게임 상태를 변경하는 승인 사건**을 주요 기록 대상으로 한다.
+
+Phase 9에서 Ledger 대상 이벤트 집합을 정하고 그 집합에만 Ledger sequence를 발급한다. Phase 10에서도 같은 집합을 빠짐없이 기록한다. 나머지 승인 상태 변경은 서버 상태 메시지로 동기화하며 Ledger sequence를 소비하지 않는다.
 
 ### 11.2 Ledger Entry
 
@@ -393,8 +458,10 @@ stateVersion
 ### 11.3 Sequence
 
 - 서버만 authoritative `sequence`를 발급한다.
-- `sequence`는 승인 이벤트마다 단조 증가한다.
+- `sequence`는 **Ledger 대상 승인 이벤트마다 1씩 연속 증가**한다.
 - 동일 sequence를 두 Entry가 가져서는 안 된다.
+- Ledger에 들어가는 이벤트 집합과 sequence의 발급 범위를 일치시킨다. 승인 이벤트 중 일부만 기록하면서 그 밖의 이벤트에도 같은 sequence를 소비하는 구조는 사용하지 않는다.
+- 전체 상태 버전이나 요청 식별자가 별도로 필요하면 `stateVersion`·요청 ID 등으로 구분하고 Ledger sequence와 혼용하지 않는다.
 
 예:
 
@@ -439,6 +506,10 @@ previousHash = "0"
 
 정확한 값은 Phase 10에서 확정한다.
 
+### 11.6 기록 대상과 순서의 검증
+
+Ledger 대상 이벤트는 승인·sequence 발급·append·배포가 모두 같은 순서를 따라야 한다. 비대상 상태 변경 사이에서도 Ledger sequence는 연속이어야 하며, 같은 Ledger를 복제하는 클라이언트에는 필터링 없이 같은 Entry 순서를 전달한다. 대상 집합과 배포 방식의 구체 구현은 Phase 9~10에서 확정한다.
+
 ---
 
 ## 12. Replicated Ledger Rules
@@ -459,15 +530,17 @@ calculateHash(new) == new.hash
 
 하나라도 맞지 않으면 Ledger가 정상적으로 연속되지 않은 것으로 판단한다.
 
+첫 Entry 또는 재접속 후 시작점에는 별도로 확정한 Genesis·초기화 규칙을 적용한다. 이미 적용한 sequence를 다시 받았을 때 상태를 이중 적용하지 않으며, 중복·불일치·재동기화의 상세 처리 정책은 Phase 10에서 확정한다.
+
+같은 승인 사건이 APPROVED_EVENT와 LEDGER_ENTRY 양쪽으로 전달되는 경우에도 게임 상태 반영은 한 번만 수행한다. Ledger Entry의 검증·복제와 이벤트의 상태 적용 여부는 구분하여 처리한다.
+
 ### 의미
 
-이 검증은 다음을 탐지하기 위한 것이다.
+이 검증은 다음 조건의 불일치를 탐지하기 위한 것이다.
 
-- Entry 누락
-- 순서 뒤바뀜
-- 과거 Entry 변경
-- Payload 변경
-- 잘못된 Hash
+- 후속 Entry를 받았을 때 드러나는 중간 Entry 누락·순서 뒤바뀜
+- Entry 내용·Hash 재계산 또는 previousHash 연결의 불일치
+- 이미 신뢰하는 기존 기록·Chain Head와 비교했을 때의 이력 불일치
 
 ### 중요한 제한
 
@@ -475,16 +548,20 @@ Hash 검증이 서버 자체를 신뢰할 필요가 없게 만들어주는 것�
 
 서버는 여전히 authoritative server다.
 
+Hash Chain은 해시 연결의 불일치와 이미 신뢰하는 기록에 대한 변경을 탐지한다. 내용을 바꾸고 이후 Hash를 모두 다시 계산한 체인도 내부 검증을 통과할 수 있다. 정상적인 접두 이력만 받은 경우에도 기대하는 최종 위치를 모르면 마지막 구간의 누락을 판별할 수 없다.
+
+전체 체인의 재작성이나 마지막 구간의 누락을 판별하려면 신뢰할 수 있는 기존 Chain Head, sequence 등의 비교 기준이 필요하다. Hash Chain 자체는 송신자 인증이나 악의적인 서버의 이력 재작성을 방지하지 않는다. 비교 기준의 보관·전달 방식과 누락 확인 시점은 Phase 10에서 확정하며, 새 인증·서명 기능을 현재 범위에 추가하는 요구는 아니다.
+
 이 구조의 목적은 **탈중앙 합의**가 아니라 **승인된 상태 변경 이력의 연결성과 무결성을 명시적으로 검증**하는 것이다.
 
 ---
 
 ## 13. State Convergence Model
 
-최종적으로 클라이언트들은 서버가 승인한 동일한 상태 변경 순서를 적용하여 같은 공유 상태에 수렴하는 것을 목표로 한다.
+Ledger 대상 상태는 서버가 승인한 동일한 이벤트 순서를 적용하여 재현하고, 나머지 상태는 서버 상태 메시지로 동기화하여 공유 상태에 수렴하는 것을 목표로 한다.
 
 ```text
-Initial State S0
+Ledger 대상 Initial State S0
     │
     ├─ Event #1 → S1
     ├─ Event #2 → S2
@@ -492,7 +569,16 @@ Initial State S0
     └─ ...
 ```
 
-동일한 초기 상태와 동일한 승인 이벤트 순서가 주어진 경우 가능한 한 동일한 공유 상태가 재현되도록 게임 로직을 설계한다.
+Ledger 대상 상태의 재현에는 다음 조건이 필요하다.
+
+- 동일한 초기 상태
+- 동일한 이벤트 적용 규칙과 승인 이벤트 순서
+- 난수·시간 등에 따른 결과를 서버가 확정하여 승인 이벤트에 필요한 결과값을 포함
+- 같은 sequence의 이벤트를 이중 적용하지 않음
+
+Ledger에 기록하지 않는 이동·체력 등의 상태가 있다면 서버 확정 상태 메시지로 동기화한다. 어떤 상태를 Ledger로 재현하고 어떤 상태를 별도 메시지로 동기화할지는 실제 기능에 맞춰 Phase 9~10에서 확정한다. 중요 이벤트만 기록하는 Ledger만으로 전체 게임 상태를 재현한다고 약속하지 않는다.
+
+같은 Ledger와 Chain Head는 이력 일치의 근거이며 상태 적용 코드의 정확성까지 입증하지 않는다. 최종 통합에서는 Ledger 대상 상태 재현과 비대상 상태의 동기화를 각각 검증한다.
 
 실시간 렌더링의 미세한 차이까지 블록체인 방식으로 동기화하려 하지 않는다.
 
