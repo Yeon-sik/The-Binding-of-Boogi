@@ -1,4 +1,6 @@
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.net.ServerSocket;
 import java.net.Socket;
 
@@ -10,8 +12,12 @@ public class GameServer {
 		try(ServerSocket server = new ServerSocket(PORT)) {
 			System.out.println("연결 대기 중: " + PORT);
 			
-			try ( Socket client = server.accept()) {
+			try (Socket client = server.accept()) {
 				System.out.println("접속됨: " + client.getInetAddress());
+				
+				BufferedReader in = new BufferedReader(new InputStreamReader(client.getInputStream()));
+				String message = in.readLine();
+				System.out.println("클라이언트 : " + message);
 			}
 		}
 		
