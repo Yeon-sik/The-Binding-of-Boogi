@@ -1,2 +1,8 @@
 /GameClient.class
 /GameServer.class
+/GameServer$Receiver.class
+/GameClient$Receiver.class
+/ClientReceiver.class
+/ServerReceiver.class
+/GameServer$1.class
+/GameClient$1.class
