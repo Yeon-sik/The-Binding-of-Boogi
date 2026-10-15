@@ -352,8 +352,9 @@ P1      해당 연결에 서버가 배정한 플레이어 식별자
 
 | Command | Direction | Format | Phase | Status |
 |---|---|---|---:|---|
-| Plain Text | Client → Server | `<text>` | 1 | Current |
-| Plain Text | 양방향 | `<text>` | 2 | Planned |
+| Plain Text | Client → Server | `<text>` | 1 | Implemented |
+| Plain Text | 양방향 | `<text>` | 2 | Implemented |
+| Plain Text Echo | Client → Server → 같은 Client | `<text>` (UTF-8, 줄바꿈 구분) | 3 | Current |
 | Relay Message | Client → Server → Client | TBD | 4 | Planned |
 | MOVE | Client → Server | `MOVE|playerId|x|y` | 5 | Planned |
 | 서버 확정 이동 상태 | Server → Clients | TBD | 5 | Planned |
@@ -635,7 +636,7 @@ Central Authoritative Server
 
 ### Phase 1 — 문자열 1개 송수신
 
-**현재 구현 대상**
+**이전 구현 단계 — Phase 3에 누적**
 
 #### Goal
 
@@ -686,3 +687,59 @@ Phase 1에서는 다음을 구현하지 않는다.
 - SHA-256
 
 Blockchain-inspired 기능은 기본 Socket/Stream/Thread/GUI 통신 구조를 학습하고 구현한 후에만 도입한다.
+
+---
+
+### Phase 2 — 양방향 메시지 송수신
+
+연결의 양쪽에 BufferedReader/BufferedWriter를 구성하여 문자열을 반복 송수신한다. Phase 2는 완료된 단계로 두고 Phase 3에서 다중 연결로 확장한다.
+
+### Phase 3 — 클라이언트 2개 동시 접속
+
+**현재 구현 단계**
+
+#### 연결 및 실행 책임
+
+- `GameServer.main`: 포트 5000에서 `accept()`를 반복하고 연결마다 `ServerReceiver`와 서비스 Thread를 생성한다.
+- `ServerReceiver`: 생성자는 Socket과 로그용 번호만 저장한다. `run()`에서 해당 연결의 Stream을 만들고 수신·응답한다.
+- 각 서비스는 자신의 Socket/Reader/Writer만 사용한다. 다른 연결의 메시지·종료 상태를 공유하지 않는다.
+- 로그용 번호는 main에서만 증가하며 게임 playerId가 아니다. 연결 목록은 아직 도입하지 않는다.
+- 서버 콘솔의 수동 송신은 연결별 자동 echo 응답으로 전환한다. 받은 문자열을 보낸 연결에만 그대로 반환한다.
+- 한 클라이언트의 `readLine()` 대기·EOF·예외·종료는 다른 서비스와 새 연결 접수에 영향을 주지 않는다.
+
+#### 메시지와 종료
+
+- Socket 문자열은 양쪽 모두 UTF-8이며 한 줄이 한 메시지다. 빈 줄도 유효한 메시지다.
+- `write(message + "\n")`와 `flush()` 후 상대가 `readLine()`으로 읽는다.
+- 대소문자를 구분하지 않는 `bye`를 받으면 원문을 응답한 다음 그 연결만 닫는다.
+- 정상 EOF이면 해당 서비스가 끝나고 Socket을 닫는다. IOException도 해당 서비스에서 처리한다.
+- 서버는 계속 접속을 받으며 IDE의 Terminate 또는 실행 터미널의 Ctrl+C로 종료한다.
+- 클라이언트는 수신 Thread와 콘솔 송신 Thread를 분리한다. main은 수신 Thread의 `join()`을 기다린다.
+- 콘솔 송신 Thread는 daemon이다. 서버 종료 후 키보드 대기가 남아도 JVM 종료를 막지 않는다. daemon 설정이 키보드 대기 자체를 해제하는 것은 아니다.
+- 수신 종료 시 `volatile running=false`로 가시성을 보장하고 Socket을 닫는다. 콘솔 EOF 시에는 `shutdownOutput()`으로 송신 종료를 알리고 마지막 서버 응답을 계속 수신한다.
+
+#### Acceptance Test
+
+JDK 21 이상, 비어 있는 로컬 포트 5000이 필요하다. 저장소 루트의 PowerShell에서 실행한다.
+
+```powershell
+./FinalGame/test/run-phase3.ps1 -JdkHome 'C:/Program Files/Java/jdk-21.0.12.1'
+```
+
+다른 환경에서는 설치한 JDK 경로를 전달한다. `JAVA_HOME`이 설정되어 있으면 인수를 생략할 수 있다. 테스트는 임시 디렉터리에 컴파일하여 기존 `bin/` 산출물을 변경하지 않으며, 시작한 서버·클라이언트 프로세스를 정리한다. 실행 로그와 컴파일 결과의 임시 경로는 마지막에 출력한다.
+
+검증 항목:
+
+1. A가 아무 메시지도 보내지 않은 상태에서 B가 접속하고 응답을 받는다.
+2. B의 메시지가 A에게 전달되지 않는다.
+3. A의 줄바꿈 없는 메시지는 수신 대기하며 그동안 B는 응답을 받는다.
+4. 한글, 연속 메시지, 빈 줄을 동일하게 응답한다.
+5. A의 bye, 별도 연결의 EOF·강제 종료 이후에도 B의 통신과 새 접속이 가능하다.
+6. 실제 GameClient의 메시지·bye 응답, 콘솔 EOF 후 마지막 응답과 정상 종료를 확인한다.
+7. 실제 GameClient의 stdin을 열어둔 채 서버를 종료해도 클라이언트가 종료된다.
+
+수동 확인: Eclipse에서 GameServer를 한 번 실행하고 GameClient를 두 번 실행한다. A는 대기시키고 B에서 문자열을 전송해 같은 문자열이 돌아오는지 확인한다. A에서 bye를 입력한 뒤 B의 송수신과 세 번째 GameClient 접속을 확인한다.
+
+#### 범위
+
+클라이언트 간 중계·연결 목록은 Phase 4, MOVE는 Phase 5, Swing은 Phase 6에서 추가한다. GameLoop·Ledger·Hash Chain은 현재 구현에 포함하지 않는다.

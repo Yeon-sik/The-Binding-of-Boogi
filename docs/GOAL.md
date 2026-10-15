@@ -179,9 +179,7 @@ Server Authority
 | 10 | 승인 이벤트 Ledger 복제 + SHA-256 Hash Chain 검증 | Replicated Ledger, Integrity |
 | 11 | 기능 통합, 예외 처리, 최종 완성 | Integration |
 
-현재 작업 시작점은 **Phase 1**이다.
-
-Phase 0은 Phase 1을 수행하기 위한 선행 조건으로 취급한다.
+현재 구현 단계는 **Phase 3 — 다중 클라이언트 접속**이다. Phase 0~2의 연결·문자열 송수신·양방향 통신을 누적하여 확장한다.
 
 Blockchain-inspired 기능은 Phase 9 이전에 선행 구현하지 않는다.
 
