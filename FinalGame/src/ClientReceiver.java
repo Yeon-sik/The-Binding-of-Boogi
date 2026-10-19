@@ -12,24 +12,20 @@ public class ClientReceiver implements Runnable {
 
     @Override
     public void run() {
+        String reason = "서버 연결 종료";
         try {
-            while (client.isRunning()) {
-                String message = in.readLine();
-                if (message == null) {
-                    break;
-                }
-                System.out.println("서버 : " + message);
-                if (message.equalsIgnoreCase("bye")) {
+            String message;
+            while (client.isRunning() && (message = in.readLine()) != null) {
+                client.receive(message);
+                if (message.equals("BYE")) {
+                    reason = "연결 종료";
                     break;
                 }
             }
         } catch (IOException e) {
-            if (client.isRunning()) {
-                System.out.println("수신 종료: " + e.getMessage());
-            }
+            reason = "수신 연결 종료: " + e.getMessage();
         } finally {
-            client.stopRunning();
-            System.out.println("통신 종료");
+            client.stopRunning(reason);
         }
     }
 }
