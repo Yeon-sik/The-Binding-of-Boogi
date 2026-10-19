@@ -179,7 +179,9 @@ Server Authority
 | 10 | 승인 이벤트 Ledger 복제 + SHA-256 Hash Chain 검증 | Replicated Ledger, Integrity |
 | 11 | 기능 통합, 예외 처리, 최종 완성 | Integration |
 
-현재 구현 단계는 **Phase 3 — 다중 클라이언트 접속**이다. Phase 0~2의 연결·문자열 송수신·양방향 통신을 누적하여 확장한다.
+현재 구현 단계는 **Phase 6 — Swing GUI + Network**이다. Phase 0~5의 연결·다중 접속·메시지 중계·서버 검증 이동 Protocol을 누적하여 구현했다. 서버 접속, 자신과 다른 플레이어 표시, 방향키/WASD·버튼 이동, 채팅, 연결 해제·재접속을 제공한다. 실행 방법은 [Phase 6 GUI 실행 안내](PHASE6_GUI.md)를 따른다.
+
+이는 구현·실행 검증 상태이며 개인 학습의 설명·변형·재작성 통과를 뜻하지 않는다. GameLoop 및 공격·총알·몬스터 표시는 Phase 7~8에서 추가한다.
 
 Blockchain-inspired 기능은 Phase 9 이전에 선행 구현하지 않는다.
 

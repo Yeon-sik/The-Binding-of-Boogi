@@ -339,9 +339,9 @@ P1      해당 연결에 서버가 배정한 플레이어 식별자
 
 ### Phase 5의 MOVE 책임
 
-- 서버가 연결과 플레이어를 대응시키며, 클라이언트가 다른 연결의 `playerId`를 주장하는 요청은 거절한다. 식별자 배정 메시지의 구체 형식은 Phase 5에서 확정한다.
-- 요청의 x/y는 클라이언트가 제안한 좌표다. 서버가 형식·숫자 범위와 현재 기능의 좌표 규칙을 확인하여 확정 좌표를 배포한다.
-- 서버 확정 좌표 메시지는 클라이언트의 MOVE 요청과 방향·의미를 구분한다. 구체적인 결과 메시지 형식, 허용 좌표 범위, 거절 정책은 Phase 5에서 확정한다.
+- 서버가 연결마다 `P1`, `P2`, …를 배정하고 `WELCOME|playerId`로 알린다. 다른 연결의 `playerId`를 주장하는 요청은 거절한다. 재접속에는 새 ID를 배정한다.
+- 요청의 x/y는 클라이언트가 제안한 캐릭터 좌상단의 정수 좌표다. 공간은 720×420, 캐릭터는 28×28이며 x는 0~692, y는 0~392를 허용한다. 이동 속도·거리·충돌 검사는 아직 적용하지 않는다.
+- 서버 확정 좌표는 `STATE|playerId|x|y`로 모든 연결에 배포한다. 잘못된 요청에는 요청자에게만 `ERROR|code`를 반환하고 상태를 변경하지 않는다.
 - Phase 5~8에 필요한 최소 검증을 수행하되, 전역 이벤트 순서화·Ledger·Hash Chain은 후반 Phase까지 구현하지 않는다.
 
 ---
@@ -354,10 +354,16 @@ P1      해당 연결에 서버가 배정한 플레이어 식별자
 |---|---|---|---:|---|
 | Plain Text | Client → Server | `<text>` | 1 | Implemented |
 | Plain Text | 양방향 | `<text>` | 2 | Implemented |
-| Plain Text Echo | Client → Server → 같은 Client | `<text>` (UTF-8, 줄바꿈 구분) | 3 | Current |
-| Relay Message | Client → Server → Client | TBD | 4 | Planned |
-| MOVE | Client → Server | `MOVE|playerId|x|y` | 5 | Planned |
-| 서버 확정 이동 상태 | Server → Clients | TBD | 5 | Planned |
+| Plain Text Echo | Client → Server → 같은 Client | `<text>` (UTF-8, 줄바꿈 구분) | 3 | 이전 구현, 중계로 확장 |
+| 일반 문자열 / 채팅 요청 | Client → Server | `<text>` 또는 `CHAT\|text` | 4 | Implemented |
+| 채팅 중계 | Server → 모든 Clients (송신자 포함) | `CHAT\|playerId\|text` | 4 | Implemented |
+| 식별자 배정 | Server → 새 Client | `WELCOME\|playerId` | 5 | Implemented |
+| MOVE | Client → Server | `MOVE\|playerId\|x\|y` | 5 | Implemented |
+| 서버 확정 좌표 / 초기 상태 | Server → Clients | `STATE\|playerId\|x\|y` | 5 | Implemented |
+| 초기 상태 수신 완료 | Server → 새 Client | `READY` | 5 | Implemented |
+| 요청 거절 | Server → 요청 Client | `ERROR\|code` | 5 | Implemented |
+| 플레이어 연결 종료 | Server → 남은 Clients | `LEFT\|playerId` | 5 | Implemented |
+| 연결 종료 요청 / 확인 | Client → Server / Server → 같은 Client | `bye` (대소문자 무관) / `BYE` | 4~6 | Implemented |
 | APPROVED_EVENT | Server → Clients | TBD | 9 | Planned |
 | LEDGER_ENTRY | Server → Clients | TBD | 10 | Planned |
 
@@ -636,7 +642,7 @@ Central Authoritative Server
 
 ### Phase 1 — 문자열 1개 송수신
 
-**이전 구현 단계 — Phase 3에 누적**
+**이전 구현 단계 — Phase 6에 누적**
 
 #### Goal
 
@@ -696,7 +702,9 @@ Blockchain-inspired 기능은 기본 Socket/Stream/Thread/GUI 통신 구조를 �
 
 ### Phase 3 — 클라이언트 2개 동시 접속
 
-**현재 구현 단계**
+**이전 구현 단계 — Phase 4~6으로 확장**
+
+아래 내용은 Phase 3 당시의 echo 동작을 기록한다. 현재 코드는 중계와 게임 Protocol을 사용한다. 현재 실행·검증 명령은 Phase 6 항목을 따른다.
 
 #### 연결 및 실행 책임
 
@@ -742,4 +750,133 @@ JDK 21 이상, 비어 있는 로컬 포트 5000이 필요하다. 저장소 루�
 
 #### 범위
 
-클라이언트 간 중계·연결 목록은 Phase 4, MOVE는 Phase 5, Swing은 Phase 6에서 추가한다. GameLoop·Ledger·Hash Chain은 현재 구현에 포함하지 않는다.
+클라이언트 간 중계·연결 목록은 Phase 4, MOVE는 Phase 5, Swing은 Phase 6에서 추가했다. GameLoop·Ledger·Hash Chain은 현재 구현에 포함하지 않는다.
+
+### Phase 4 — 여러 클라이언트의 메시지 중계
+
+**구현·실행 검증 완료, Phase 6에 누적**
+
+- 각 연결의 서비스는 자신의 Reader에서 수신하며 다른 사용자의 입력을 기다리지 않는다.
+- `GameServer`가 연결과 플레이어 상태를 `LinkedHashMap`으로 보관한다.
+- 일반 문자열을 받으면 서버가 송신자의 playerId를 붙여 `CHAT|playerId|text`로 모든 접속자에게 중계한다. 송신자도 같은 결과를 받는다.
+- `CHAT|text`는 명시적인 채팅 요청이다. text에는 `|`가 포함될 수 있다. GUI에서 `bye`를 채팅으로 보내도 종료되지 않는다.
+- 빈 일반 문자열도 중계한다. `|`가 있는 알 수 없는 명령은 거절한다.
+- Socket 입출력은 UTF-8, 한 줄 단위다. `write` → 줄바꿈 → `flush`를 모두 수행한다.
+- `bye` 또는 EOF는 해당 연결만 종료한다. `bye`는 `BYE`를 응답하고 닫으며, EOF도 이미 등록된 응답을 최대 1초 동안 전송한 뒤 닫는다.
+
+#### 연결 목록과 송신 보호
+
+- 등록·삭제·상태 변경·대상 순회는 `GameServer`의 같은 모니터에서 수행한다.
+- 모니터 안에서는 연결별 송신 큐에 `offer`한다. `readLine`·`write`·`flush`로 다른 연결을 기다리지 않는다.
+- 각 `ServerReceiver`의 `ClientSender` Thread 하나만 해당 Writer를 사용한다. 여러 서비스가 같은 연결로 보내도 메시지 본문·줄바꿈·flush가 섞이지 않는다.
+- 연결별 송신 큐는 최대 256개다. 초과한 느린 연결은 Socket을 닫고 해당 서비스가 목록에서 제거한다.
+- 이 큐는 현재 상태와 초기 스냅샷의 순서를 지키는 통신 경로다. Ledger sequence나 이벤트 기록은 도입하지 않는다.
+
+### Phase 5 — 이동 요청과 서버 확정 상태
+
+**구현·실행 검증 완료, Phase 6에 누적**
+
+#### 접속과 초기화
+
+새 연결은 다음 순서로 받는다.
+
+```text
+WELCOME|P2
+STATE|P1|100|120
+STATE|P2|152|80
+READY
+```
+
+- 기존 접속자의 현재 확정 좌표와 자신의 시작 좌표를 받는다. 클라이언트는 `READY` 후 입력을 활성화한다.
+- 서버의 시작 위치는 접속 인원 기준 슬롯 n에 대해 x=`80 + (n % 8) * 72`, y=`80 + ((n / 8) % 3) * 100`이다. 다른 플레이어와의 충돌/겹침 판정은 아직 없다.
+- 등록과 스냅샷의 큐 등록은 같은 모니터 안에서 수행한다. 접속 도중의 이동이 초기 상태 뒤에서 오래된 좌표로 덮이지 않는다.
+- 기존 연결에는 새 플레이어의 `STATE`를 전달한다. 종료 시 남은 연결에는 `LEFT`를 전달한다.
+
+#### 이동과 거절
+
+```text
+Client P1 → MOVE|P1|100|120
+Server → 모든 Clients: STATE|P1|100|120
+```
+
+필드 수, 해당 연결에 배정한 ID, 32비트 정수 파싱, 좌표 범위를 확인한다. 확인 후에만 서버 상태를 변경하고 배포한다.
+
+| 오류 코드 | 의미 |
+|---|---|
+| BAD_FORMAT | MOVE 필드 수가 4개가 아님 |
+| PLAYER_MISMATCH | 연결의 playerId와 요청 ID가 다름 |
+| BAD_COORDINATE | 좌표가 정수가 아니거나 정수 범위를 넘음 |
+| OUT_OF_BOUNDS | x가 0~692 또는 y가 0~392를 벗어남 |
+| UNKNOWN_COMMAND | 알 수 없는 구조화된 명령 |
+
+거절된 요청의 상태는 유지하며 다른 클라이언트에는 상태 메시지를 보내지 않는다. 서버가 보내는 `STATE`를 클라이언트가 요청으로 보내도 거절한다.
+
+### Phase 6 — Swing GUI + Network
+
+**현재 구현 단계 — 구현·실행 검증 완료**
+
+#### 화면과 입력
+
+- `GameClient.main`: 기본 실행은 Swing GUI다. 생성과 표시는 EDT에서 수행한다.
+- `GameClientPanel`: 서버 주소·포트 입력, 접속·연결 해제, 공유 공간, 자신의 ID·좌표·접속 인원, 방향 버튼, 채팅 입력과 수신 기록을 제공한다.
+- 자신의 캐릭터는 청록색과 '나' 표시, 다른 캐릭터는 노란색과 playerId로 구분한다.
+- 방향키/WASD와 버튼은 현재 서버 확정 좌표를 기준으로 16px 이동을 요청한다. 캐릭터 전체가 공간 안에 있도록 요청 좌표를 제한한다.
+- 채팅/주소/포트에 텍스트를 입력할 때는 WASD와 방향키로 캐릭터가 이동하지 않는다.
+- 입력만으로 좌표를 변경하지 않는다. 서버에서 `STATE`를 받은 뒤 상태를 바꾸고 `repaint()`한다.
+- 창 닫기는 Socket을 닫는다. 연결 해제·서버 EOF/예외 시 상태를 비우고 입력을 비활성화하며 재접속을 허용한다. 이전 연결이 EDT에 남긴 콜백은 새 연결에 적용하지 않는다.
+
+#### Thread와 상태 소유권
+
+| 실행 흐름 | 책임 |
+|---|---|
+| 서버 main | `ServerSocket` / `accept`, 연결별 서비스 생성 |
+| 서버 ClientService | 연결의 `readLine`, 요청 처리, 종료·목록 제거 |
+| 서버 ClientSender | 연결별 송신 큐 → `write` + 줄바꿈 + `flush` |
+| 클라이언트 EDT | Swing 생성, 사용자 이벤트, 로컬 표시 상태 Map 변경, 화면 그리기 |
+| 클라이언트 Connection | Socket 연결과 Stream 준비 (연결 timeout 3초) |
+| 클라이언트 NetworkSender | 송신 큐 → `write` + 줄바꿈 + `flush` |
+| 클라이언트 NetworkReceiver | `readLine`, 불변 문자열을 `SwingUtilities.invokeLater`로 EDT에 전달 |
+
+클라이언트의 연결·수신·송신 I/O로 EDT를 막지 않는다. 송신 큐는 256개이며 GUI는 큐가 가득 차면 입력 내용을 유지하고 재시도 안내를 표시한다. Network Thread와 EDT가 변경 가능한 게임 상태 Map을 공유하지 않는다. `PlayerState`는 불변 record이며 Map은 EDT에서만 접근한다.
+
+#### 실행
+
+JDK 21 이상. Eclipse는 프로젝트를 JavaSE-21로 설정한다. PowerShell에서는 저장소 루트에서 다음을 각각 실행한다.
+
+```powershell
+# 터미널 1: 서버
+./FinalGame/run.ps1 -Mode server
+
+# 터미널 2, 3: 클라이언트 각각 실행
+./FinalGame/run.ps1 -Mode client
+```
+
+GUI에서 주소와 포트를 확인하고 '접속'을 누른다. 두 창 모두 두 캐릭터가 표시되며 각 창에서 이동·채팅을 확인할 수 있다. 다른 PC에 접속하려면 `-ServerHost <서버 주소>`, 다른 포트를 사용하려면 양쪽에 `-Port <포트>`를 지정한다.
+
+`JAVA_HOME` 또는 PATH의 JDK를 사용하며, 둘 다 없으면 Windows의 `C:/Program Files/Java/jdk-21*`를 찾는다. 필요하면 `-JdkHome '설치 경로'`를 전달한다. 실행/테스트 스크립트는 임시 폴더에 컴파일하므로 기존 `bin/`을 변경하지 않는다.
+
+콘솔 통신은 `./FinalGame/run.ps1 -Mode console`로 사용할 수 있다. 내부 실행 명령은 `GameClient --console localhost 5000`이며 `WELCOME`로 받은 playerId를 MOVE 요청에 사용한다.
+
+#### Acceptance Test
+
+```powershell
+./FinalGame/test/run-phase6.ps1
+# JDK 경로를 지정하려면:
+./FinalGame/test/run-phase6.ps1 -JdkHome 'C:/Program Files/Java/jdk-21.0.12.1'
+```
+
+- Java 21 대상으로 `-Xlint:all -Werror` 컴파일한다.
+- 테스트가 서버 JVM을 별도로 띄우고 임의의 로컬 포트를 사용하므로 실행 중인 사용자 서버를 건드리지 않는다.
+- 한글·빈 줄·줄 경계·구분자가 있는 채팅, A→서버→A/B 중계를 확인한다.
+- ID 위조·형식 오류·정수 오버플로·좌표 범위·알 수 없는 명령을 거절하고, 경계 좌표·후속 정상 요청·늦은 접속 스냅샷을 확인한다.
+- 동시 송신의 줄 단위 무결성, bye/EOF/reset 격리, 재접속을 확인한다.
+- 실제 Swing 패널 두 개의 키 Action·버튼·Enter 이벤트, 동일 상태 표시, 재접속, 창 닫기, EDT 밖 화면 변경 여부를 확인한다. JFrame을 사용할 수 없는 headless 환경에서는 패널과 연결 해제를 검증한다.
+- 제어 가능한 TCP 상대가 확정 좌표를 보류하거나 잘못된 메시지를 보내도 입력이 반환되고 상태를 임의 확정하지 않는지 확인한다. 서버 EOF와 접속 실패 후 화면 복구도 확인한다.
+- 실제 콘솔 클라이언트의 bye·stdin EOF 마지막 응답과 서버 종료 시 입력 대기 중 JVM 종료를 확인한다.
+- Swing 렌더링 PNG와 실행 로그의 경로를 출력한다. 프로세스는 테스트 종료 시 정리한다.
+
+과거 명령 `run-phase3.ps1`은 현재 누적 테스트를 실행하는 호환 진입점이다. Phase 3 당시의 순수 echo 테스트는 커밋 `0124abe`에서 확인할 수 있다.
+
+#### 이후 범위
+
+Phase 6은 접속·이동·채팅 GUI의 기반을 완료한다. GameLoop는 Phase 7, 공격·총알·몬스터의 상태와 표현은 Phase 8, 충돌 요청의 원자적 승인·Ledger 이벤트 순서화는 Phase 9, Ledger·Hash Chain은 Phase 10에서 구현한다. 현재 실행 성공을 개인 학습 이해도 통과로 기록하지 않는다.
