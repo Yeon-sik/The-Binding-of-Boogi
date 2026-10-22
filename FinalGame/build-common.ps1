@@ -1,0 +1,57 @@
+Set-StrictMode -Version Latest
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+$OutputEncoding = [Text.UTF8Encoding]::new($false) # Java와 PowerShell 사이의 한글 출력 인코딩이다.
+
+function Resolve-GameJdk { # 필요한 Java 도구가 설치된 JDK 경로를 찾는다.
+    param(
+        [string]$JdkHome,
+        [string[]]$RequiredTools = @('java', 'javac', 'keytool')
+    )
+
+    $candidates = @() # 명시한 경로를 우선하는 JDK 후보 목록이다.
+    if ($JdkHome) {
+        $candidates = @($JdkHome)
+    } else {
+        if ($env:JAVA_HOME) { $candidates += $env:JAVA_HOME }
+        $compiler = Get-Command javac.exe -ErrorAction SilentlyContinue # PATH에서 찾은 컴파일러다.
+        if ($compiler) { $candidates += Split-Path (Split-Path $compiler.Source) }
+        $candidates += @(Get-ChildItem -Path (Join-Path $env:USERPROFILE '.jdks') -Directory -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | ForEach-Object FullName)
+        $candidates += @(Get-ChildItem -Path 'C:/Program Files/Java' -Directory -ErrorAction SilentlyContinue |
+            Sort-Object LastWriteTime -Descending | ForEach-Object FullName)
+        $candidates += 'C:/Program Files/Android/Android Studio/jbr'
+    }
+
+    foreach ($candidate in $candidates | Select-Object -Unique) { # 후보별 도구와 Java 버전을 검증한다.
+        $complete = $true # 모든 필수 도구를 갖춘 후보인지 표시한다.
+        foreach ($tool in $RequiredTools) {
+            if (!(Test-Path -LiteralPath (Join-Path $candidate "bin/$tool.exe") -PathType Leaf)) {
+                $complete = $false
+                break
+            }
+        }
+        if (!$complete) { continue }
+        $version = & (Join-Path $candidate 'bin/javac.exe') --version 2>&1 # Java 21 이상인지 확인한다.
+        if ($LASTEXITCODE -eq 0 -and "$version" -match '^javac (\d+)' -and [int]$Matches[1] -ge 21) {
+            return (Resolve-Path -LiteralPath $candidate).Path
+        }
+    }
+    throw "A local JDK 21+ with $($RequiredTools -join ', ') is required. Pass -JdkHome explicitly; nothing is downloaded."
+}
+
+function New-GameBuildDirectory { # 기존 출력과 겹치지 않는 작업 폴더를 만든다.
+    param([string]$ProjectRoot, [string]$Purpose)
+    $name = '{0}-{1}-{2}' -f $Purpose, (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 8)) # 작업별 고유 이름이다.
+    $buildPath = Join-Path (Join-Path $ProjectRoot 'build') $name # 이 작업이 소유하는 빌드 폴더다.
+    New-Item -ItemType Directory -Path $buildPath -ErrorAction Stop | Out-Null
+    return $buildPath
+}
+
+function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 검사한다.
+    param([string]$JdkHome, [string]$ProjectRoot, [string]$OutputPath, [string[]]$ExtraSources = @())
+    New-Item -ItemType Directory -Path $OutputPath -ErrorAction Stop | Out-Null
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Filter '*.java' | ForEach-Object FullName) # 실제 게임 소스 목록이다.
+    $sources += $ExtraSources
+    & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
+    if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
+}

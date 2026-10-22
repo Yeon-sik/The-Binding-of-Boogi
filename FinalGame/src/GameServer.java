@@ -1,37 +1,167 @@
 import java.io.IOException;
+import java.net.InetAddress;
+import java.net.InetSocketAddress;
+import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
+import java.net.SocketException;
+import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ScheduledThreadPoolExecutor;
+import java.util.concurrent.Semaphore;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
+import javax.net.ssl.SSLSocket;
+import javax.net.ssl.SSLSocketFactory;
 
-public class GameServer {
-    // 이 모니터 안에서는 상태 변경과 송신 큐 등록만 한다. Socket I/O는 하지 않는다.
-    private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>();
+public class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
+    private record Options(String bind, int port, int maxClients) { } // 실행 시 지정할 접속 주소·포트·인원 제한
 
-    public static void main(String[] args) throws IOException {
-        int port = args.length == 0 ? GameProtocol.DEFAULT_PORT : Integer.parseInt(args[0]);
-        GameServer game = new GameServer();
-        try (ServerSocket server = new ServerSocket(port)) {
-            System.out.println("연결 대기 중: " + server.getLocalPort());
-            int clientId = 1;
-            while (true) {
-                Socket client = server.accept();
-                client.setTcpNoDelay(true);
-                ServerReceiver service = new ServerReceiver(client, "P" + clientId++, game);
-                new Thread(service, "ClientService-" + service.playerId()).start();
+    private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
+    private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
+    private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
+    private final Semaphore permits; // 인증 대기자를 포함한 동시 연결 허용량
+    private final ServerSocket listener; // 지정한 로컬 주소에서 TLS로 감쌀 연결을 받는 소켓
+    private final SSLSocketFactory tlsSockets; // 실행별 서버 인증서를 사용하는 TLS 소켓 생성기
+    private final String token; // 이번 서버 실행에서만 유효한 참가 인증 비밀값
+    private final String joinCode; // 인증서 지문과 참가 비밀값을 묶은 접속 코드
+    private final RateLimiter acceptRate = new RateLimiter(32, 8); // TLS 연산에 진입할 새 연결의 전체 속도 제한
+    private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> { // 인증 대기 연결을 제한 시간에 닫는 감시자
+        Thread thread = new Thread(task, "ConnectionDeadline"); // 인증 기한 감시를 수행할 Thread
+        thread.setDaemon(true);
+        return thread;
+    });
+
+    public GameServer(String bindAddress, int port, int maxClients) throws IOException, GeneralSecurityException { // 로컬 주소와 인원 제한을 검증하고 TLS 서버 준비
+        InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
+        if (port < 0 || port > 65535) {
+            throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
+        }
+        if (maxClients < 1 || maxClients > GameProtocol.MAX_CLIENTS) {
+            throw new IllegalArgumentException("최대 접속 인원은 1~" + GameProtocol.MAX_CLIENTS + "명입니다.");
+        }
+        NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 실행마다 새로 만드는 서버 인증서와 지문
+        token = NetworkSecurity.newToken();
+        joinCode = NetworkSecurity.joinCode(identity.fingerprint(), token);
+        permits = new Semaphore(maxClients);
+        tlsSockets = identity.context().getSocketFactory();
+        listener = new ServerSocket();
+        try {
+            listener.bind(new InetSocketAddress(address, port), maxClients);
+        } catch (IOException | RuntimeException e) {
+            listener.close();
+            throw e;
+        }
+        deadlines.setRemoveOnCancelPolicy(true);
+    }
+
+    public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 접속 코드를 안내
+        Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
+        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients())) { // 이번 실행의 서버와 연결 전체
+            Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
+            Runtime.getRuntime().addShutdownHook(shutdown);
+            try {
+                System.out.println("연결 대기 중: " + game.port());
+                System.out.println("LISTENING=" + options.bind() + ":" + game.port());
+                System.out.println("JOIN_CODE=" + game.joinCode());
+                System.out.println("접속 코드는 초대한 참가자에게만 전달하세요. 서버를 다시 실행하면 변경됩니다.");
+                System.out.println("최대 " + options.maxClients() + "명 접속 가능. 종료: Ctrl+C");
+                game.serve();
+            } finally {
+                try {
+                    Runtime.getRuntime().removeShutdownHook(shutdown);
+                } catch (IllegalStateException e) {
+                }
             }
         }
     }
 
-    synchronized void register(ServerReceiver client) {
-        if (client.isClosed()) {
+    public int port() { // 자동 할당을 포함해 실제로 열린 서버 포트 반환
+        return listener.getLocalPort();
+    }
+
+    public String joinCode() { // 참가자에게 전달할 이번 실행의 접속 코드 반환
+        return joinCode;
+    }
+
+    public void serve() throws IOException { // 접속 속도와 인원을 제한하며 연결별 수신 Thread 시작
+        long clientId = 1; // 다음 플레이어 ID에 붙일 일련번호
+        while (!closed.get()) {
+            Socket transport; // TLS 대기까지 강제로 해제할 수 있는 원본 TCP 소켓
+            try {
+                transport = listener.accept();
+            } catch (SocketException e) {
+                if (closed.get()) {
+                    break;
+                }
+                throw e;
+            }
+            if (closed.get() || !acceptRate.allow()) {
+                transport.close();
+                continue;
+            }
+            if (!permits.tryAcquire()) {
+                transport.close();
+                continue;
+            }
+            long authenticationDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos( // TLS와 참가 인증을 모두 마쳐야 할 절대 기한
+                    GameProtocol.HANDSHAKE_TIMEOUT_MS);
+            ServerReceiver service = null; // TLS 구성이 성공하면 생성할 연결별 송수신 담당
+            try {
+                transport.setTcpNoDelay(true);
+                transport.setSoLinger(false, 0);
+                SSLSocket socket = (SSLSocket) tlsSockets.createSocket(transport, // 원본 TCP 연결을 암호화 통신으로만 감싸는 소켓
+                        transport.getInetAddress().getHostAddress(), transport.getPort(), true);
+                service = new ServerReceiver(transport, socket, "P" + clientId++, this, authenticationDeadline);
+                connections.add(service);
+                socket.setUseClientMode(false);
+                socket.setEnabledProtocols(new String[] { "TLSv1.3" });
+                service.setDeadline(deadlines.schedule(service::closeConnection,
+                        Math.max(0, authenticationDeadline - System.nanoTime()), TimeUnit.NANOSECONDS));
+                if (closed.get()) {
+                    service.closeConnection();
+                }
+                new Thread(service, "ClientService-" + service.playerId()).start();
+            } catch (IOException | RuntimeException e) {
+                if (service != null) {
+                    service.closeConnection();
+                    connectionFinished(service);
+                } else {
+                    try {
+                        transport.close();
+                    } finally {
+                        permits.release();
+                    }
+                }
+                if (!closed.get()) {
+                    System.out.println("새 연결을 시작하지 못했습니다.");
+                }
+            }
+        }
+    }
+
+    boolean authenticate(String candidate) { // 참가 비밀값을 일정 시간 비교로 검증
+        return NetworkSecurity.tokenMatches(token, candidate);
+    }
+
+    void connectionFinished(ServerReceiver client) { // 연결 종료 시 동시 접속 허용량을 정확히 한 번 반환
+        if (connections.remove(client)) {
+            permits.release();
+        }
+    }
+
+    synchronized void register(ServerReceiver client) { // 인증한 접속자를 등록하고 초기 상태를 순서대로 전달
+        if (closed.get() || client.isClosed()) {
             return;
         }
-        int slot = players.size();
-        PlayerState player = new PlayerState(client.playerId(), 80 + (slot % 8) * 72,
+        int slot = players.size(); // 시작 위치를 계산할 접속 인원 기준 슬롯
+        PlayerState player = new PlayerState(client.playerId(), 80 + (slot % 8) * 72, // 새 플레이어의 시작 좌표
                 80 + ((slot / 8) % 3) * 100);
         client.send("WELCOME|" + player.playerId());
-        for (PlayerState existing : players.values()) {
+        for (PlayerState existing : players.values()) { // 새 접속자에게 알려줄 기존 플레이어 상태
             client.send(existing.message());
         }
         players.put(client, player);
@@ -40,19 +170,19 @@ public class GameServer {
         System.out.println("접속됨 " + player.playerId());
     }
 
-    synchronized void unregister(ServerReceiver client) {
+    synchronized void unregister(ServerReceiver client) { // 접속자를 제거하고 나머지 연결에 퇴장 알림
         if (players.remove(client) != null) {
             broadcast("LEFT|" + client.playerId());
             System.out.println("통신 종료 " + client.playerId());
         }
     }
 
-    synchronized void receive(ServerReceiver client, String message) {
+    synchronized void receive(ServerReceiver client, String message) { // 이동 요청을 검증하고 이동·채팅 결과 배포
         if (!players.containsKey(client)) {
             return;
         }
         if (message.startsWith("MOVE|")) {
-            String[] fields = message.split("\\|", -1);
+            String[] fields = message.split("\\|", -1); // 명령·플레이어 ID·좌표로 나눈 요청 필드
             if (fields.length != 4) {
                 client.send("ERROR|BAD_FORMAT");
                 return;
@@ -62,31 +192,106 @@ public class GameServer {
                 return;
             }
             try {
-                int x = Integer.parseInt(fields[2]);
-                int y = Integer.parseInt(fields[3]);
+                int x = Integer.parseInt(fields[2]); // 요청한 가로 좌표
+                int y = Integer.parseInt(fields[3]); // 요청한 세로 좌표
                 if (!GameProtocol.inBounds(x, y)) {
                     client.send("ERROR|OUT_OF_BOUNDS");
                     return;
                 }
-                PlayerState player = new PlayerState(client.playerId(), x, y);
+                PlayerState player = new PlayerState(client.playerId(), x, y); // 검증을 통과한 새 플레이어 상태
                 players.put(client, player);
                 broadcast(player.message());
             } catch (NumberFormatException e) {
                 client.send("ERROR|BAD_COORDINATE");
             }
         } else if (message.startsWith("CHAT|")) {
-            broadcast("CHAT|" + client.playerId() + "|" + message.substring(5));
+            relayChat(client, message.substring(5));
         } else if (!message.contains("|")) {
-            // Phase 4의 일반 문자열 중계도 계속 사용할 수 있다. 빈 줄도 메시지다.
-            broadcast("CHAT|" + client.playerId() + "|" + message);
+            relayChat(client, message);
         } else {
             client.send("ERROR|UNKNOWN_COMMAND");
         }
     }
 
-    private void broadcast(String message) {
-        for (ServerReceiver client : players.keySet()) {
+    private void relayChat(ServerReceiver client, String text) { // 길이와 제어문자를 검증한 채팅만 중계
+        if (text.codePointCount(0, text.length()) > GameProtocol.MAX_CHAT_CHARS
+                || text.codePoints().anyMatch(Character::isISOControl)) {
+            client.send("ERROR|BAD_CHAT");
+            return;
+        }
+        broadcast("CHAT|" + client.playerId() + "|" + text);
+    }
+
+    private void broadcast(String message) { // 모든 접속자의 송신 큐에 같은 메시지 등록
+        for (ServerReceiver client : players.keySet()) { // 메시지를 받을 클라이언트 연결
             client.send(message);
         }
+    }
+
+    @Override
+    public void close() { // 수신 대기와 모든 연결을 닫고 인증 기한 감시 종료
+        if (closed.compareAndSet(false, true)) {
+            try {
+                listener.close();
+            } catch (IOException e) {
+                System.out.println("서버 수신 소켓 정리를 완료하지 못했습니다.");
+            }
+            for (ServerReceiver client : connections) { // 종료할 인증 대기 및 게임 참여 연결
+                client.closeConnection();
+            }
+            deadlines.shutdownNow();
+        }
+    }
+
+    private static InetAddress localAddress(String value) throws IOException { // 와일드카드·공인 주소를 거부하고 실제 로컬 IPv4만 허용
+        if (value == null || !value.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
+            throw new IllegalArgumentException("바인딩 주소는 이 PC의 숫자 IPv4 주소여야 합니다.");
+        }
+        String[] fields = value.split("\\."); // 점으로 나눈 IPv4 주소 네 부분
+        byte[] bytes = new byte[4]; // DNS 조회 없이 검증할 주소 바이트
+        for (int index = 0; index < fields.length; index++) { // IPv4 각 부분의 검사 위치
+            int part = Integer.parseInt(fields[index]); // 0~255 범위여야 하는 주소 숫자
+            if (part > 255) {
+                throw new IllegalArgumentException("올바른 IPv4 주소를 입력하세요.");
+            }
+            bytes[index] = (byte) part;
+        }
+        InetAddress address = InetAddress.getByAddress(bytes); // 검증한 숫자 주소
+        boolean virtualLan = Byte.toUnsignedInt(bytes[0]) == 100 // 가상 LAN에서 쓰는 공유 주소 대역 여부
+                && Byte.toUnsignedInt(bytes[1]) >= 64 && Byte.toUnsignedInt(bytes[1]) <= 127;
+        if (address.isAnyLocalAddress() || address.isMulticastAddress()
+                || !(address.isLoopbackAddress() || address.isSiteLocalAddress()
+                || address.isLinkLocalAddress() || virtualLan)) {
+            throw new IllegalArgumentException("로컬·내부망·가상 LAN 주소만 사용할 수 있습니다.");
+        }
+        NetworkInterface network = NetworkInterface.getByInetAddress(address); // 이 주소가 실제로 할당된 네트워크 인터페이스
+        if (network == null || !network.isUp()) {
+            throw new IllegalArgumentException("이 PC에 활성화된 네트워크 주소를 입력하세요.");
+        }
+        return address;
+    }
+
+    private static Options parseOptions(String[] args) { // 기존 포트 인자와 명시적인 바인딩·인원 옵션 해석
+        String bind = "127.0.0.1"; // 기본 실행에서 허용할 같은 PC 전용 주소
+        int port = GameProtocol.DEFAULT_PORT; // 기본 게임 접속 포트
+        int maxClients = 8; // 기본 동시 접속 인원
+        int index = 0; // 다음에 읽을 명령행 인자 위치
+        if (args.length > 0 && !args[0].startsWith("--")) {
+            port = Integer.parseInt(args[index++]);
+        }
+        while (index < args.length) {
+            String option = args[index++]; // 처리할 명령행 옵션 이름
+            if (index == args.length) {
+                throw new IllegalArgumentException("옵션 값이 필요합니다: " + option);
+            }
+            String value = args[index++]; // 해당 옵션에 지정한 값
+            switch (option) {
+                case "--bind" -> bind = value;
+                case "--port" -> port = Integer.parseInt(value);
+                case "--max-clients" -> maxClients = Integer.parseInt(value);
+                default -> throw new IllegalArgumentException("지원하지 않는 옵션: " + option);
+            }
+        }
+        return new Options(bind, port, maxClients);
     }
 }

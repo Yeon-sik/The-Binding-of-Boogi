@@ -1,136 +1,236 @@
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.BufferedReader;
 import java.io.BufferedWriter;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStreamWriter;
 import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.nio.charset.StandardCharsets;
+import java.security.GeneralSecurityException;
 import java.util.Scanner;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
 import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.Consumer;
+import javax.net.ssl.SSLSocket;
 import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
-public class GameClient implements AutoCloseable {
-    private record Outbound(String text) { }
+public class GameClient implements AutoCloseable { // 서버 연결과 송수신을 관리하는 클라이언트
+    private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호
 
-    private final Socket socket = new Socket();
-    private final String host;
-    private final int port;
-    private final Consumer<String> onMessage;
-    private final Consumer<String> onClosed;
-    private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256);
-    private final AtomicBoolean closed = new AtomicBoolean();
-    private final CountDownLatch finished = new CountDownLatch(1);
-    private volatile boolean connected;
-    private volatile Thread sender;
+    private volatile Socket transport; // TLS 내부 잠금을 기다리지 않고 닫을 원본 TCP 연결
+    private volatile SSLSocket socket; // 서버 인증과 암호화 통신에 사용할 소켓
+    private final String host; // 접속할 서버 주소
+    private final int port; // 접속할 서버 포트
+    private final String joinCode; // 서버 인증 지문과 참가 토큰이 담긴 접속 코드
+    private final Consumer<String> onMessage; // 수신 메시지를 화면·콘솔에 전달하는 콜백
+    private final Consumer<String> onClosed; // 연결 종료 사유를 전달하는 콜백
+    private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256); // 순서대로 보낼 메시지 대기열
+    private final AtomicBoolean closed = new AtomicBoolean(); // 중복 종료를 막는 연결 종료 여부
+    private final AtomicBoolean started = new AtomicBoolean(); // 같은 클라이언트 객체의 중복 접속 방지
+    private final AtomicBoolean tlsCleanupStarted = new AtomicBoolean(); // TLS 후속 정리 작업의 중복 실행 방지
+    private final CountDownLatch finished = new CountDownLatch(1); // 콘솔 main의 연결 종료 대기 신호
+    private volatile boolean connected; // 서버 접속 완료 여부
+    private volatile Thread sender; // 소켓 쓰기를 전담하는 송신 Thread
 
-    public GameClient(String host, int port, Consumer<String> onMessage, Consumer<String> onClosed) {
+    public GameClient(String host, int port, Consumer<String> onMessage, Consumer<String> onClosed) { // 접속 대상과 알림 콜백 보관
+        this(host, port, "", onMessage, onClosed);
+    }
+
+    public GameClient(String host, int port, String joinCode, Consumer<String> onMessage, Consumer<String> onClosed) { // 접속 코드와 서버 정보·알림 콜백 보관
         this.host = host;
         this.port = port;
+        this.joinCode = joinCode == null ? "" : joinCode.trim();
         this.onMessage = onMessage;
         this.onClosed = onClosed;
     }
 
     // GUI에서는 Connection Thread가 호출한다. EDT에서 연결을 기다리지 않는다.
-    public void connect() throws IOException {
-        socket.connect(new InetSocketAddress(host, port), 3000);
-        socket.setTcpNoDelay(true);
-        BufferedReader in = new BufferedReader(new InputStreamReader(
-                socket.getInputStream(), StandardCharsets.UTF_8));
-        BufferedWriter out = new BufferedWriter(new OutputStreamWriter(
-                socket.getOutputStream(), StandardCharsets.UTF_8));
-        if (closed.get()) {
-            throw new IOException("취소된 연결");
+    public void connect() throws IOException { // 서버 지문·참가 코드 확인 후 송수신 Thread 시작
+        if (!started.compareAndSet(false, true) || closed.get()) {
+            throw new IOException("이미 사용했거나 취소한 연결입니다.");
         }
-        connected = true;
-        sender = new Thread(() -> writeMessages(out), "NetworkSender");
-        sender.setDaemon(true);
-        Thread receiver = new Thread(new ClientReceiver(in, this), "NetworkReceiver");
-        receiver.setDaemon(true);
-        sender.start();
-        receiver.start();
+        try {
+            NetworkSecurity.JoinCode code = NetworkSecurity.parseJoinCode(joinCode); // 서버 지문과 참가 토큰으로 검증한 접속 정보
+            Socket raw = new Socket(); // 연결 취소와 송수신 중단을 직접 처리할 TCP 소켓
+            transport = raw;
+            if (closed.get()) {
+                closeTransport();
+                throw new IOException("취소된 연결입니다.");
+            }
+            raw.connect(new InetSocketAddress(host, port), 3000);
+            raw.setTcpNoDelay(true);
+            SSLSocket secured = (SSLSocket) NetworkSecurity.clientContext(code.fingerprint()) // 인증서 지문을 확인할 TLS 소켓
+                    .getSocketFactory().createSocket(raw, host, port, true);
+            socket = secured;
+            if (closed.get()) {
+                closeTransport();
+                closeTlsLater();
+                throw new IOException("취소된 연결입니다.");
+            }
+            secured.setEnabledProtocols(new String[] {"TLSv1.3"});
+            BoundedLineReader in = new BoundedLineReader(secured); // 길이·시간 제한으로 UTF-8 서버 메시지를 읽는 입력
+            BufferedWriter out = new BufferedWriter(new OutputStreamWriter( // UTF-8 요청 메시지를 보내는 출력
+                    secured.getOutputStream(), StandardCharsets.UTF_8));
+            authenticate(secured, in, out, code.token());
+            if (closed.get()) {
+                throw new IOException("취소된 연결입니다.");
+            }
+            connected = true;
+            sender = new Thread(() -> writeMessages(out), "NetworkSender");
+            sender.setDaemon(true);
+            Thread receiver = new Thread(new ClientReceiver(in, this), "NetworkReceiver"); // 서버 메시지 수신 전담 Thread
+            receiver.setDaemon(true);
+            sender.start();
+            receiver.start();
+        } catch (GeneralSecurityException | IllegalArgumentException e) {
+            stopRunning("서버 인증 또는 접속 코드 확인 실패");
+            throw new IOException("서버 인증 또는 접속 코드를 확인하세요.");
+        } catch (IOException e) {
+            stopRunning("서버 연결 또는 인증 실패");
+            throw new IOException("서버 주소·실행 상태·접속 코드를 확인하세요.");
+        }
     }
 
-    public boolean send(String message) {
-        if (message.indexOf('\n') >= 0 || message.indexOf('\r') >= 0) {
-            throw new IllegalArgumentException("한 번에 한 줄만 전송할 수 있습니다.");
+    private void authenticate(SSLSocket secured, BoundedLineReader in, BufferedWriter out, String token) throws IOException { // TLS와 참가 인증 전체를 제한 시간 안에 완료
+        CountDownLatch completed = new CountDownLatch(1); // 인증 종료를 시간 감시 Thread에 전달하는 신호
+        AtomicBoolean expired = new AtomicBoolean(); // TLS 또는 참가 인증의 전체 제한 시간 초과 여부
+        long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GameProtocol.HANDSHAKE_TIMEOUT_MS); // 인증 완료의 절대 시한
+        Thread watchdog = new Thread(() -> { // 멈춘 TLS 읽기·쓰기까지 소켓 종료로 취소하는 시간 감시
+            try {
+                long remaining = deadline - System.nanoTime(); // 인증에 남은 전체 대기 시간
+                if (remaining <= 0 || !completed.await(remaining, TimeUnit.NANOSECONDS)) {
+                    expired.set(true);
+                    closeTransport();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+            }
+        }, "AuthenticationTimeout");
+        watchdog.setDaemon(true);
+        watchdog.start();
+        try {
+            secured.setSoTimeout(GameProtocol.HANDSHAKE_TIMEOUT_MS);
+            secured.startHandshake();
+            out.write("AUTH|1|" + token + "\n");
+            out.flush();
+            long remaining = deadline - System.nanoTime(); // TLS 이후 참가 인증에 남은 시간
+            if (remaining <= 0 || !"AUTH_OK".equals(in.readLine((int) Math.max(1,
+                    TimeUnit.NANOSECONDS.toMillis(remaining))))) {
+                throw new IOException("참가 인증 실패");
+            }
+            if (expired.get() || System.nanoTime() >= deadline) {
+                throw new IOException("인증 제한 시간 초과");
+            }
+        } finally {
+            completed.countDown();
+            watchdog.interrupt();
+        }
+    }
+
+    public boolean send(String message) { // 한 줄 메시지를 송신 큐에 등록하고 성공 여부 반환
+        if (!NetworkSecurity.validFrame(message)) {
+            throw new IllegalArgumentException("메시지 길이와 문자를 확인하세요.");
         }
         return isRunning() && outgoing.offer(new Outbound(message));
     }
 
-    private void writeMessages(BufferedWriter out) {
+    private void writeMessages(BufferedWriter out) { // 송신 Thread에서 메시지 전송과 출력 종료 처리
         try {
             while (isRunning()) {
-                Outbound message = outgoing.take();
-                if (message.text() == null) {
-                    socket.shutdownOutput();
-                    return;
-                }
-                out.write(message.text());
+                Outbound message = outgoing.poll(GameProtocol.HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS); // 대기 중인 요청 또는 연결 확인 시점
+                out.write(message == null ? "PING" : message.text() == null ? "bye" : message.text());
                 out.write("\n");
                 out.flush();
+                if (message != null && message.text() == null) {
+                    return;
+                }
             }
         } catch (IOException | InterruptedException e) {
             stopRunning("송신 연결 종료");
         }
     }
 
-    boolean isRunning() {
+    boolean isRunning() { // 접속이 완료되어 통신 가능한지 확인
         return connected && !closed.get();
     }
 
-    void receive(String message) {
+    void receive(String message) { // 수신한 메시지를 등록된 콜백으로 전달
         onMessage.accept(message);
     }
 
-    void stopRunning(String reason) {
+    void stopRunning(String reason) { // 연결을 한 번만 정리하고 종료 사유·완료 신호 전달
         if (closed.compareAndSet(false, true)) {
             connected = false;
-            try {
-                socket.close();
-            } catch (IOException e) {
-                System.out.println("연결 정리 실패: " + e.getMessage());
-            }
+            closeTransport();
+            closeTlsLater();
             if (sender != null) {
                 sender.interrupt();
             }
-            onClosed.accept(reason);
-            finished.countDown();
+            try {
+                onClosed.accept(reason);
+            } finally {
+                finished.countDown();
+            }
+        }
+    }
+
+    private void closeTransport() { // TLS 쓰기 잠금을 기다리지 않고 원본 TCP를 닫아 송수신 중단
+        Socket current = transport; // 종료 시점에 생성되어 있는 원본 TCP 소켓
+        if (current != null) {
+            try {
+                current.close();
+            } catch (IOException ignored) {
+            }
+        }
+    }
+
+    private void closeTlsLater() { // TLS 종료 알림과 내부 정리는 EDT 밖에서 한 번만 수행
+        SSLSocket current = socket; // 비동기로 후속 정리할 TLS 소켓
+        if (current != null && tlsCleanupStarted.compareAndSet(false, true)) {
+            Thread.ofVirtual().name("TLSCleanup").start(() -> {
+                try {
+                    current.close();
+                } catch (IOException ignored) {
+                }
+            });
         }
     }
 
     @Override
-    public void close() {
+    public void close() { // 외부 요청으로 연결 종료
         stopRunning("연결 종료");
     }
 
-    public static void main(String[] args) throws Exception {
-        boolean console = args.length > 0 && args[0].equals("--console");
-        int offset = console ? 1 : 0;
-        String host = args.length > offset ? args[offset] : "localhost";
-        int port = args.length > offset + 1 ? Integer.parseInt(args[offset + 1]) : GameProtocol.DEFAULT_PORT;
+    public static void main(String[] args) throws Exception { // 실행 인수에 따라 GUI 또는 콘솔 클라이언트 시작
+        boolean console = args.length > 0 && args[0].equals("--console"); // 콘솔 모드 선택 여부
+        int offset = console ? 1 : 0; // 서버 주소 인수가 시작되는 위치
+        String host = args.length > offset ? args[offset] : "127.0.0.1"; // 실행 시 지정한 서버 주소
+        int port = args.length > offset + 1 ? Integer.parseInt(args[offset + 1]) : GameProtocol.DEFAULT_PORT; // 실행 시 사용할 포트
+        String code = args.length > offset + 2 ? args[offset + 2] : System.getenv("NETWORK_GAME_JOIN_CODE"); // 인수 또는 환경 변수로 전달받은 접속 코드
+        String joinCode = code == null ? "" : code; // 입력이 없으면 GUI에서 붙여 넣을 접속 코드
         if (console) {
-            runConsole(host, port);
+            runConsole(host, port, joinCode);
         } else {
-            SwingUtilities.invokeLater(() -> createWindow(host, port).setVisible(true));
+            SwingUtilities.invokeLater(() -> createWindow(host, port, joinCode).setVisible(true));
         }
     }
 
-    static JFrame createWindow(String host, int port) {
-        GameClientPanel panel = new GameClientPanel(host, port);
-        JFrame window = new JFrame("Network Game · Phase 6");
+    static JFrame createWindow(String host, int port) { // 게임 창을 만들고 창 닫기 시 연결 종료 설정
+        return createWindow(host, port, "");
+    }
+
+    static JFrame createWindow(String host, int port, String joinCode) { // 접속 코드를 입력할 수 있는 게임 창 생성
+        GameClientPanel panel = new GameClientPanel(host, port, joinCode); // 입력·채팅·플레이어 표시를 담당하는 화면
+        JFrame window = new JFrame("Network Game · Secure Connection"); // 게임 화면을 담는 최상위 창
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.add(panel);
         window.addWindowListener(new WindowAdapter() {
             @Override
-            public void windowClosing(WindowEvent event) {
+            public void windowClosing(WindowEvent event) { // 창을 닫을 때 서버 연결 정리
                 panel.disconnect();
             }
         });
@@ -140,19 +240,24 @@ public class GameClient implements AutoCloseable {
         return window;
     }
 
-    private static void runConsole(String host, int port) throws Exception {
-        try (GameClient client = new GameClient(host, port,
+    private static void runConsole(String host, int port, String joinCode) throws Exception { // 콘솔 입력을 전송하고 연결 종료까지 대기
+        try (GameClient client = new GameClient(host, port, joinCode, // 콘솔에서 사용할 클라이언트 연결
                 message -> System.out.println("서버 : " + message), System.out::println)) {
             client.connect();
             System.out.println("서버에 연결됨. 메시지 또는 MOVE|playerId|x|y 입력 (종료: bye)");
-            Thread console = new Thread(() -> {
+            Thread console = new Thread(() -> { // 키보드 입력과 요청 전송을 담당하는 Thread
                 // System.in은 JVM의 공용 입력이므로 닫지 않는다.
-                Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8);
+                Scanner scanner = new Scanner(System.in, StandardCharsets.UTF_8); // 표준 입력에서 메시지를 읽는 도구
                 while (client.isRunning() && scanner.hasNextLine()) {
-                    String message = scanner.nextLine();
-                    if (!client.send(message)) {
-                        client.stopRunning("송신 대기열 초과 또는 연결 종료");
-                        return;
+                    String message = scanner.nextLine(); // 사용자가 입력한 메시지 한 줄
+                    try {
+                        if (!client.send(message)) {
+                            client.stopRunning("송신 대기열 초과 또는 연결 종료");
+                            return;
+                        }
+                    } catch (IllegalArgumentException e) {
+                        System.out.println("메시지 길이와 문자를 확인하세요.");
+                        continue;
                     }
                     if (message.equalsIgnoreCase("bye")) {
                         return;

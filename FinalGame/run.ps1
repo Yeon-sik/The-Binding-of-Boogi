@@ -1,32 +1,34 @@
 param(
     [ValidateSet('server', 'client', 'console')]
     [string]$Mode = 'client',
-    [string]$ServerHost = 'localhost',
+    [string]$ServerHost = '127.0.0.1',
+    [ValidateRange(1, 65535)]
     [int]$Port = 5000,
-    [string]$JdkHome = $env:JAVA_HOME
+    [string]$BindAddress = '127.0.0.1',
+    [ValidateRange(1, 16)]
+    [int]$MaxClients = 8,
+    [string]$JoinCode,
+    [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
-if (!$JdkHome -and !(Get-Command javac -ErrorAction SilentlyContinue)) {
-    $JdkHome = (Get-ChildItem -Path 'C:/Program Files/Java/jdk-21*' -Directory -ErrorAction SilentlyContinue |
-        Select-Object -First 1).FullName
-}
-if ($JdkHome) {
-    $javac = Join-Path $JdkHome 'bin/javac.exe'
-    $java = Join-Path $JdkHome 'bin/java.exe'
-} else {
-    $javac = (Get-Command javac -ErrorAction Stop).Source
-    $java = (Get-Command java -ErrorAction Stop).Source
-}
-$buildPath = Join-Path ([IO.Path]::GetTempPath()) ('network-game-run-' + [guid]::NewGuid())
-New-Item -ItemType Directory -Path $buildPath | Out-Null
-$sources = @(Get-ChildItem (Join-Path $PSScriptRoot 'src') -Filter '*.java' | ForEach-Object FullName)
-& $javac --release 21 -encoding UTF-8 -Xlint:all -Werror -d $buildPath @sources
-if ($LASTEXITCODE -ne 0) { throw 'Compilation failed' }
-$runArgs = @('-Dfile.encoding=UTF-8', '-cp', $buildPath)
+. (Join-Path $PSScriptRoot 'build-common.ps1')
+$resolvedJdk = Resolve-GameJdk -JdkHome $JdkHome # 실행과 컴파일에 사용할 설치된 JDK다.
+$buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'run' # 이번 실행 전용 빌드 폴더다.
+$classesPath = Join-Path $buildPath 'classes' # 기존 bin과 분리한 클래스 출력 경로다.
+Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
+$runArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', $classesPath) # Java에 전달할 공개 실행 인자다.
 switch ($Mode) {
-    'server' { $runArgs += @('GameServer', "$Port") }
+    'server' { $runArgs += @('GameServer', '--bind', $BindAddress, '--port', "$Port", '--max-clients', "$MaxClients") }
     'client' { $runArgs += @('GameClient', $ServerHost, "$Port") }
     'console' { $runArgs += @('GameClient', '--console', $ServerHost, "$Port") }
 }
-& $java @runArgs
-if ($LASTEXITCODE -ne 0) { throw "Game process exited with code $LASTEXITCODE" }
+$previousCode = [Environment]::GetEnvironmentVariable('NETWORK_GAME_JOIN_CODE', 'Process') # 종료 후 복원할 접속 코드 환경 변수다.
+try {
+    if ($PSBoundParameters.ContainsKey('JoinCode')) {
+        $env:NETWORK_GAME_JOIN_CODE = $JoinCode
+    }
+    & (Join-Path $resolvedJdk 'bin/java.exe') @runArgs
+    if ($LASTEXITCODE -ne 0) { throw "Game process exited with code $LASTEXITCODE" }
+} finally {
+    [Environment]::SetEnvironmentVariable('NETWORK_GAME_JOIN_CODE', $previousCode, 'Process')
+}
