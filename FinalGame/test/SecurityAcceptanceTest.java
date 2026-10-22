@@ -35,8 +35,10 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                 ? Path.of("FinalGame", "build", "security-" + System.currentTimeMillis()) : Path.of(args[0]);
         Files.createDirectories(artifacts);
         sharedValidation();
+        gameLoopLifecycle();
         try (Fixture fixture = new Fixture(8)) { // 기본 localhost 서버와 시험 스레드
             protocolAndIsolation(fixture);
+            tickMovement(fixture);
             authenticationDeadlines(fixture);
             guiClients(fixture, artifacts);
             fixture.checkHealthy();
@@ -48,6 +50,97 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                 + " groups; TLS 1.3; loopback only; multiple clients; no firewall changes\n");
         System.out.println("ALL SECURITY ACCEPTANCE TESTS PASSED: " + passed);
         System.out.println("ARTIFACTS=" + artifacts.toAbsolutePath());
+    }
+
+    private static void gameLoopLifecycle() throws Exception { // 느린 틱의 몰아 실행 방지와 정상·오류 종료 검증
+        List<Long> starts = new ArrayList<>(); // 게임 Thread가 기록한 틱 시작 시각
+        List<Long> finishes = new ArrayList<>(); // 게임 Thread가 기록한 틱 완료 시각
+        CountDownLatch ticks = new CountDownLatch(4); // 관측할 실제 게임 루프 틱 수
+        AtomicReference<Throwable> failure = new AtomicReference<>(); // 정상 루프의 예기치 않은 실패
+        GameLoop loop = new GameLoop(() -> {
+            starts.add(System.nanoTime());
+            if (starts.size() == 1) {
+                try {
+                    Thread.sleep(140);
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                }
+            }
+            finishes.add(System.nanoTime());
+            ticks.countDown();
+        }, () -> failure.set(new AssertionError("unexpected loop failure"))); // 첫 틱만 오래 걸리는 실제 루프
+        try (loop) {
+            loop.start();
+            check(ticks.await(4, TimeUnit.SECONDS), "game loop runs without network input");
+        }
+        check(!loop.isRunning() && failure.get() == null, "normal loop stops and joins");
+        for (int i = 1; i < starts.size(); i++) { // 지연 뒤에도 보장해야 할 최소 틱 간격
+            check(starts.get(i) - finishes.get(i - 1)
+                    >= TimeUnit.MILLISECONDS.toNanos(GameProtocol.TICK_INTERVAL_MS - 2),
+                    "stalled tick is not followed by catch-up bursts");
+        }
+        CountDownLatch failed = new CountDownLatch(1); // 갱신 예외가 종료 처리로 전달됐는지 확인
+        GameLoop failingLoop = new GameLoop(() -> { throw new IllegalStateException("expected test failure"); },
+                failed::countDown); // 상태 갱신 오류가 발생하는 시험 루프
+        try (failingLoop) {
+            failingLoop.start();
+            check(failed.await(3, TimeUnit.SECONDS), "loop failure is reported");
+        }
+        check(!failingLoop.isRunning(), "failed loop terminates");
+        pass("game loop ticks independently, skips catch-up, and stops on close or failure");
+    }
+
+    private static void tickMovement(Fixture fixture) throws Exception { // 실제 TLS 요청으로 틱 이동과 연결별 목표 수명 검증
+        try (Peer a = fixture.peer(); Peer b = fixture.peer()) { // 같은 상태 변경을 관측할 두 참가자
+            PlayerState before = a.initialState(); // 서버가 배정한 첫 위치
+            PlayerState target = new PlayerState(a.playerId, before.x() + 160, before.y() + 100); // 여러 틱이 필요한 대각선 목표
+            long sentAt = System.nanoTime(); // 반복 요청을 보내기 직전 시각
+            a.raw(("MOVE|" + a.playerId + "|" + target.x() + "|" + target.y() + "\n").repeat(20)
+                    .getBytes(StandardCharsets.UTF_8));
+            List<PlayerState> received = new ArrayList<>(); // 첫 참가자가 관측한 모든 중간 좌표
+            PlayerState previous = before; // 직전 틱에서 확정된 좌표
+            do {
+                PlayerState current = a.nextState(a.playerId); // 다음 틱의 서버 확정 위치
+                double distance = Math.hypot(current.x() - previous.x(), current.y() - previous.y()); // 실제 틱 사이 이동 거리
+                check(distance > 0 && distance <= GameProtocol.MAX_MOVE_PER_TICK,
+                        "diagonal movement stays within per-tick speed");
+                check(current.x() >= previous.x() && current.x() <= target.x()
+                        && current.y() >= previous.y() && current.y() <= target.y(), "no target overshoot");
+                received.add(current);
+                previous = current;
+                check(received.size() <= 30, "bounded ticks to target");
+            } while (!previous.equals(target));
+            check(received.size() > 1, "long target does not teleport");
+            check(System.nanoTime() - sentAt >= TimeUnit.MILLISECONDS.toNanos(
+                    (received.size() - 1L) * GameProtocol.TICK_INTERVAL_MS - 20),
+                    "repeated requests cannot multiply movement speed");
+            for (PlayerState expected : received) { // 두 연결에 같은 순서로 전달된 중간 상태
+                check(expected.equals(b.nextState(a.playerId)), "both clients observe identical tick states");
+            }
+            a.expectNoState(a.playerId, 180);
+            PlayerState replacement = new PlayerState(a.playerId, target.x() - 32, target.y()); // 마지막 요청이 덮어쓸 가까운 새 목표
+            a.raw(("MOVE|" + a.playerId + "|692|392\nMOVE|" + a.playerId + "|"
+                    + replacement.x() + "|" + replacement.y() + "\n").getBytes(StandardCharsets.UTF_8));
+            a.expect(replacement.message());
+            b.expect(replacement.message());
+            a.expectNoState(a.playerId, 180);
+            pass("tick movement: speed cap, diagonal distance, identical broadcasts, latest target and stop");
+
+            a.send("MOVE|" + a.playerId + "|692|392");
+            a.nextState(a.playerId);
+            a.send("bye");
+            a.expect("BYE");
+            b.expect("LEFT|" + a.playerId);
+            b.expectNoState(a.playerId, 180);
+            try (Peer rejoined = fixture.peer()) { // 퇴장한 연결의 이동 목표가 재접속에 남지 않는지 확인
+                check(!rejoined.playerId.equals(a.playerId), "reconnect receives a new identity");
+                check(rejoined.initial.stream().noneMatch(line -> line.startsWith("STATE|" + a.playerId + "|")),
+                        "left player is absent from later snapshot");
+                rejoined.expectNoState(rejoined.playerId, 180);
+            }
+            assertPeerHealthy(b);
+            pass("moving disconnect: no state after LEFT, fresh reconnect, other client remains usable");
+        }
     }
 
     private static void sharedValidation() throws Exception { // 참가 코드와 프레임 제한의 경계 조건 검사
@@ -518,6 +611,44 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         private void raw(byte[] bytes) throws IOException { // 경계값과 잘못된 입력을 직접 전송
             socket.getOutputStream().write(bytes);
             socket.getOutputStream().flush();
+        }
+
+        private PlayerState initialState() { // 초기 스냅샷에서 자신의 좌표 반환
+            String line = initial.stream().filter(value -> value.startsWith("STATE|" + playerId + "|"))
+                    .findFirst().orElseThrow(); // 최초 접속 시 받은 내 상태 메시지
+            return parseState(line);
+        }
+
+        private PlayerState nextState(String id) throws Exception { // 다른 알림을 건너뛰며 지정 플레이어의 다음 상태 수신
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5); // 상태 수신 기한
+            while (System.nanoTime() < deadline) {
+                String line = reader.readLine(5000); // 서버에서 받은 다음 프레임
+                check(line != null, "connection remains open while waiting for state");
+                if (line.startsWith("STATE|" + id + "|")) {
+                    return parseState(line);
+                }
+            }
+            throw new AssertionError("missing state for " + id);
+        }
+
+        private static PlayerState parseState(String line) { // 수신 상태를 비교 가능한 불변 값으로 변환
+            String[] fields = line.split("\\|", -1); // 명령·ID·좌표 필드
+            check(fields.length == 4 && fields[0].equals("STATE"), "well-formed state");
+            return new PlayerState(fields[1], Integer.parseInt(fields[2]), Integer.parseInt(fields[3]));
+        }
+
+        private void expectNoState(String id, int milliseconds) throws Exception { // 정지·퇴장 후 불필요한 상태가 계속 생성되는지 검사
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(milliseconds); // 상태가 없어야 할 관측 구간
+            while (System.nanoTime() < deadline) {
+                int remaining = (int) Math.max(1, TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())); // 남은 수신 대기 시간
+                try {
+                    String line = reader.readLine(remaining); // 관측 구간의 다음 서버 메시지
+                    check(line != null, "connection stays open while player is stationary");
+                    check(!line.startsWith("STATE|" + id + "|"), "no stale or stationary state broadcast");
+                } catch (java.net.SocketTimeoutException expected) {
+                    return;
+                }
+            }
         }
 
         private void expect(String expected) throws Exception { // 기대하는 메시지가 제한 시간 안에 도착하는지 검사

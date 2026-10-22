@@ -17,10 +17,12 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
-public class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
+public final class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
     private record Options(String bind, int port, int maxClients) { } // 실행 시 지정할 접속 주소·포트·인원 제한
 
     private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
+    private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
+    private final GameLoop gameLoop = new GameLoop(this::updateGameState, this::close); // 좌표 갱신을 담당하는 서버 게임 루프
     private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
     private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
     private final Semaphore permits; // 인증 대기자를 포함한 동시 연결 허용량
@@ -88,6 +90,7 @@ public class GameServer implements AutoCloseable { // 접속자 상태를 관리
     }
 
     public void serve() throws IOException { // 접속 속도와 인원을 제한하며 연결별 수신 Thread 시작
+        gameLoop.start();
         long clientId = 1; // 다음 플레이어 ID에 붙일 일련번호
         while (!closed.get()) {
             Socket transport; // TLS 대기까지 강제로 해제할 수 있는 원본 TCP 소켓
@@ -171,14 +174,15 @@ public class GameServer implements AutoCloseable { // 접속자 상태를 관리
     }
 
     synchronized void unregister(ServerReceiver client) { // 접속자를 제거하고 나머지 연결에 퇴장 알림
+        moveTargets.remove(client);
         if (players.remove(client) != null) {
             broadcast("LEFT|" + client.playerId());
             System.out.println("통신 종료 " + client.playerId());
         }
     }
 
-    synchronized void receive(ServerReceiver client, String message) { // 이동 요청을 검증하고 이동·채팅 결과 배포
-        if (!players.containsKey(client)) {
+    synchronized void receive(ServerReceiver client, String message) { // 이동 목표를 검증·보관하고 채팅을 중계
+        if (closed.get() || client.isClosed() || !players.containsKey(client)) {
             return;
         }
         if (message.startsWith("MOVE|")) {
@@ -198,9 +202,7 @@ public class GameServer implements AutoCloseable { // 접속자 상태를 관리
                     client.send("ERROR|OUT_OF_BOUNDS");
                     return;
                 }
-                PlayerState player = new PlayerState(client.playerId(), x, y); // 검증을 통과한 새 플레이어 상태
-                players.put(client, player);
-                broadcast(player.message());
+                moveTargets.put(client, new PlayerState(client.playerId(), x, y));
             } catch (NumberFormatException e) {
                 client.send("ERROR|BAD_COORDINATE");
             }
@@ -211,6 +213,41 @@ public class GameServer implements AutoCloseable { // 접속자 상태를 관리
         } else {
             client.send("ERROR|UNKNOWN_COMMAND");
         }
+    }
+
+    private synchronized void updateGameState() { // 게임 루프에서만 이동 좌표를 확정하고 변경된 상태 배포
+        if (closed.get()) {
+            return;
+        }
+        for (Map.Entry<ServerReceiver, PlayerState> entry : players.entrySet()) { // 현재 접속자의 서버 확정 상태
+            ServerReceiver client = entry.getKey(); // 상태를 갱신할 연결
+            PlayerState target = moveTargets.get(client); // 다음 틱에 반영할 마지막 이동 목표
+            if (client.isClosed() || target == null) {
+                continue;
+            }
+            PlayerState before = entry.getValue(); // 이동 전 서버 확정 좌표
+            PlayerState after = moveTowards(before, target); // 이번 틱의 거리 제한을 적용한 좌표
+            if (after.equals(target)) {
+                moveTargets.remove(client);
+            }
+            if (!after.equals(before)) {
+                entry.setValue(after);
+                broadcast(after.message());
+            }
+        }
+    }
+
+    private static PlayerState moveTowards(PlayerState current, PlayerState target) { // 대각선을 포함한 이동 거리를 틱당 상한 이내로 제한
+        int dx = target.x() - current.x(); // 목표까지 남은 가로 거리
+        int dy = target.y() - current.y(); // 목표까지 남은 세로 거리
+        double distance = Math.hypot(dx, dy); // 목표까지의 직선 거리
+        if (distance <= GameProtocol.MAX_MOVE_PER_TICK) {
+            return target;
+        }
+        double scale = GameProtocol.MAX_MOVE_PER_TICK / distance; // 최대 거리에 맞춘 이동 비율
+        int stepX = (int) (dx * scale); // 상한을 넘지 않게 소수 부분을 버린 가로 이동량
+        int stepY = (int) (dy * scale); // 상한을 넘지 않게 소수 부분을 버린 세로 이동량
+        return new PlayerState(current.playerId(), current.x() + stepX, current.y() + stepY);
     }
 
     private void relayChat(ServerReceiver client, String text) { // 길이와 제어문자를 검증한 채팅만 중계
@@ -229,8 +266,9 @@ public class GameServer implements AutoCloseable { // 접속자 상태를 관리
     }
 
     @Override
-    public void close() { // 수신 대기와 모든 연결을 닫고 인증 기한 감시 종료
+    public void close() { // 게임 루프와 수신 대기·모든 연결·인증 기한 감시 종료
         if (closed.compareAndSet(false, true)) {
+            gameLoop.close();
             try {
                 listener.close();
             } catch (IOException e) {

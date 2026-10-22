@@ -40,7 +40,7 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         '--input', $inputPath, '--main-jar', 'network-game.jar', '--main-class', $application,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
-        '--app-version', '0.6.1', '--vendor', 'Network Game Project',
+        '--app-version', '0.7.0', '--vendor', 'Network Game Project',
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Dstdout.encoding=UTF-8', '--java-options', '-Dstderr.encoding=UTF-8',
         '--java-options', '-Xmx256m'

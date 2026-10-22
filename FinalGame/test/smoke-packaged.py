@@ -1,6 +1,7 @@
 """Verify actual Windows launchers with two local clients and bundled Java."""
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -90,15 +91,30 @@ def main():
         processes.append(second)
         first_id = first.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1]
         second_id = second.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1]
+        initial = first.until(lambda line: f"STATE|{first_id}|" in line).split("STATE|", 1)[1].split("|")
+        initial_position = (int(initial[1]), int(initial[2]))
         first.until(lambda line: line.endswith("READY"))
         second.until(lambda line: line.endswith("READY"))
         assert first_id != second_id, "Separate launchers must have separate player IDs"
         first.send("CHAT|실행 파일 두 개 연결 성공")
         for peer in (first, second):
             peer.until(lambda line: f"CHAT|{first_id}|실행 파일 두 개 연결 성공" in line)
-        first.send(f"MOVE|{first_id}|112|80")
-        for peer in (first, second):
-            peer.until(lambda line: f"STATE|{first_id}|112|80" in line)
+        target = (initial_position[0] + 160, initial_position[1] + 96)
+        first.send(f"MOVE|{first_id}|{target[0]}|{target[1]}")
+        previous = initial_position
+        movement = []
+        while previous != target:
+            state = first.until(lambda line: f"STATE|{first_id}|" in line).split("STATE|", 1)[1]
+            fields = state.split("|")
+            position = (int(fields[1]), int(fields[2]))
+            assert 0 < math.dist(previous, position) <= 16, "Packaged movement exceeded the tick speed limit"
+            movement.append(state)
+            assert len(movement) <= 30, "Packaged movement did not reach the target"
+            previous = position
+        assert len(movement) > 1, "Packaged server teleported instead of ticking"
+        for expected in movement:
+            actual = second.until(lambda line: f"STATE|{first_id}|" in line).split("STATE|", 1)[1]
+            assert actual == expected, "Packaged clients observed different tick states"
         second.send("bye")
         second.until(lambda line: line.endswith("BYE"))
         assert second.process.wait(timeout=8) == 0, "Second launcher failed to exit normally"
@@ -112,7 +128,7 @@ def main():
             "result": "PASS", "actualLaunchers": [str(server_exe), str(client_exe)],
             "installedJavaDisabled": True, "defaultBind": host,
             "clients": 2, "checks": ["source hashes match", "TLS authentication", "separate player IDs",
-                                      "Korean chat relay", "movement relay",
+                                      "Korean chat relay", "tick speed limit", "identical movement states",
                                       "disconnect isolation", "clean client exit", "test process tree cleanup"],
             "scope": "same Windows PC; no LAN or internet assertion; no firewall changes",
         }
@@ -122,7 +138,7 @@ def main():
     (distribution / "packaged-smoke-result.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("PASS: actual GameServer.exe + two GameClient.exe processes; bundled Java only")
-    print("PASS: Korean chat, movement, disconnect isolation and test process cleanup")
+    print("PASS: Korean chat, tick movement, disconnect isolation and test process cleanup")
     print(f"REPORT={distribution / 'packaged-smoke-result.json'}")
 
 
