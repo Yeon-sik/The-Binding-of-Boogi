@@ -1,5 +1,10 @@
 # SPEC.md
 
+> 현재 실행·통신 기준: [Windows 배포 안내](WINDOWS_DISTRIBUTION.md)와 [배포·보안 기준](SECURITY_BASELINE.md).
+> Phase 7 전 보안 확장으로 TLS 1.3 → `AUTH|1|token` → `AUTH_OK`가 기존 `WELCOME/STATE/READY` 앞에 추가되었다.
+> 현재 게임 구현은 Phase 7이다. `MOVE` 좌표는 이동 목표이며 실제 좌표는 서버 GameLoop가 거리 제한을 적용해 갱신한다.
+> 아래 Phase 0~6의 평문 Socket 실행 예시는 단계별 기록이며, 현재 서버에 인증 없이 접속하는 방식은 지원하지 않는다.
+
 ## 1. 문서 목적
 
 이 문서는 `docs/GOAL.md`를 실제 코드로 구현하기 위한 **공유 기술 명세**다.
@@ -220,10 +225,10 @@ Network Thread
 
 GameLoop Thread
 - 게임 상태 갱신
-- Phase 7 이후 도입
+- Phase 7부터 50ms 이상의 간격으로 이동 목표 적용
 ```
 
-GameLoop Thread는 Phase 7 이전에 선행 구현하지 않는다.
+Phase 7에서는 수신 Thread가 이동 목표만 저장하고 GameLoop가 좌표를 변경한다. 접속·퇴장·목표·좌표는 같은 서버 잠금으로 보호하며 실제 Socket 쓰기는 연결별 송신 Thread가 담당한다.
 
 ### 현재 Phase의 공유 자원과 동기화
 
@@ -340,7 +345,7 @@ P1      해당 연결에 서버가 배정한 플레이어 식별자
 ### Phase 5의 MOVE 책임
 
 - 서버가 연결마다 `P1`, `P2`, …를 배정하고 `WELCOME|playerId`로 알린다. 다른 연결의 `playerId`를 주장하는 요청은 거절한다. 재접속에는 새 ID를 배정한다.
-- 요청의 x/y는 클라이언트가 제안한 캐릭터 좌상단의 정수 좌표다. 공간은 720×420, 캐릭터는 28×28이며 x는 0~692, y는 0~392를 허용한다. 이동 속도·거리·충돌 검사는 아직 적용하지 않는다.
+- 요청의 x/y는 클라이언트가 제안한 캐릭터 좌상단의 정수 좌표다. 공간은 720×420, 캐릭터는 28×28이며 x는 0~692, y는 0~392를 허용한다. Phase 5 당시에는 거리 제한 없이 바로 반영했으며, 현재 Phase 7에서는 목표로 보관하고 틱별 이동 거리를 제한한다. 충돌 판정은 이후 단계다.
 - 서버 확정 좌표는 `STATE|playerId|x|y`로 모든 연결에 배포한다. 잘못된 요청에는 요청자에게만 `ERROR|code`를 반환하고 상태를 변경하지 않는다.
 - Phase 5~8에 필요한 최소 검증을 수행하되, 전역 이벤트 순서화·Ledger·Hash Chain은 후반 Phase까지 구현하지 않는다.
 
@@ -358,7 +363,7 @@ P1      해당 연결에 서버가 배정한 플레이어 식별자
 | 일반 문자열 / 채팅 요청 | Client → Server | `<text>` 또는 `CHAT\|text` | 4 | Implemented |
 | 채팅 중계 | Server → 모든 Clients (송신자 포함) | `CHAT\|playerId\|text` | 4 | Implemented |
 | 식별자 배정 | Server → 새 Client | `WELCOME\|playerId` | 5 | Implemented |
-| MOVE | Client → Server | `MOVE\|playerId\|x\|y` | 5 | Implemented |
+| MOVE | Client → Server | `MOVE\|playerId\|x\|y` | 5, 7 | Implemented; Phase 7부터 마지막 이동 목표 |
 | 서버 확정 좌표 / 초기 상태 | Server → Clients | `STATE\|playerId\|x\|y` | 5 | Implemented |
 | 초기 상태 수신 완료 | Server → 새 Client | `READY` | 5 | Implemented |
 | 요청 거절 | Server → 요청 Client | `ERROR\|code` | 5 | Implemented |
@@ -750,7 +755,7 @@ JDK 21 이상, 비어 있는 로컬 포트 5000이 필요하다. 저장소 루�
 
 #### 범위
 
-클라이언트 간 중계·연결 목록은 Phase 4, MOVE는 Phase 5, Swing은 Phase 6에서 추가했다. GameLoop·Ledger·Hash Chain은 현재 구현에 포함하지 않는다.
+클라이언트 간 중계·연결 목록은 Phase 4, MOVE는 Phase 5, Swing은 Phase 6, GameLoop는 Phase 7에서 추가했다. Ledger·Hash Chain은 현재 구현에 포함하지 않는다.
 
 ### Phase 4 — 여러 클라이언트의 메시지 중계
 
@@ -813,7 +818,7 @@ Server → 모든 Clients: STATE|P1|100|120
 
 ### Phase 6 — Swing GUI + Network
 
-**현재 구현 단계 — 구현·실행 검증 완료**
+**구현·실행 검증 완료, Phase 7에 누적**
 
 #### 화면과 입력
 
@@ -880,3 +885,44 @@ GUI에서 주소와 포트를 확인하고 '접속'을 누른다. 두 창 모두
 #### 이후 범위
 
 Phase 6은 접속·이동·채팅 GUI의 기반을 완료한다. GameLoop는 Phase 7, 공격·총알·몬스터의 상태와 표현은 Phase 8, 충돌 요청의 원자적 승인·Ledger 이벤트 순서화는 Phase 9, Ledger·Hash Chain은 Phase 10에서 구현한다. 현재 실행 성공을 개인 학습 이해도 통과로 기록하지 않는다.
+
+### Phase 7 — 서버 GameLoop
+
+**현재 구현 단계 — 구현·로컬 실행 검증 완료**
+
+#### 입력과 갱신의 분리
+
+```text
+ClientService: MOVE의 ID·정수·영역 검증 → 해당 연결의 마지막 이동 목표 저장
+ServerGameLoop: 최소 50ms 대기 → 목표를 향해 최대 16px 이동 → 변경된 STATE만 송신 큐에 등록
+ClientSender: 큐의 STATE를 TLS로 전송
+클라이언트 NetworkReceiver → EDT: 서버 확정 위치와 화면 갱신
+```
+
+- `GameLoop`는 `serve()`에서 시작하는 전용 Thread다. 인증 대기·Socket 수신·EDT와 분리되어 입력이 없어도 실행된다.
+- 한 번 갱신한 후 최소 50ms를 기다리므로 최대 20회/초다. 느린 틱이나 일시 정지 뒤에 밀린 갱신을 몰아서 실행하지 않는다. 처리 시간에 따라 실제 갱신 빈도는 더 낮을 수 있다.
+- `MOVE|playerId|x|y`와 `STATE|playerId|x|y` 형식은 유지한다. 먼 좌표를 요청하면 중간 좌표를 거쳐 도착하며, 도착 전 새 요청은 이전 목표를 덮어쓴다. 입력을 횟수만큼 누적하여 이동하지 않는다.
+- 이동 상한은 틱당 직선 거리 16px, 이론상 초당 320px다. 대각선도 같은 거리 상한을 적용한다. 정수 좌표 계산에서 소수 부분은 버리므로 상한을 넘지 않으며 목표를 지나치지 않는다.
+- 목표는 연결당 하나만 보관한다. 도착하면 제거하고 정지한 플레이어의 동일한 STATE는 계속 보내지 않는다. 잘못된 요청은 기존 목표를 변경하지 않는다.
+- 접속·퇴장·목표 갱신·틱 처리는 `GameServer`의 동일한 잠금으로 순서가 정해진다. 새 참가자는 일관된 초기 상태를 `READY` 전에 받고, `LEFT` 뒤에 그 플레이어의 이동 상태가 다시 전송되지 않는다.
+- 실제 송신은 기존의 제한된 큐와 ClientSender를 사용한다. 느린 연결의 Socket 쓰기가 게임 루프를 직접 막지 않는다.
+- 서버 종료는 게임 루프의 대기를 깨우고 Thread를 정리한다. 갱신 중 예기치 않은 실행 오류가 발생하면 서버와 연결도 종료한다.
+
+#### 실행과 호환성
+
+기존 GUI의 방향키/WASD·버튼 입력과 접속 코드 방식은 그대로 사용한다. `run.ps1`은 현재 소스를 컴파일한다. 배포 버전은 **0.7.0**이며 이전 EXE에는 새 서버 동작이 자동 적용되지 않는다. 새 배포 폴더의 서버를 다시 실행해야 한다. 서버를 재시작하면 접속 코드가 바뀐다. 방화벽에서 EXE 경로를 지정했다면 새 서버 경로도 반영해야 한다.
+
+#### 검증
+
+`./FinalGame/test/run-security.ps1`의 **15개 검증 묶음**을 통과했다. 기존 TLS·인증·입력 제한·동시 접속·Swing·heartbeat 회귀 시험과 함께 아래 동작을 실제로 확인했다.
+
+- 네트워크 입력 없이 틱 실행, 느린 갱신 후 몰아 실행 방지, 정상·오류 종료.
+- 같은 목표 20회 연속 요청 시 순간 이동·속도 배수 증가 방지, 대각선 거리 상한, 목표 도착 후 정지.
+- 두 TLS 클라이언트가 모든 중간 좌표를 같은 순서로 수신, 최신 목표로 교체.
+- 이동 중 퇴장 후 상태 재등장 방지, 재접속 시 새 ID·깨끗한 목표, 남은 클라이언트 통신 유지.
+
+이 시험은 같은 PC의 임의 loopback 포트에서 진행했다. LAN 접속은 사전 배포본에 대한 사용자 확인이며, Phase 7 배포본의 다른 PC 재시험과 다른 인터넷망 시험은 별도다.
+
+#### 다음 범위
+
+Phase 8에서 공격·총알·몬스터를 같은 서버 갱신 경로에 추가한다. 충돌 요청의 원자적 승인과 Ledger 전역 sequence는 Phase 9, Hash Chain은 Phase 10이다.

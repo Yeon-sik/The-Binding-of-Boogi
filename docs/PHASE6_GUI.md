@@ -1,6 +1,8 @@
 # Phase 6 GUI 실행 안내
 
-현재 구현은 Phase 6까지 완료했다. Phase 4의 메시지 중계, Phase 5의 서버 검증 이동, Phase 6의 Swing 화면을 함께 사용할 수 있다.
+> 현재는 배포·보안 기반과 Phase 7 서버 GameLoop를 적용했다. 서버에 표시되는 접속 코드가 추가로 필요하며 통신은 TLS 1.3을 사용한다. 최신 실행 절차는 [Windows 배포 안내](WINDOWS_DISTRIBUTION.md), 게임 루프는 [SPEC](SPEC.md#phase-7--서버-gameloop), 보안·검증 범위는 [배포·보안 기준](SECURITY_BASELINE.md)을 따른다. 아래는 Phase 6 당시 기능 설명이며, 테스트 명령은 현재 누적 보안 시험으로 연결된다.
+
+이 문서는 Phase 6에서 완료한 GUI를 설명한다. Phase 4의 메시지 중계, Phase 5의 서버 검증 이동, Phase 6의 Swing 화면을 함께 사용할 수 있다.
 
 공부할 핵심 개념과 확인 질문은 [Phase 6 학습 요약](learning/PHASE6_STUDY.md)을 따른다.
 
@@ -39,4 +41,4 @@ Eclipse에서는 JavaSE-21로 프로젝트를 가져온 뒤 `GameServer`를 한 
 
 실제 TCP와 Swing 이벤트를 사용해 중계, 서버 검증, 두 화면의 이동·채팅 일치, 재접속과 종료를 확인한다. 로그와 화면 렌더링 PNG는 테스트가 출력한 경로에서 볼 수 있다. 자세한 Protocol과 Thread 책임은 [SPEC.md](SPEC.md)의 Phase 4~6 항목에 기록되어 있다.
 
-완료 범위는 접속·이동·채팅 GUI다. GameLoop와 공격·총알·몬스터 표시는 다음 Phase에서 추가한다.
+Phase 6의 완료 범위는 접속·이동·채팅 GUI다. 현재는 Phase 7 GameLoop까지 추가했으며 공격·총알·몬스터 표시는 Phase 8의 범위다.
