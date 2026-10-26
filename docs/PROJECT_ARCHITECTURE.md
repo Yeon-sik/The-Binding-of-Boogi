@@ -119,4 +119,3 @@ Phase 9~10의 Hash Chain은 승인 기록 변경·순서 불일치 탐지를 돕
 - [Phase 6 GUI 정리](https://github.com/Yeon-sik/Network-Game/blob/main/docs/PHASE6_GUI.md)
 
 저장소 기준은 `45a7e3d`다. 해당 커밋의 문서가 기록한 검증 환경과 범위만 인용했으며, 미검증 환경 결과를 완료 사실로 확대하지 않았다.
-
