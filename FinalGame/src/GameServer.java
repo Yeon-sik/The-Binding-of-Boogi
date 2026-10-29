@@ -404,7 +404,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         }
     }
 
-    private static InetAddress localAddress(String value) throws IOException { // 와일드카드·공인 주소를 거부하고 실제 로컬 IPv4만 허용
+    private static InetAddress localAddress(String value) throws IOException { // 클라우드용 와일드카드와 실제 로컬 IPv4 허용
         if (value == null || !value.matches("[0-9]{1,3}(\\.[0-9]{1,3}){3}")) {
             throw new IllegalArgumentException("바인딩 주소는 이 PC의 숫자 IPv4 주소여야 합니다.");
         }
@@ -417,6 +417,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             }
             bytes[index] = (byte) part;
         }
+        if (value.equals("0.0.0.0")) { return InetAddress.getByAddress(bytes); } // 클라우드 컨테이너의 전체 인터페이스 바인딩
         InetAddress address = InetAddress.getByAddress(bytes); // 검증한 숫자 주소
         boolean virtualLan = Byte.toUnsignedInt(bytes[0]) == 100 // 가상 LAN에서 쓰는 공유 주소 대역 여부
                 && Byte.toUnsignedInt(bytes[1]) >= 64 && Byte.toUnsignedInt(bytes[1]) <= 127;

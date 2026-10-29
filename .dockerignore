@@ -1,0 +1,8 @@
+*
+!Dockerfile
+!FinalGame/
+FinalGame/*
+!FinalGame/src/
+!FinalGame/src/*.java
+!deploy/
+!deploy/start-server.sh
