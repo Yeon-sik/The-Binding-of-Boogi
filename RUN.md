@@ -77,3 +77,21 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 ```
 
 보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 `PORT` 우선순위와 실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패, 공개 시작 로그도 검증한다. 게임 테스트는 전투·아이템 경합·3웨이브 승패·원장·재접속·GUI를 검사한다. 패키징 후에는 `test/smoke-packaged.py <배포 폴더>`로 실제 런처를 검사할 수 있다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
+
+## Railway 클라이언트만 실행
+
+`FinalGame/.env.railway.ps1`에 아래 값을 실제 운영 설정으로 작성한다. 이 파일은 Git에서 제외되며 각 PC에서 별도로 설정한다. 지문은 Railway 시작 로그에서 확인한다.
+
+```powershell
+$env:NETWORK_GAME_HOST = '<host>.proxy.rlwy.net'
+$env:NETWORK_GAME_PORT = '<external-port>'
+$env:NETWORK_GAME_SERVER_FINGERPRINT = '<64자리 SHA-256 지문>'
+```
+
+저장소 루트에서 `.`으로 시작하는 아래 명령을 실행한다. 서버는 실행하지 않는다.
+
+```powershell
+.\FinalGame\run-railway-client.ps1
+```
+
+이미 환경변수 세 개가 설정되어 있으면 로컬 설정 파일 없이도 실행할 수 있다. 로컬 설정 파일이 있으면 그 값을 우선 적용한다.
