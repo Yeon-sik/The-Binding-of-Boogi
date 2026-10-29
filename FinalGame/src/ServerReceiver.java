@@ -26,6 +26,7 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
     private final RateLimiter chats = new RateLimiter(5, 2); // 연결별 채팅 요청 빈도 제한
     private volatile Thread sender; // 이 연결의 소켓 쓰기를 전담하는 Thread
     private volatile ScheduledFuture<?> deadline; // 인증 기한이 지나면 연결을 끊는 예약 작업
+    private volatile String deviceId; // 연결이 주장한 기기 지문; 서명 검증 전에는 승인되지 않음
 
     public ServerReceiver(Socket transport, SSLSocket socket, String playerId, GameServer server, long authenticationDeadline) { // 원본 연결과 TLS·공유 서버 및 인증 기한 보관
         this.transport = transport;
@@ -45,6 +46,9 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
     String playerId() { // 이 연결의 플레이어 ID 반환
         return playerId;
     }
+
+    String deviceId() { return deviceId; } // 해제 대상 연결 식별
+    void revokeDevice() { requestClose(); } // 서버 관리자가 승인 해제한 연결 중단
 
     boolean isClosed() { // 연결 종료 여부 확인
         return closed.get() || closeRequested.get();
@@ -77,19 +81,29 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
                     socket.getOutputStream(), StandardCharsets.UTF_8));
             String authentication = in.readLine(remainingAuthenticationMillis()); // 최초 프레임으로 받은 참가 인증 요청
             String[] fields = authentication == null ? new String[0] : authentication.split("\\|", -1); // 명령·버전·참가 비밀값
-            if (fields.length != 3 || !fields[0].equals("AUTH") || !fields[1].equals("1")
-                    || !server.authenticate(fields[2])) {
+            if (fields.length != 4 || !fields[0].equals("AUTH") || !fields[1].equals(GameProtocol.VERSION)
+                    || !server.authenticate(fields[2]) || !fields[3].matches("[a-f0-9]{64}")) {
                 out.write("ERROR|AUTH_FAILED\n");
                 out.flush();
                 return;
             }
+            deviceId = fields[3];
+            DeviceRegistration device = server.registeredDevice(deviceId); // 호스트가 미리 승인한 공개키
+            if (device == null) { out.write("ERROR|DEVICE_NOT_REGISTERED\n"); out.flush(); return; }
+            String nonce = NetworkSecurity.newToken(); // 이 연결에서만 사용할 192비트 확인값
+            out.write("CHALLENGE|" + nonce + "\n"); out.flush();
+            String proof = in.readLine(remainingAuthenticationMillis()); // 비밀키 보유를 증명하는 서명
+            NetworkSecurity.JoinCode code = NetworkSecurity.parseJoinCode(server.joinCode()); // 서버·접속 코드에 묶을 인증 문맥
+            if (proof == null || !proof.startsWith("PROOF|")
+                    || !DeviceAuthentication.verify(device.publicKey(), DeviceAuthentication.challenge(code.fingerprint(), code.token(), deviceId, nonce), proof.substring(6))) {
+                out.write("ERROR|DEVICE_AUTH_FAILED\n"); out.flush(); return;
+            }
             remainingAuthenticationMillis();
-            cancelDeadline();
             sender = new Thread(() -> writeMessages(out), "ClientSender-" + playerId);
             sender.setDaemon(true);
             sender.start();
-            send("AUTH_OK");
-            server.register(this);
+            if (!server.register(this)) { out.write("ERROR|DEVICE_NOT_REGISTERED\n"); out.flush(); return; }
+            cancelDeadline();
             String message; // 클라이언트에서 받은 메시지 한 줄
             while (!isClosed() && (message = in.readLine(GameProtocol.READ_TIMEOUT_MS)) != null) {
                 if (!NetworkSecurity.validFrame(message) || !requests.allow()) {
@@ -109,7 +123,7 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
                 }
                 server.receive(this, message);
             }
-        } catch (IOException e) {
+        } catch (IOException | java.security.GeneralSecurityException e) {
             if (!isClosed()) {
                 System.out.println("통신 종료 " + playerId + " (연결·입력 검증 실패)");
             }

@@ -34,6 +34,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         Path artifacts = args.length == 0 // 로그와 Swing 렌더 결과 저장 위치
                 ? Path.of("FinalGame", "build", "security-" + System.currentTimeMillis()) : Path.of(args[0]);
         Files.createDirectories(artifacts);
+        DeviceTestSupport.prepare(artifacts);
         sharedValidation();
         gameLoopLifecycle();
         try (Fixture fixture = new Fixture(8)) { // 기본 localhost 서버와 시험 스레드
@@ -191,7 +192,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
 
             String code = fixture.server.joinCode(); // 인증 실패 시험에 사용하는 현재 참가 정보
             NetworkSecurity.JoinCode parsed = NetworkSecurity.parseJoinCode(code); // 지문과 토큰 분리
-            String wrongToken = "AUTH|1|" + "A".repeat(32); // 정확한 서버에 잘못된 참가 비밀 전달
+            String wrongToken = "AUTH|" + GameProtocol.VERSION + "|" + "A".repeat(32) + "|" + DeviceIdentity.loadDefault().id(); // 등록된 기기도 잘못된 참가 비밀은 거부
             for (String request : List.of(wrongToken, "AUTH|999|" + parsed.token(), "MOVE|P1|10|10")) { // 인증·버전·인증 전 명령 검사
                 try (Peer outsider = fixture.unauthenticated()) { // 아직 플레이어로 등록되지 않은 연결
                     outsider.send(request);
@@ -268,7 +269,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             assertPeerHealthy(healthy);
         }
         try (Peer healthy = fixture.peer(); Peer partial = fixture.unauthenticated()) { // TLS 이후 끝나지 않는 인증 메시지
-            partial.raw("AUTH|1|".getBytes(StandardCharsets.UTF_8));
+            partial.raw(("AUTH|" + GameProtocol.VERSION + "|").getBytes(StandardCharsets.UTF_8));
             partial.expectClosedWithoutState();
             assertPeerHealthy(healthy);
         }
@@ -370,7 +371,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                     socket.setSoTimeout(5000);
                     socket.startHandshake();
                     BoundedLineReader reader = new BoundedLineReader(socket); // 참가 요청을 제한해서 읽는 수신기
-                    check(("AUTH|1|" + token).equals(reader.readLine(5000)), "test server receives expected auth");
+                    DeviceTestSupport.server(socket, reader, identity.fingerprint(), token);
                     OutputStream output = socket.getOutputStream(); // 시험용 서버 송신 스트림
                     output.write("AUTH_OK\n".getBytes(StandardCharsets.UTF_8));
                     output.flush();
@@ -416,7 +417,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                     socket.setSoTimeout(5000);
                     socket.startHandshake();
                     BoundedLineReader reader = new BoundedLineReader(socket); // 제한된 참가 인증 수신기
-                    check(("AUTH|1|" + token).equals(reader.readLine(5000)), "stalled test auth");
+                    DeviceTestSupport.server(socket, reader, identity.fingerprint(), token);
                     socket.getOutputStream().write("AUTH_OK\n".getBytes(StandardCharsets.UTF_8));
                     socket.getOutputStream().flush();
                     release.await(10, TimeUnit.SECONDS);
@@ -587,8 +588,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             socket.startHandshake();
             reader = new BoundedLineReader(socket);
             if (authenticate) {
-                send("AUTH|1|" + join.token());
-                check("AUTH_OK".equals(reader.readLine(5000)), "authentication accepted");
+                DeviceTestSupport.client(socket, reader, join);
                 while (true) {
                     String message = reader.readLine(5000); // 초기 상태의 다음 메시지
                     check(message != null, "ready before disconnect");

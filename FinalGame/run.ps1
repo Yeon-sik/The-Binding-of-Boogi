@@ -16,9 +16,9 @@ $resolvedJdk = Resolve-GameJdk -JdkHome $JdkHome # 실행과 컴파일에 사용
 $buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'run' # 이번 실행 전용 빌드 폴더다.
 $classesPath = Join-Path $buildPath 'classes' # 기존 bin과 분리한 클래스 출력 경로다.
 Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
-$runArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', $classesPath) # Java에 전달할 공개 실행 인자다.
+$runArgs = @('-Dfile.encoding=UTF-8', '-cp', $classesPath) # 파일 인코딩과 독립적으로 표준 입출력은 앱에서 감지한다.
 switch ($Mode) {
-    'server' { $runArgs += @('GameServer', '--bind', $BindAddress, '--port', "$Port", '--max-clients', "$MaxClients") }
+    'server' { $runArgs += @("-Dnetworkgame.approvedDevicesDir=$(Join-Path $PSScriptRoot 'approved-devices')", 'GameServer', '--bind', $BindAddress, '--port', "$Port", '--max-clients', "$MaxClients") }
     'client' { $runArgs += @('GameClient', $ServerHost, "$Port") }
     'console' { $runArgs += @('GameClient', '--console', $ServerHost, "$Port") }
 }

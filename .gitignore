@@ -1,5 +1,29 @@
-# Personal AI study guide - do not share/track
+# 개인·도구별 작업 공간
 ASSISTANT.md
-
-# 강의 자료
 lecture/
+.metadata/
+.idea/
+.serena/
+.vscode/
+
+# 재생성 가능한 빌드·배포·검증 산출물
+bin/
+build/
+dist/
+__pycache__/
+*.class
+*.pyc
+*.log
+
+# PC별 기기 키·인증서·승인 정보
+approved-devices/
+*.ngdevice
+identity.key
+identity.lock
+devices.txt
+registry.lock
+*.p12
+*.pfx
+*.pem
+.env
+.env.*
