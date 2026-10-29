@@ -32,6 +32,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     private final ServerSocket listener; // 지정한 로컬 주소에서 TLS로 감쌀 연결을 받는 소켓
     private final SSLSocketFactory tlsSockets; // 영속 서버 인증서를 사용하는 TLS 소켓 생성기
     private final String fingerprint; // 공개 서버 인증서 SHA-256
+    private final java.nio.file.Path identityDirectory; // 실제 로드한 identity 경로
     private final RateLimiter acceptRate = new RateLimiter(32, 8); // TLS 연산에 진입할 새 연결의 전체 속도 제한
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> { // 인증 대기 연결을 제한 시간에 닫는 감시자
         Thread thread = new Thread(task, "ConnectionDeadline"); // 인증 기한 감시를 수행할 Thread
@@ -44,6 +45,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path identityDirectory) throws IOException, GeneralSecurityException { // 지정한 TLS identity로 독립적인 서버 실행
+        this.identityDirectory = ConnectionSettings.validateIdentityDirectory(identityDirectory);
         InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
@@ -53,7 +55,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         }
         ServerSocket binding = null; // 생성 도중 실패하면 닫을 소켓
         try {
-            NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(identityDirectory); // 재시작해도 동일한 서버 identity
+            NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(this.identityDirectory); // 재시작해도 동일한 서버 identity
             fingerprint = identity.fingerprint();
             permits = new Semaphore(maxClients);
             tlsSockets = identity.context().getSocketFactory();
@@ -76,8 +78,13 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             try {
                 System.out.println("연결 대기 중: " + game.port());
                 System.out.println("LISTENING=" + options.bind() + ":" + game.port());
+                System.out.println("LISTEN_PORT=" + game.port());
                 System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
-                System.out.println("IDENTITY_DIR=" + ConnectionSettings.identityDirectory());
+                System.out.println("IDENTITY_DIR=" + game.identityDirectory);
+                System.out.println("REQUIRE_PERSISTENT_IDENTITY=" + ConnectionSettings.requirePersistentIdentity());
+                if (ConnectionSettings.requirePersistentIdentity()) {
+                    System.out.println("Persistent Volume at /data must be verified by the operator; mount detection is not performed.");
+                }
                 System.out.println("최대 " + options.maxClients() + "명 접속 가능. 종료: Ctrl+C");
                 ConsoleIO.startShutdownConsole(game::close);
                 game.serve();
@@ -403,7 +410,8 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     private static Options parseOptions(String[] args) { // 기존 포트 인자와 명시적인 바인딩·인원 옵션 해석
-        String bind = "127.0.0.1"; // 기본 실행에서 허용할 같은 PC 전용 주소
+        boolean persistent = ConnectionSettings.requirePersistentIdentity();
+        String bind = persistent ? "0.0.0.0" : "127.0.0.1";
         int port = ConnectionSettings.serverPort(); // 기본 게임 접속 포트
         int maxClients = 8; // 기본 동시 접속 인원
         int index = 0; // 다음에 읽을 명령행 인자 위치
@@ -422,6 +430,11 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 case "--max-clients" -> maxClients = Integer.parseInt(value);
                 default -> throw new IllegalArgumentException("지원하지 않는 옵션: " + option);
             }
+        }
+        // Railway PORT must win even over a stale JVM property or --port argument.
+        if (System.getenv("PORT") != null) { port = ConnectionSettings.serverPort(); }
+        if (persistent && (!bind.equals("0.0.0.0") || port < 1 || port > 65535)) {
+            throw new IllegalArgumentException("Persistent identity mode requires 0.0.0.0 and a listen port from 1 to 65535");
         }
         return new Options(bind, port, maxClients);
     }

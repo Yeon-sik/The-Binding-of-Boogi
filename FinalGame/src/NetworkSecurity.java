@@ -51,7 +51,7 @@ public final class NetworkSecurity { // 영속 서버 인증서와 고정 지문
 
     /** Load a stable identity. Corrupt/incomplete stores fail closed, never rotate silently. */
     public static Identity createIdentity(Path directory) throws IOException, GeneralSecurityException {
-        directory = directory.toAbsolutePath().normalize();
+        directory = ConnectionSettings.validateIdentityDirectory(directory);
         IdentityStorage.privateDirectory(directory);
         Path storeFile = directory.resolve("server.p12");
         Path passwordFile = directory.resolve("server.password");

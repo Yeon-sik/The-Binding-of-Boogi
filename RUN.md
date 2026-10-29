@@ -28,8 +28,11 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 | 서버 내부 listen port | `PORT` | `networkgame.listenPort` | `5000` |
 | 서버 데이터 상위 폴더 | `NETWORK_GAME_DATA_DIR` | `networkgame.dataDir` | 사용자 홈의 `.network-game` |
 | 서버 identity 폴더 | `NETWORK_GAME_IDENTITY_DIR` | `networkgame.identityDir` | 데이터 폴더의 `server-identity` |
+| 운영 identity 확인값 | `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY` | 없음 | 로컬 false; Railway는 true 필수 |
 
-중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 명시한 CLI 인수가 최우선이다. 서버 `--port`도 위 포트 설정을 덮어쓴다. `run.ps1`은 명시한 매개변수만 JVM property로 전달한다.
+중앙 기본값은 `ConnectionSettings`에서 관리한다. 클라이언트는 JVM property가 환경변수보다 우선하며 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때만 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`은 명시한 매개변수만 JVM property로 전달한다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
+
+로컬 개발에서는 운영 확인값을 설정할 필요가 없으며 사용자 홈이나 테스트용 디렉터리를 사용할 수 있다. `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`를 지정하면 identity는 `/data/server-identity`만 허용하고 서버는 `0.0.0.0`으로 실행한다. Railway 환경에서는 이 값이 필수이며 오타·누락·잘못된 경로는 시작 실패로 처리한다. 이 값은 Volume 자동 탐지가 아니므로 `/data`의 실제 Persistent Volume 연결은 사람이 확인해야 한다. 자세한 운영 절차는 [RAILWAY.md](RAILWAY.md)를 따른다.
 
 ```powershell
 .\FinalGame\run.ps1 -Mode client -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
@@ -73,4 +76,4 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 .\FinalGame\test\run-prototype.ps1
 ```
 
-보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 게임 테스트는 전투·아이템 경합·3웨이브 승패·원장·재접속·GUI를 검사한다. 패키징 후에는 `test/smoke-packaged.py <배포 폴더>`로 실제 런처를 검사할 수 있다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
+보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 `PORT` 우선순위와 실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패, 공개 시작 로그도 검증한다. 게임 테스트는 전투·아이템 경합·3웨이브 승패·원장·재접속·GUI를 검사한다. 패키징 후에는 `test/smoke-packaged.py <배포 폴더>`로 실제 런처를 검사할 수 있다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.

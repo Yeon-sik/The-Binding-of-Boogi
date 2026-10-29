@@ -10,5 +10,8 @@ COPY deploy/start-server.sh ./start-server.sh
 RUN sed -i 's/\r$//' start-server.sh
 ENV PORT=5000
 ENV NETWORK_GAME_DATA_DIR=/data
+# The operator must set NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true after
+# mounting /data. Do not default that acknowledgement in the image.
+# PORT controls the actual listener; EXPOSE documents the default only.
 EXPOSE 5000
 ENTRYPOINT ["sh", "/app/start-server.sh"]

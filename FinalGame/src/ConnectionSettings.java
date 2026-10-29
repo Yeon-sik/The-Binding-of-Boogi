@@ -1,6 +1,6 @@
 import java.nio.file.Path;
 
-/** Shared defaults; JVM properties override environment variables. No implicit trust. */
+/** Shared defaults. PORT is authoritative; client properties override client environment variables. */
 public final class ConnectionSettings {
     private ConnectionSettings() { }
 
@@ -23,13 +23,42 @@ public final class ConnectionSettings {
     }
 
     public static int serverPort() {
-        return Integer.parseInt(value("networkgame.listenPort", "PORT", Integer.toString(GameProtocol.DEFAULT_PORT)));
+        String port = System.getenv("PORT");
+        return Integer.parseInt(port == null
+                ? System.getProperty("networkgame.listenPort", Integer.toString(GameProtocol.DEFAULT_PORT)) : port.trim());
+    }
+
+    public static boolean railwayEnvironment() {
+        return System.getenv("RAILWAY_PROJECT_ID") != null || System.getenv("RAILWAY_ENVIRONMENT_ID") != null
+                || System.getenv("RAILWAY_SERVICE_ID") != null;
+    }
+
+    /** Explicit operator acknowledgement, not detection of a mounted Railway Volume. */
+    public static boolean requirePersistentIdentity() {
+        String flag = System.getenv("NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY");
+        if (flag != null && !flag.equals("true") && !flag.equals("false")) {
+            throw new IllegalArgumentException("NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY must be true or false");
+        }
+        boolean required = "true".equals(flag);
+        if (railwayEnvironment() && !required) {
+            throw new IllegalArgumentException("Railway requires NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true; "
+                    + "mount a persistent Volume at /data before enabling it");
+        }
+        return required;
+    }
+
+    public static Path validateIdentityDirectory(Path directory) {
+        Path resolved = directory.toAbsolutePath().normalize();
+        if (requirePersistentIdentity() && !resolved.equals(Path.of("/data/server-identity").toAbsolutePath().normalize())) {
+            throw new IllegalArgumentException("Persistent identity mode requires /data/server-identity");
+        }
+        return resolved;
     }
 
     public static Path identityDirectory() {
-        String data = value("networkgame.dataDir", "NETWORK_GAME_DATA_DIR",
-                Path.of(System.getProperty("user.home"), ".network-game").toString());
-        return Path.of(value("networkgame.identityDir", "NETWORK_GAME_IDENTITY_DIR",
-                Path.of(data, "server-identity").toString())).toAbsolutePath().normalize();
+        String data = value("networkgame.dataDir", "NETWORK_GAME_DATA_DIR", requirePersistentIdentity()
+                ? "/data" : Path.of(System.getProperty("user.home"), ".network-game").toString());
+        return validateIdentityDirectory(Path.of(value("networkgame.identityDir", "NETWORK_GAME_IDENTITY_DIR",
+                Path.of(data, "server-identity").toString())));
     }
 }
