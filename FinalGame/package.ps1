@@ -40,15 +40,19 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         '--input', $inputPath, '--main-jar', 'network-game.jar', '--main-class', $application,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
-        '--app-version', '0.7.0', '--vendor', 'Network Game Project',
+        '--app-version', '1.2.1', '--vendor', 'Network Game Project',
         '--java-options', '-Dfile.encoding=UTF-8',
-        '--java-options', '-Dstdout.encoding=UTF-8', '--java-options', '-Dstderr.encoding=UTF-8',
         '--java-options', '-Xmx256m'
     ) # 프로그램별 진입점과 공통 런타임 옵션이다.
     if ($application -eq 'GameServer') { $packageArgs += '--win-console' }
     & (Join-Path $packagingJdk 'bin/jpackage.exe') @packageArgs
     if ($LASTEXITCODE -ne 0) { throw "$application packaging failed. Partial output remains at $distributionPath" }
     $imagePath = Join-Path $distributionPath $application # 생성된 프로그램 전체 폴더다.
+    if ($application -eq 'GameServer') {
+        $approvedPath = Join-Path $imagePath 'approved-devices' # 호스트가 공개 등록 파일을 넣을 폴더다.
+        New-Item -ItemType Directory -Path $approvedPath -ErrorAction Stop | Out-Null
+        'Put approved .ngdevice files here. Add = approve; remove = revoke. Updates automatically while the server runs.' | Set-Content -LiteralPath (Join-Path $approvedPath 'README.txt') -Encoding UTF8
+    }
     foreach ($expected in @("$application.exe", 'app/network-game.jar', 'runtime/bin/java.exe', 'runtime/bin/keytool.exe', 'runtime/legal/java.base/LICENSE')) {
         if (!(Test-Path -LiteralPath (Join-Path $imagePath $expected) -PathType Leaf)) {
             throw "Missing packaged file: $application/$expected"
@@ -58,7 +62,9 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
     if ($LASTEXITCODE -ne 0) { throw "$application bundled Java cannot start." }
     & (Join-Path $imagePath 'runtime/bin/keytool.exe') -help 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "$application bundled keytool cannot start." }
-    Copy-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) 'docs/WINDOWS_DISTRIBUTION.md') -Destination (Join-Path $imagePath 'README.md')
+    foreach ($document in @('README.md', 'RUN.md')) {
+        Copy-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) $document) -Destination (Join-Path $imagePath $document)
+    }
     @"
 The bundled runtime is copied from a locally installed OpenJDK-based runtime.
 Preserve runtime/legal and runtime/release when distributing this application.

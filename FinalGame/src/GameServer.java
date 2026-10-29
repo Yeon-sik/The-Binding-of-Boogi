@@ -19,9 +19,12 @@ import javax.net.ssl.SSLSocketFactory;
 
 public final class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
     private record Options(String bind, int port, int maxClients) { } // 실행 시 지정할 접속 주소·포트·인원 제한
+    private record Direction(int x, int y, long expires) { } // 자동 만료되는 연속 이동 입력
 
     private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
     private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
+    private final Map<ServerReceiver, Direction> directions = new LinkedHashMap<>(); // 접속자별 마지막 방향 입력
+    private final GameWorld world = new GameWorld(this::broadcast); // 서버 잠금으로 보호하는 전투·원장 모델
     private final GameLoop gameLoop = new GameLoop(this::updateGameState, this::close); // 좌표 갱신을 담당하는 서버 게임 루프
     private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
     private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
@@ -30,6 +33,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     private final SSLSocketFactory tlsSockets; // 실행별 서버 인증서를 사용하는 TLS 소켓 생성기
     private final String token; // 이번 서버 실행에서만 유효한 참가 인증 비밀값
     private final String joinCode; // 인증서 지문과 참가 비밀값을 묶은 접속 코드
+    private final DeviceRegistry deviceRegistry; // 호스트가 승인한 기기 공개키 목록
     private final RateLimiter acceptRate = new RateLimiter(32, 8); // TLS 연산에 진입할 새 연결의 전체 속도 제한
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> { // 인증 대기 연결을 제한 시간에 닫는 감시자
         Thread thread = new Thread(task, "ConnectionDeadline"); // 인증 기한 감시를 수행할 Thread
@@ -38,6 +42,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     });
 
     public GameServer(String bindAddress, int port, int maxClients) throws IOException, GeneralSecurityException { // 로컬 주소와 인원 제한을 검증하고 TLS 서버 준비
+        this(bindAddress, port, maxClients, DeviceStorage.root().resolve("server"));
+    }
+
+    public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path registryDirectory) throws IOException, GeneralSecurityException { // 지정한 승인 목록으로 독립적인 서버 실행
         InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
@@ -45,24 +53,30 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         if (maxClients < 1 || maxClients > GameProtocol.MAX_CLIENTS) {
             throw new IllegalArgumentException("최대 접속 인원은 1~" + GameProtocol.MAX_CLIENTS + "명입니다.");
         }
-        NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 실행마다 새로 만드는 서버 인증서와 지문
-        token = NetworkSecurity.newToken();
-        joinCode = NetworkSecurity.joinCode(identity.fingerprint(), token);
-        permits = new Semaphore(maxClients);
-        tlsSockets = identity.context().getSocketFactory();
-        listener = new ServerSocket();
+        deviceRegistry = new DeviceRegistry(registryDirectory);
+        ServerSocket binding = null; // 생성 도중 실패하면 닫을 소켓
         try {
+            NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 실행마다 새로 만드는 서버 인증서와 지문
+            token = NetworkSecurity.newToken();
+            joinCode = NetworkSecurity.joinCode(identity.fingerprint(), token);
+            permits = new Semaphore(maxClients);
+            tlsSockets = identity.context().getSocketFactory();
+            binding = new ServerSocket();
+            listener = binding;
             listener.bind(new InetSocketAddress(address, port), maxClients);
-        } catch (IOException | RuntimeException e) {
-            listener.close();
+        } catch (IOException | GeneralSecurityException | RuntimeException e) {
+            if (binding != null) { try { binding.close(); } catch (IOException failure) { e.addSuppressed(failure); } }
+            try { deviceRegistry.close(); } catch (IOException failure) { e.addSuppressed(failure); }
             throw e;
         }
         deadlines.setRemoveOnCancelPolicy(true);
     }
 
     public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 접속 코드를 안내
+        ConsoleIO.configure();
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
-        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients())) { // 이번 실행의 서버와 연결 전체
+        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients());
+                DeviceFolder approvals = new DeviceFolder(game, DeviceFolder.defaultDirectory())) { // 승인 파일을 읽은 뒤 접속 수락
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
@@ -71,6 +85,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 System.out.println("JOIN_CODE=" + game.joinCode());
                 System.out.println("접속 코드는 초대한 참가자에게만 전달하세요. 서버를 다시 실행하면 변경됩니다.");
                 System.out.println("최대 " + options.maxClients() + "명 접속 가능. 종료: Ctrl+C");
+                System.out.println("등록 기기 " + game.registeredDevices().size() + "개. 미등록 기기는 접속 코드가 있어도 차단됩니다.");
+                System.out.println("APPROVED_DEVICES_DIR=" + approvals.directory());
+                System.out.println("이 폴더에 .ngdevice 파일을 넣으면 승인, 빼면 해제됩니다. 약 1초마다 자동 반영합니다.");
+                DeviceAdmin.startConsole(game);
                 game.serve();
             } finally {
                 try {
@@ -150,39 +168,67 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         return NetworkSecurity.tokenMatches(token, candidate);
     }
 
+    DeviceRegistration registeredDevice(String id) { return deviceRegistry.find(id); } // 인증에 사용할 승인 공개키 조회
+    public java.util.List<DeviceRegistration> registeredDevices() { return deviceRegistry.list(); } // 현재 승인된 기기 공개키 목록
+
+    public synchronized boolean replaceRegisteredDevices(java.util.Collection<DeviceRegistration> approved) throws IOException { // 전체 승인 교체와 연결 해제를 같은 잠금에서 처리
+        if (closed.get()) { throw new IOException("서버가 종료되었습니다."); }
+        if (!deviceRegistry.replace(approved)) { return false; }
+        for (ServerReceiver client : connections) {
+            if (client.deviceId() != null && deviceRegistry.find(client.deviceId()) == null) {
+                unregister(client); client.revokeDevice();
+            }
+        }
+        return true;
+    }
+
     void connectionFinished(ServerReceiver client) { // 연결 종료 시 동시 접속 허용량을 정확히 한 번 반환
         if (connections.remove(client)) {
             permits.release();
         }
     }
 
-    synchronized void register(ServerReceiver client) { // 인증한 접속자를 등록하고 초기 상태를 순서대로 전달
-        if (closed.get() || client.isClosed()) {
-            return;
+    synchronized boolean register(ServerReceiver client) { // 기기 해제와 참가 사이 경쟁을 같은 잠금으로 차단
+        if (closed.get() || client.isClosed() || deviceRegistry.find(client.deviceId()) == null) {
+            return false;
         }
         int slot = players.size(); // 시작 위치를 계산할 접속 인원 기준 슬롯
         PlayerState player = new PlayerState(client.playerId(), 80 + (slot % 8) * 72, // 새 플레이어의 시작 좌표
                 80 + ((slot / 8) % 3) * 100);
+        client.send("AUTH_OK");
         client.send("WELCOME|" + player.playerId());
         for (PlayerState existing : players.values()) { // 새 접속자에게 알려줄 기존 플레이어 상태
             client.send(existing.message());
         }
         players.put(client, player);
+        world.join(player);
         broadcast(player.message());
+        world.ledger().replay(client::send);
+        broadcast(world.snapshot().message());
         client.send("READY");
         System.out.println("접속됨 " + player.playerId());
+        return true;
     }
 
     synchronized void unregister(ServerReceiver client) { // 접속자를 제거하고 나머지 연결에 퇴장 알림
         moveTargets.remove(client);
+        directions.remove(client);
         if (players.remove(client) != null) {
+            String before = world.ledger().state().epoch(); // 퇴장으로 다음 라운드가 시작되는지 확인
+            world.leave(client.playerId());
+            if (!before.equals(world.ledger().state().epoch())) { moveTargets.clear(); directions.clear(); }
             broadcast("LEFT|" + client.playerId());
+            synchronizePositions();
+            broadcast(world.snapshot().message());
             System.out.println("통신 종료 " + client.playerId());
         }
     }
 
     synchronized void receive(ServerReceiver client, String message) { // 이동 목표를 검증·보관하고 채팅을 중계
         if (closed.get() || client.isClosed() || !players.containsKey(client)) {
+            return;
+        }
+        if (receiveGameCommand(client, message)) {
             return;
         }
         if (message.startsWith("MOVE|")) {
@@ -202,6 +248,11 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                     client.send("ERROR|OUT_OF_BOUNDS");
                     return;
                 }
+                if (!world.canMove(client.playerId())) {
+                    client.send("ERROR|NOT_PLAYING");
+                    return;
+                }
+                directions.remove(client);
                 moveTargets.put(client, new PlayerState(client.playerId(), x, y));
             } catch (NumberFormatException e) {
                 client.send("ERROR|BAD_COORDINATE");
@@ -215,13 +266,81 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         }
     }
 
-    private synchronized void updateGameState() { // 게임 루프에서만 이동 좌표를 확정하고 변경된 상태 배포
+    private boolean receiveGameCommand(ServerReceiver client, String message) { // 전투 명령의 신원·필드 검증 후 원자적으로 반영
+        String[] f = message.split("\\|", -1); // 명령과 요청 값
+        if (!Set.of("PLAY", "INPUT", "ATTACK", "PICKUP").contains(f[0])) { return false; }
+        int length = f[0].equals("PLAY") || f[0].equals("PICKUP") ? 3 : 4; // 명령별 필드 수
+        if (f.length != length) { client.send("ERROR|BAD_FORMAT"); return true; }
+        if (!client.playerId().equals(f[1])) { client.send("ERROR|PLAYER_MISMATCH"); return true; }
+        String error = null; // 승인되지 않은 요청의 오류 코드
+        try {
+            switch (f[0]) {
+                case "PLAY" -> {
+                    if (!f[2].equals("0") && !f[2].equals("1")) { throw new IllegalArgumentException(); }
+                    String before = world.ledger().state().epoch(); // 시작 여부를 확인할 라운드 ID
+                    error = world.ready(f[1], f[2].equals("1"));
+                    if (!before.equals(world.ledger().state().epoch())) {
+                        moveTargets.clear(); directions.clear();
+                        synchronizePositions();
+                    }
+                    if (error == null) { broadcast(world.snapshot().message()); }
+                }
+                case "INPUT" -> {
+                    int x = Integer.parseInt(f[2]); // 요청한 가로 방향
+                    int y = Integer.parseInt(f[3]); // 요청한 세로 방향
+                    if (x < -1 || x > 1 || y < -1 || y > 1) { throw new IllegalArgumentException(); }
+                    if (!world.canMove(f[1])) { error = "NOT_PLAYING"; }
+                    else {
+                        moveTargets.remove(client);
+                        if (x == 0 && y == 0) { directions.remove(client); }
+                        else { directions.put(client, new Direction(x, y, world.tickNumber() + 6)); }
+                    }
+                }
+                case "ATTACK" -> error = world.attack(f[1], Integer.parseInt(f[2]), Integer.parseInt(f[3]));
+                case "PICKUP" -> {
+                    if (!f[2].matches("I[1-9][0-9]{0,2}")) { throw new IllegalArgumentException(); }
+                    error = world.pickup(f[1], f[2]);
+                    if (error == null) { broadcast(world.snapshot().message()); }
+                }
+                default -> throw new IllegalStateException();
+            }
+        } catch (IllegalArgumentException e) { error = "BAD_ARGUMENT"; }
+        if (error != null) { client.send("ERROR|" + error); }
+        return true;
+    }
+
+    private void synchronizePositions() { // 라운드 시작으로 재배치된 좌표를 기존 STATE 경로에도 반영
+        for (Map.Entry<ServerReceiver, PlayerState> entry : players.entrySet()) {
+            PlayerState position = world.position(entry.getKey().playerId()); // 모델이 확정한 위치
+            if (!entry.getValue().equals(position)) {
+                moveTargets.remove(entry.getKey());
+                directions.remove(entry.getKey());
+                entry.setValue(position);
+                broadcast(position.message());
+            }
+        }
+    }
+
+    private synchronized void updateGameState() { // 게임 루프에서 이동·전투 상태를 확정하고 순서대로 배포
         if (closed.get()) {
             return;
         }
         for (Map.Entry<ServerReceiver, PlayerState> entry : players.entrySet()) { // 현재 접속자의 서버 확정 상태
             ServerReceiver client = entry.getKey(); // 상태를 갱신할 연결
+            if (!world.canMove(client.playerId())) {
+                moveTargets.remove(client); directions.remove(client); continue;
+            }
             PlayerState target = moveTargets.get(client); // 다음 틱에 반영할 마지막 이동 목표
+            Direction direction = directions.get(client); // 아직 유효한 연속 이동 입력
+            if (direction != null) {
+                if (world.tickNumber() >= direction.expires()) { directions.remove(client); }
+                else {
+                    PlayerState current = entry.getValue(); // 방향 입력 기준 위치
+                    target = new PlayerState(client.playerId(),
+                            Math.clamp(current.x() + direction.x() * GameProtocol.STEP, 0, GameProtocol.WIDTH - GameProtocol.PLAYER_SIZE),
+                            Math.clamp(current.y() + direction.y() * GameProtocol.STEP, 0, GameProtocol.HEIGHT - GameProtocol.PLAYER_SIZE));
+                }
+            }
             if (client.isClosed() || target == null) {
                 continue;
             }
@@ -232,9 +351,12 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             }
             if (!after.equals(before)) {
                 entry.setValue(after);
+                world.position(after);
                 broadcast(after.message());
             }
         }
+        world.update();
+        if (world.tickNumber() % 2 == 0 && !players.isEmpty()) { broadcast(world.snapshot().message()); }
     }
 
     private static PlayerState moveTowards(PlayerState current, PlayerState target) { // 대각선을 포함한 이동 거리를 틱당 상한 이내로 제한
@@ -278,6 +400,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 client.closeConnection();
             }
             deadlines.shutdownNow();
+            try { deviceRegistry.close(); } catch (IOException e) { System.out.println("기기 승인 목록 잠금 정리 실패"); }
         }
     }
 
