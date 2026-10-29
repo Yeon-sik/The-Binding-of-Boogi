@@ -11,7 +11,6 @@ import java.awt.event.ActionEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
-import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.HashSet;
@@ -22,12 +21,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JButton;
-import javax.swing.JFileChooser;
-import javax.swing.JOptionPane;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
-import javax.swing.JPasswordField;
 import javax.swing.JScrollPane;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -47,10 +43,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
 
     private final JTextField hostField = new JTextField(12); // 서버 주소 입력란
     private final JTextField portField = new JTextField(5); // 서버 포트 입력란
-    private final JPasswordField joinCodeField = new JPasswordField(58); // 서버가 발급한 접속 코드를 붙여 넣는 입력란
     private final JButton connectButton = new JButton("접속"); // 서버 접속 버튼
     private final JButton disconnectButton = new JButton("연결 해제"); // 서버 연결 종료 버튼
-    private final JButton exportDeviceButton = new JButton("기기 등록 정보 내보내기"); // 서버에 전달할 공개키 파일 저장
     private final JLabel statusLabel = new JLabel("접속 대기"); // 접속 진행·오류 상태 표시
     private final JLabel identityLabel = new JLabel("내 플레이어  —"); // 서버가 배정한 내 ID 표시
     private final JLabel coordinatesLabel = new JLabel("좌표  —"); // 내 서버 확정 좌표 표시
@@ -79,45 +73,20 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     // 이 Map과 모든 Swing 컴포넌트는 EDT에서만 읽고 변경한다.
     private final transient Map<String, PlayerState> players = new LinkedHashMap<>(); // ID별 서버 확정 상태; EDT에서만 접근
     private transient GameClient client; // 현재 사용 중인 서버 연결
+    private final String expectedFingerprint;
     private String localPlayerId; // 서버가 이 클라이언트에 배정한 플레이어 ID
     private boolean ready; // 초기 상태 수신을 마쳐 게임 입력이 가능한지 여부
     private int connectionVersion; // 이전 연결의 늦은 알림을 걸러내는 연결 세대 번호
 
-    private void exportDevice() { // 공개 등록 파일을 저장하고 비밀키 작업은 화면 Thread 밖에서 처리
-        String name = JOptionPane.showInputDialog(this, "서버에 표시할 기기 이름", "내 PC"); // 호스트가 알아볼 표시 이름
-        if (name == null) { return; }
-        JFileChooser chooser = new JFileChooser(); // 공개 파일 저장 위치 선택
-        chooser.setSelectedFile(new java.io.File("my-pc.ngdevice"));
-        if (chooser.showSaveDialog(this) != JFileChooser.APPROVE_OPTION) { return; }
-        java.nio.file.Path path = chooser.getSelectedFile().toPath(); // 새로 만들 등록 파일 경로
-        exportDeviceButton.setEnabled(false);
-        Thread.ofVirtual().name("DeviceExport").start(() -> {
-            String result; // 화면에 전달할 저장 결과
-            try {
-                DeviceRegistration device = DeviceIdentity.loadDefault().registration(name);
-                device.export(path);
-                result = "등록 파일을 서버 운영자에게 전달하세요.\n" + path + "\n기기 지문: " + device.id();
-            } catch (IOException | GeneralSecurityException | IllegalArgumentException e) {
-                result = "내보내기 실패: " + e.getMessage() + "\n기존 파일은 덮어쓰지 않습니다.";
-            }
-            String message = result; // EDT에 전달할 결과 사본
-            SwingUtilities.invokeLater(() -> {
-                exportDeviceButton.setEnabled(true);
-                JOptionPane.showMessageDialog(this, message);
-            });
-        });
-    }
-
-    public GameClientPanel(String host, int port, String joinCode) { // 서버 정보·접속 코드를 채우고 화면 이벤트 연결
+    public GameClientPanel(String host, int port, String expectedFingerprint) { // 서버 정보·서버 fingerprint를 채우고 화면 이벤트 연결
         super(new BorderLayout(12, 12));
         setBackground(BACKGROUND);
         setBorder(BorderFactory.createEmptyBorder(18, 18, 18, 18));
         hostField.setText(host);
         portField.setText(Integer.toString(port));
-        joinCodeField.setText(joinCode);
+        this.expectedFingerprint = expectedFingerprint;
         hostField.setName("host");
         portField.setName("port");
-        joinCodeField.setName("joinCode");
         connectButton.setName("connect");
         disconnectButton.setName("disconnect");
         chatInput.setName("chatInput");
@@ -144,19 +113,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         connection.add(portField);
         connection.add(connectButton);
         connection.add(disconnectButton);
-        connection.add(exportDeviceButton);
-        exportDeviceButton.setName("exportDevice");
-        exportDeviceButton.addActionListener(event -> exportDevice());
-        JPanel authentication = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 0)); // 접속 코드 입력과 안내를 담는 영역
-        authentication.setOpaque(false);
-        authentication.add(label("접속 코드", 13, MUTED));
-        authentication.add(joinCodeField);
-        joinCodeField.setToolTipText("서버 창에 표시된 접속 코드를 붙여 넣으세요");
-        JPanel connectionFields = new JPanel(new BorderLayout(0, 8)); // 주소·포트와 접속 코드 입력을 두 줄로 배치
-        connectionFields.setOpaque(false);
-        connectionFields.add(connection, BorderLayout.NORTH);
-        connectionFields.add(authentication, BorderLayout.SOUTH);
-        header.add(connectionFields, BorderLayout.SOUTH);
+        header.add(connection, BorderLayout.SOUTH);
         add(header, BorderLayout.NORTH);
 
         JPanel center = new JPanel(new BorderLayout(12, 0)); // 공유 공간과 정보 영역을 담는 중앙 패널
@@ -219,7 +176,6 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         connectButton.addActionListener(event -> connect());
         hostField.addActionListener(event -> connect());
         portField.addActionListener(event -> connect());
-        joinCodeField.addActionListener(event -> connect());
         disconnectButton.addActionListener(event -> disconnect());
         sendButton.addActionListener(event -> sendChat());
         chatInput.addActionListener(event -> sendChat());
@@ -281,20 +237,11 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
             statusLabel.setText("서버 주소와 포트(1~65535)를 확인하세요");
             return;
         }
-        char[] enteredCode = joinCodeField.getPassword(); // 입력란에서 가져온 접속 코드 문자 배열
-        String joinCode = new String(enteredCode).trim(); // 이번 연결에 사용할 접속 코드
-        java.util.Arrays.fill(enteredCode, '\0');
-        try {
-            NetworkSecurity.parseJoinCode(joinCode);
-        } catch (IllegalArgumentException e) {
-            statusLabel.setText("서버가 발급한 접속 코드를 확인하세요");
-            return;
-        }
         int version = ++connectionVersion; // 이번 연결의 알림만 적용하기 위한 세대 번호
         clearState();
         statusLabel.setText("서버 확인·인증 중…");
         IncomingEvents events = new IncomingEvents(version); // 이번 연결의 수신·종료 알림을 제한하여 전달하는 대기열
-        client = new GameClient(host, port, joinCode, events::message, events::closed);
+        client = new GameClient(host, port, expectedFingerprint, events::message, events::closed);
         events.source = client;
         GameClient connecting = client; // 접속 Thread가 사용할 이번 연결 객체
         updateControls();
@@ -302,7 +249,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
             try {
                 connecting.connect();
             } catch (IOException | IllegalArgumentException e) {
-                connecting.stopRunning("연결 실패: 서버 주소·접속 코드를 확인하세요");
+                connecting.stopRunning("연결 실패: 서버 주소·서버 fingerprint를 확인하세요");
             }
         }, "Connection");
         connection.setDaemon(true);
@@ -325,10 +272,10 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         try {
             switch (fields[0]) {
                 case "WELCOME" -> {
-                    if (fields.length != 2 || !validPlayerId(fields[1]) || localPlayerId != null) {
+                    if (fields.length != 3 || !fields[1].equals(GameProtocol.VERSION) || !validPlayerId(fields[2]) || localPlayerId != null) {
                         throw new IllegalArgumentException();
                     }
-                    localPlayerId = fields[1];
+                    localPlayerId = fields[2];
                     identityLabel.setText("내 플레이어  " + localPlayerId);
                 }
                 case "STATE" -> {
@@ -490,7 +437,6 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         disconnectButton.setEnabled(client != null);
         hostField.setEnabled(client == null);
         portField.setEnabled(client == null);
-        joinCodeField.setEnabled(client == null);
         chatInput.setEnabled(ready);
         sendButton.setEnabled(ready);
         boolean running = world != null && world.phase().equals("RUNNING"); // 전투 진행 여부

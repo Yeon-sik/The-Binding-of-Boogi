@@ -5,7 +5,6 @@ import math
 import os
 from pathlib import Path
 import queue
-import shutil
 import subprocess
 import sys
 import threading
@@ -139,55 +138,38 @@ def main():
     env = os.environ.copy()
     env["PATH"] = str(Path(env.get("SystemRoot", "C:/Windows")) / "System32")
     env["JAVA_HOME"] = "C:/network-game-no-installed-java"
-    for key in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS", "NETWORK_GAME_JOIN_CODE"):
+    for key in ("JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS",
+                "NETWORK_GAME_HOST", "NETWORK_GAME_PORT", "NETWORK_GAME_SERVER_FINGERPRINT"):
         env.pop(key, None)
     processes = []
-    approved_folder = server_exe.parent / "approved-devices"
-    assert approved_folder.is_dir() and not list(approved_folder.glob("*.ngdevice")), "Use a fresh distribution for smoke tests"
-    owned_registrations = [approved_folder / "smoke-a.ngdevice", approved_folder / "smoke-b.ngdevice"]
     try:
-        data = distribution / ("smoke-device-data-" + str(time.time_ns()))
+        data = distribution / ("smoke-tls-data-" + str(time.time_ns()))
         data.mkdir()
-        env["NETWORK_GAME_DATA_DIR"] = str(data / "host")
-        export_a = data / "a.ngdevice"
-        export_a2 = data / "a-second.ngdevice"
-        exports = [Running([client_exe, "--export-device", path, "same-PC"], env)
-                   for path in (export_a, export_a2)]
-        processes.extend(exports)
-        ids = [process.until(lambda line: line.startswith("DEVICE_EXPORTED=")).split("=", 1)[1]
-               for process in exports]
-        assert ids[0] == ids[1], "Concurrent first launch must share one persistent key"
-        for process in exports:
-            assert process.process.wait(timeout=10) == 0
-        shutil.copyfile(export_a, owned_registrations[0])
+        env["NETWORK_GAME_DATA_DIR"] = str(data)
         server = Running([server_exe, "--port", "0"], env)
         processes.append(server)
         address = server.until(lambda line: line.startswith("LISTENING="))[len("LISTENING="):]
         host, port = address.rsplit(":", 1)
         assert host == "127.0.0.1", "Packaged server default bind must be loopback"
-        code = server.until(lambda line: line.startswith("JOIN_CODE="))[len("JOIN_CODE="):]
-        actual_folder = server.until(lambda line: line.startswith("APPROVED_DEVICES_DIR=")).split("=", 1)[1]
-        assert Path(actual_folder).resolve() == approved_folder.resolve(), "Approval folder must follow EXE, not launch working directory"
-        env["NETWORK_GAME_JOIN_CODE"] = code
-        unknown_env = env.copy()
-        unknown_env["NETWORK_GAME_DATA_DIR"] = str(data / "other-device")
-        unknown = Running([client_exe, "--console", host, port], unknown_env)
-        processes.append(unknown)
-        unknown.until(lambda line: "등록되지 않은 기기" in line)
-        assert unknown.process.wait(timeout=10) != 0, "Unregistered device must fail"
-        export_b = data / "b.ngdevice"
-        exporter_b = Running([client_exe, "--export-device", export_b, "other-PC"], unknown_env)
-        processes.append(exporter_b)
-        id_b = exporter_b.until(lambda line: line.startswith("DEVICE_EXPORTED=")).split("=", 1)[1]
-        assert exporter_b.process.wait(timeout=10) == 0 and id_b != ids[0]
-        shutil.copyfile(export_b, owned_registrations[1])
-        server.until(lambda line: line == "DEVICE_FOLDER_UPDATED=2", timeout=8)
-        first = Running([client_exe, "--console", host, port], env)
+        fingerprint = server.until(lambda line: line.startswith("SERVER_FINGERPRINT=")).split("=", 1)[1]
+        actual_folder = server.until(lambda line: line.startswith("IDENTITY_DIR=")).split("=", 1)[1]
+        assert Path(actual_folder).resolve() == (data / "server-identity").resolve()
+        assert (data / "server-identity/server.p12").is_file()
+        assert not list(data.rglob("*.ngdevice"))
+        env["NETWORK_GAME_SERVER_FINGERPRINT"] = fingerprint
+        env["NETWORK_GAME_HOST"] = host
+        env["NETWORK_GAME_PORT"] = port
+        wrong_env = env.copy()
+        wrong_env["NETWORK_GAME_SERVER_FINGERPRINT"] = ("1" if fingerprint[0] == "0" else "0") + fingerprint[1:]
+        wrong = Running([client_exe, "--console"], wrong_env)
+        processes.append(wrong)
+        assert wrong.process.wait(timeout=10) != 0, "Wrong fingerprint must fail"
+        first = Running([client_exe, "--console"], env)
         processes.append(first)
-        second = Running([client_exe, "--console", host, port], env)
+        second = Running([client_exe, "--console"], env)
         processes.append(second)
-        first_id = first.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1]
-        second_id = second.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1]
+        first_id = first.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1].split("|")[1]
+        second_id = second.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1].split("|")[1]
         initial = first.until(lambda line: f"STATE|{first_id}|" in line).split("STATE|", 1)[1].split("|")
         initial_position = (int(initial[1]), int(initial[2]))
         first.until(lambda line: line.endswith("READY"))
@@ -222,48 +204,28 @@ def main():
         first.send("bye")
         first.until(lambda line: line.endswith("BYE"))
         assert first.process.wait(timeout=8) == 0, "First launcher failed to exit normally"
-        revoked_peers = [Running([client_exe, "--console", host, port], env) for _ in range(2)]
-        processes.extend(revoked_peers)
-        survivor = Running([client_exe, "--console", host, port], unknown_env)
-        processes.append(survivor)
-        for peer in [*revoked_peers, survivor]:
-            peer.until(lambda line: line.endswith("READY"))
-        owned_registrations[0].unlink()
-        server.until(lambda line: line == "DEVICE_FOLDER_UPDATED=1", timeout=8)
-        for peer in revoked_peers:
-            peer.process.wait(timeout=8)
-        survivor.send("CHAT|revocation-isolated")
-        survivor.until(lambda line: "CHAT|" in line and "revocation-isolated" in line)
-        denied_again = Running([client_exe, "--console", host, port], env)
-        processes.append(denied_again)
-        denied_again.until(lambda line: "등록되지 않은 기기" in line)
-        assert denied_again.process.wait(timeout=8) != 0
-        survivor.send("bye")
-        survivor.until(lambda line: line.endswith("BYE"))
-        assert survivor.process.wait(timeout=8) == 0
         server.send("quit")
-        assert server.process.wait(timeout=8) == 0
-        restarted = Running([server_exe, "--port", "0"], env)
+        assert server.process.wait(timeout=8) == 0, "Server quit command must shut down cleanly"
+        # Verify that PORT is read when no explicit --port is supplied.
+        env["PORT"] = "0"
+        restarted = Running([server_exe], env)
         processes.append(restarted)
         restart_address = restarted.until(lambda line: line.startswith("LISTENING=")).split("=", 1)[1]
-        restart_code = restarted.until(lambda line: line.startswith("JOIN_CODE=")).split("=", 1)[1]
-        restarted.until(lambda line: "등록 기기 1개" in line)
-        env["NETWORK_GAME_JOIN_CODE"] = restart_code
+        restart_fingerprint = restarted.until(lambda line: line.startswith("SERVER_FINGERPRINT=")).split("=", 1)[1]
+        assert restart_fingerprint == fingerprint, "Server process restart must preserve identity"
         restart_host, restart_port = restart_address.rsplit(":", 1)
-        rejected_after_restart = Running([client_exe, "--console", restart_host, restart_port], env)
-        processes.append(rejected_after_restart)
-        rejected_after_restart.until(lambda line: "등록되지 않은 기기" in line)
-        assert rejected_after_restart.process.wait(timeout=8) != 0
-        restarted.send("quit")
-        assert restarted.process.wait(timeout=8) == 0
+        env["NETWORK_GAME_HOST"] = restart_host
+        env["NETWORK_GAME_PORT"] = restart_port
+        rejoined = Running([client_exe, "--console"], env)
+        processes.append(rejoined)
+        rejoined.until(lambda line: line.endswith("READY"))
+        rejoined.send("bye")
+        assert rejoined.process.wait(timeout=8) == 0
         report = {
             "result": "PASS", "actualLaunchers": [str(server_exe), str(client_exe)],
             "installedJavaDisabled": True, "defaultBind": host,
             "clients": 2, "cooperativeRound": round_result,
-            "deviceRegistration": {"concurrentFirstExport": True, "startupFolderScan": True,
-                                   "executableRelativeFolder": True, "unregisteredDenied": True, "liveFileAddition": True,
-                                   "fileDeletionRevokesAllSessions": True, "otherDeviceUnaffected": True,
-                                   "revokedReconnectDenied": True, "restartUsesFolder": True},
+            "identityPersistence": True, "wrongFingerprintDenied": True, "noDeviceFilesRequired": True,
             "checks": ["source hashes match", "TLS authentication", "separate player IDs",
                                       "Korean chat relay", "tick speed limit", "identical movement states",
                                       "three-wave victory", "independent SHA-256 verification", "identical ledger order", "round restart",
@@ -273,8 +235,6 @@ def main():
     finally:
         for running in reversed(processes):
             running.stop()
-        for registration_path in owned_registrations:
-            registration_path.unlink(missing_ok=True)
     (distribution / "packaged-smoke-result.json").write_text(
         json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print("PASS: actual GameServer.exe + two GameClient.exe processes; bundled Java only")

@@ -28,8 +28,8 @@ def main():
             assert len(set(normalized)) == len(normalized), "Duplicate archive paths"
             assert set(normalized) == set(expected_files), "Archive file set differs from tested folder"
             for entry, path in zip(entries, normalized):
-                assert Path(path).name not in {"identity.key", "devices.txt", "identity.lock", "registry.lock"}
-                assert not path.endswith(".ngdevice"), "Test registration leaked into archive"
+                assert Path(path).name not in {"server.password", "identity.lock"}
+                assert not path.endswith((".p12", ".pfx")), "Server private identity leaked into archive"
                 with archive.open(entry) as stream:
                     assert hashlib.file_digest(stream, "sha256").hexdigest() == digest(expected_files[path]), path
         jars = list((distribution / name / "app").glob("*.jar"))
@@ -38,7 +38,7 @@ def main():
                          "sha256": digest(archive_path), "verifiedFiles": len(entries)})
     report = {"result": "PASS", "sourceCount": len(metadata["sources"]),
               "jarSha256": metadata["jarSha256"], "allArchiveFilesMatch": True,
-              "noDeviceKeysOrRegistry": True, "archives": archives}
+              "noServerPrivateIdentity": True, "archives": archives}
     (distribution / "archive-verification.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(json.dumps(report, indent=2))
 

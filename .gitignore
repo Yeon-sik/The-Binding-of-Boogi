@@ -15,11 +15,14 @@ __pycache__/
 *.pyc
 *.log
 
-# PC별 기기 키·인증서·승인 정보
+# 서버 identity와 비밀 설정 (클라이언트에 배포하지 않음)
+server-identity/
+server.password
+identity.lock
+# 이전 버전에서 남은 로컬 비밀 파일도 추적하지 않음
 approved-devices/
 *.ngdevice
 identity.key
-identity.lock
 devices.txt
 registry.lock
 *.p12

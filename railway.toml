@@ -3,6 +3,8 @@ builder = "DOCKERFILE"
 dockerfilePath = "Dockerfile"
 
 [deploy]
+# Raw TLS/TCP service: no HTTP healthcheck. TCP Proxy and /data Volume
+# are provisioned in Railway; proxy application port must equal PORT (default 5000).
 numReplicas = 1
 restartPolicyType = "ON_FAILURE"
 restartPolicyMaxRetries = 3

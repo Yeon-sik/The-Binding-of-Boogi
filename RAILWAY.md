@@ -1,14 +1,51 @@
 # Railway 배포
 
-저장소 루트를 Railway의 Root Directory로 사용합니다. Dockerfile과 railway.toml이 자동 빌드 및 실행을 설정합니다. Java 21 JDK 이미지의 keytool을 사용해 기존 TLS 인증서를 생성합니다.
+저장소 루트를 서비스 Root Directory로 사용한다. `Dockerfile`은 Java 21로 엄격하게 컴파일하고 `deploy/start-server.sh`로 실행한다. `railway.toml`은 Dockerfile 빌드와 단일 복제본을 지정한다.
 
-1. GitHub 저장소를 Railway 서비스에 연결합니다.
-2. Variables에서 PORT=5000, MAX_CLIENTS=8을 설정합니다.
-3. 영구 Volume을 추가해 /data에 마운트합니다. 승인 기기와 서버 데이터가 여기에 저장됩니다.
-4. Settings > Networking > TCP Proxy에서 내부 포트 5000을 지정합니다. HTTP 도메인과 HTTP healthcheck는 설정하지 않습니다.
-5. 기기 인증은 유지됩니다. 각 클라이언트에서 내보낸 공개 .ngdevice 파일을 Railway 컨테이너의 /data/approved-devices/에 넣어야 접속할 수 있습니다. 개인 identity.key는 업로드하지 않습니다. Railway SSH 등으로 파일을 배치한 뒤 서버 로그의 등록 기기 수를 확인합니다.
-6. 클라이언트에 TCP Proxy 도메인, 외부 포트, 서버 로그의 JOIN_CODE 전체를 입력합니다. 재시작할 때 접속 코드가 바뀝니다.
+## 운영자가 설정할 항목
 
-복제본은 1개로 유지합니다. 게임 상태는 메모리에 있으므로 재시작하면 초기화됩니다. 기본 로컬 실행은 여전히 127.0.0.1입니다. 클라우드 실행 스크립트에서만 --bind 0.0.0.0을 지정합니다.
+1. `Network-Game` 서비스에 이 변경이 포함된 저장소 버전을 배포한다. Root Directory는 저장소 루트이며 별도 Start Command 없이 Docker ENTRYPOINT를 사용한다. 대시보드의 기존 build/start 설정과 충돌하지 않는지 확인한다.
+2. Variables에 **`PORT=5000`**, `MAX_CLIENTS=8`, `NETWORK_GAME_DATA_DIR=/data`를 설정한다. 컨테이너 기본값도 5000이며, 다른 포트를 쓸 때는 `PORT`와 TCP Proxy application port를 함께 바꾼다. 이전 `NETWORK_GAME_DATA_DIR=/data/networkgame` 설정이 있다면 `/data`로 변경하거나 `NETWORK_GAME_IDENTITY_DIR=/data/server-identity`를 명시한다.
+3. **Persistent Volume을 `/data`에 마운트**한다. identity는 `/data/server-identity/server.p12`와 `server.password`에 저장된다. 이 볼륨은 필수 운영 조건이며 이미지 내부 임시 파일시스템으로 대신하지 않는다.
+4. Networking에서 **TCP Proxy**를 추가한다. **Application port = 서버의 실제 `$PORT` 값**, 위 설정에서는 **5000**이다. `$PORT` 문자열이 아니라 숫자를 입력한다. 과거에 사용한 8080을 유지하려면 `PORT=8080`과 application port 8080을 함께 설정한다.
+5. 복제본은 **1개**로 유지한다. 이 게임의 상태는 한 서버 메모리에 있으므로 단순 수평 확장으로 세션을 공유할 수 없다.
+6. 이 raw TCP 게임 서비스에는 **HTTP Domain과 HTTP healthcheck가 필요 없다**. 기존 HTTP healthcheck가 있으면 해제한다. HTTP 요청으로 정상 동작을 검사하지 않는다.
+7. 시작 로그에서 `LISTENING=0.0.0.0:5000`과 `SERVER_FINGERPRINT=<64자리>`를 확인한다. 재시작 후 지문이 같은지 확인하고 공개 지문만 클라이언트 설정으로 배포한다.
 
-장치 검사 없이 접속하는 모드는 이 설정에 포함하지 않았습니다. Railway에서의 실제 빌드 및 접속은 배포 후 확인해야 합니다.
+`start-server.sh`는 항상 `0.0.0.0:${PORT:-5000}`으로 실행한다. 로컬 기본 실행은 `127.0.0.1`이다. Dockerfile의 `EXPOSE 5000`은 기본 포트 설명이며 실제 listen 포트는 `PORT`/실행 인수가 결정한다. Volume과 TCP Proxy는 `railway.toml`만으로 생성되지 않으므로 대시보드에서 별도로 설정한다.
+
+## 외부 주소와 내부 포트
+
+```text
+GameClient
+  → <host>.proxy.rlwy.net:<external-port>   (Railway가 발급한 외부 endpoint)
+  → Railway TCP Proxy
+  → 컨테이너 0.0.0.0:$PORT                 (내부 listen 포트)
+  → TLS 1.3: 클라이언트가 서버 SHA-256 fingerprint 검증
+  → HELLO|4 / WELCOME|4|<player-id>
+  → 게임
+```
+
+클라이언트 port에는 **TCP Proxy의 external port**를 넣는다. 컨테이너의 5000/8080이나 HTTP 도메인 포트를 넣지 않는다. 두 포트는 서로 다를 수 있다. Proxy는 TCP를 전달하며 TLS는 GameServer에서 처리한다.
+
+클라이언트에 필요한 값은 **외부 host, 외부 port, expected server fingerprint** 세 가지다.
+
+```powershell
+$env:NETWORK_GAME_HOST = '<host>.proxy.rlwy.net'
+$env:NETWORK_GAME_PORT = '<external-port>'
+$env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
+.\FinalGame\run.ps1 -Mode client
+```
+
+기본값을 포함한 Windows 클라이언트 배포 방법과 JVM 설정은 [RUN.md](RUN.md)를 참고한다. endpoint와 지문은 코드에 하드코딩하지 않는다. 참가 코드, 기기 등록/승인 파일, 등록 폴더는 사용하지 않는다.
+
+## 배포 후 검증과 복구
+
+- 실제 TCP Proxy endpoint로 두 클라이언트를 동시에 연결해 채팅·이동·준비·전투를 확인한다.
+- 잘못된 지문은 TLS 단계에서 거부되는지 확인한다.
+- Railway에서 재시작하고 로그의 지문이 동일한지, 클라이언트가 기존 설정으로 재접속되는지 확인한다.
+- 재시작하면 메모리의 게임 상태는 초기화된다. TLS identity만 영속화한다.
+- `server.p12`와 `server.password`를 함께 안전하게 백업한다. private key나 암호 파일은 로그·Git·클라이언트에 노출하지 않는다.
+- 손상·부분 누락·만료된 identity에서는 서버가 실패한다. 백업을 복구하거나 운영자가 명시적으로 새 identity를 만들고 모든 클라이언트의 지문을 갱신한다. 자동 회전은 하지 않는다.
+
+2026-10-29 작업 시점의 연결된 프로젝트 조회에서는 TCP Proxy와 Volume이 없었다. 이 작업은 저장소 변경이며 Railway 인프라 변경·운영 배포는 수행하지 않았다. 외부 연결과 실제 Volume을 통한 재시작 검증은 위 설정 및 배포 후 별도로 실행해야 한다.

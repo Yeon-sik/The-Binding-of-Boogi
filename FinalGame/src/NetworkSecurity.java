@@ -20,42 +20,10 @@ import javax.net.ssl.SSLEngine;
 import javax.net.ssl.TrustManager;
 import javax.net.ssl.X509ExtendedTrustManager;
 
-public final class NetworkSecurity { // 실행별 인증서와 참가 코드로 암호화 연결을 검증
+public final class NetworkSecurity { // 영속 서버 인증서와 고정 지문으로 TLS 연결을 검증
     public record Identity(SSLContext context, String fingerprint) { } // 서버의 TLS 설정과 공개 인증서 지문
-    public record JoinCode(String fingerprint, String token) { // 사용자가 신뢰하는 경로로 전달받은 참가 정보
-        @Override
-        public String toString() { // 실수로 참가 비밀이 로그에 출력되는 것을 방지
-            return "JoinCode[비공개]";
-        }
-    }
-
-    private static final SecureRandom RANDOM = new SecureRandom(); // 운영체제 난수 기반 비밀 생성기
-
-    private NetworkSecurity() { } // 유틸리티 객체 생성 방지
-
-    public static String newToken() { // 추측하기 어려운 192비트 참가 비밀 생성
-        byte[] bytes = new byte[24]; // 참가 코드에 사용할 난수
-        RANDOM.nextBytes(bytes);
-        return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
-    }
-
-    public static String joinCode(String fingerprint, String token) { // 서버 지문과 참가 비밀을 복사 가능한 한 줄로 구성
-        String code = "NG1:" + fingerprint + ":" + token; // 버전이 포함된 참가 코드
-        parseJoinCode(code);
-        return code;
-    }
-
-    public static JoinCode parseJoinCode(String code) { // 참가 코드의 길이와 문자 형식을 엄격히 검사
-        if (code == null || !code.matches("NG1:[0-9a-fA-F]{64}:[A-Za-z0-9_-]{32}")) {
-            throw new IllegalArgumentException("서버 화면의 접속 코드를 정확히 입력하세요.");
-        }
-        return new JoinCode(code.substring(4, 68).toLowerCase(java.util.Locale.ROOT), code.substring(69));
-    }
-
-    public static boolean tokenMatches(String expected, String actual) { // 인증 비밀을 내용에 따른 조기 종료 없이 비교
-        return actual != null && actual.length() == 32 && MessageDigest.isEqual(
-                expected.getBytes(StandardCharsets.US_ASCII), actual.getBytes(StandardCharsets.US_ASCII));
-    }
+    private static final SecureRandom RANDOM = new SecureRandom();
+    private NetworkSecurity() { }
 
     public static boolean validFrame(String message) { // 줄 주입·제어 문자·과대 메시지를 전송 전에 거절
         if (message == null || message.length() > GameProtocol.MAX_FRAME_BYTES) {
@@ -77,22 +45,75 @@ public final class NetworkSecurity { // 실행별 인증서와 참가 코드로 
         return message.getBytes(StandardCharsets.UTF_8).length <= GameProtocol.MAX_FRAME_BYTES;
     }
 
-    public static Identity createIdentity() throws IOException, GeneralSecurityException { // 서버 실행마다 새 인증서를 만들고 개인키 파일은 즉시 정리
-        Path keytool = Path.of(System.getProperty("java.home"), "bin", // 동봉된 Java의 고정 도구 경로
-                System.getProperty("os.name").startsWith("Windows") ? "keytool.exe" : "keytool");
-        if (!Files.isRegularFile(keytool)) {
-            throw new IOException("인증서 생성 도구가 없습니다. 서버 배포 폴더 전체를 사용하세요.");
+    public static Identity createIdentity() throws IOException, GeneralSecurityException {
+        return createIdentity(ConnectionSettings.identityDirectory());
+    }
+
+    /** Load a stable identity. Corrupt/incomplete stores fail closed, never rotate silently. */
+    public static Identity createIdentity(Path directory) throws IOException, GeneralSecurityException {
+        directory = directory.toAbsolutePath().normalize();
+        IdentityStorage.privateDirectory(directory);
+        Path storeFile = directory.resolve("server.p12");
+        Path passwordFile = directory.resolve("server.password");
+        Path lockFile = directory.resolve("identity.lock");
+        if (Files.isSymbolicLink(lockFile)) { throw new IOException("Identity lock must not be a symlink"); }
+        try (var channel = java.nio.channels.FileChannel.open(lockFile,
+                java.nio.file.StandardOpenOption.CREATE, java.nio.file.StandardOpenOption.WRITE);
+                var lock = channel.tryLock()) {
+            if (lock == null || !lock.isValid()) { throw new IOException("Identity is being initialized by another server"); }
+            if (!Files.exists(storeFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)
+                    && !Files.exists(passwordFile, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                byte[] random = new byte[32];
+                RANDOM.nextBytes(random);
+                String password = Base64.getUrlEncoder().withoutPadding().encodeToString(random);
+                // Publish the password first. Interrupted initialization requires operator recovery.
+                Files.writeString(passwordFile, password, StandardCharsets.US_ASCII,
+                        java.nio.file.StandardOpenOption.CREATE_NEW);
+                IdentityStorage.privateFile(passwordFile);
+                Path temporary = Files.createTempDirectory(directory, ".initializing-");
+                IdentityStorage.privateDirectory(temporary);
+                try {
+                    generateStore(temporary.resolve("server.p12"), password);
+                    IdentityStorage.privateFile(temporary.resolve("server.p12"));
+                    Files.move(temporary.resolve("server.p12"), storeFile, java.nio.file.StandardCopyOption.ATOMIC_MOVE);
+                } finally {
+                    Files.deleteIfExists(temporary.resolve("server.p12"));
+                    Files.deleteIfExists(temporary);
+                }
+            }
+            IdentityStorage.privateFile(passwordFile);
+            IdentityStorage.privateFile(storeFile);
+            if (Files.size(passwordFile) != 43 || Files.size(storeFile) > 65536) {
+                throw new IOException("Invalid identity files; restore the identity backup");
+            }
+            char[] secret = Files.readString(passwordFile, StandardCharsets.US_ASCII).toCharArray();
+            try {
+                KeyStore store = KeyStore.getInstance("PKCS12");
+                try (InputStream input = Files.newInputStream(storeFile)) { store.load(input, secret); }
+                X509Certificate certificate = (X509Certificate) store.getCertificate("server");
+                if (certificate == null || !store.isKeyEntry("server")) { throw new IOException("Missing server identity"); }
+                certificate.checkValidity();
+                KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm());
+                managers.init(store, secret);
+                SSLContext context = SSLContext.getInstance("TLSv1.3");
+                context.init(managers.getKeyManagers(), null, RANDOM);
+                String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                        .digest(certificate.getEncoded()));
+                return new Identity(context, fingerprint);
+            } finally { Arrays.fill(secret, '\0'); }
         }
-        Path directory = Files.createTempDirectory("network-game-identity-"); // 이번 실행만 사용하는 임시 보관소
-        Path storeFile = directory.resolve("identity.p12"); // 난수 암호로 보호할 임시 개인키 저장소
-        String password = newToken(); // 파일이 남더라도 개인키를 보호하는 일회용 암호
-        char[] secret = password.toCharArray(); // 키 저장소 API에 전달할 암호
-        Process process = null; // 고정된 인수로 실행하는 인증서 생성 프로세스
+    }
+
+    private static void generateStore(Path storeFile, String password) throws IOException {
+        Path keytool = Path.of(System.getProperty("java.home"), "bin",
+                System.getProperty("os.name").startsWith("Windows") ? "keytool.exe" : "keytool");
+        if (!Files.isRegularFile(keytool)) { throw new IOException("JDK keytool is required to initialize TLS identity"); }
+        Process process = null;
         try {
             ProcessBuilder builder = new ProcessBuilder(keytool.toString(), "-genkeypair", // 사용자 입력을 명령으로 실행하지 않는 도구 호출
                     "-alias", "server", "-keyalg", "EC", "-groupname", "secp256r1",
                     "-sigalg", "SHA256withECDSA", "-dname", "CN=Network Game Session",
-                    "-validity", "7", "-ext", "EKU=serverAuth", "-ext", "KU=digitalSignature",
+                    "-validity", "3650", "-ext", "EKU=serverAuth", "-ext", "KU=digitalSignature",
                     "-storetype", "PKCS12", "-keystore", storeFile.toString(),
                     "-storepass:env", "NETWORK_GAME_KEY_PASSWORD", "-noprompt");
             builder.environment().put("NETWORK_GAME_KEY_PASSWORD", password);
@@ -108,35 +129,18 @@ public final class NetworkSecurity { // 실행별 인증서와 참가 코드로 
                 throw new IOException("인증서 생성이 중단되었습니다.", e);
             }
             if (process.exitValue() != 0) {
-                throw new IOException("인증서 생성 실패: 동봉된 Java와 임시 폴더 권한을 확인하세요.");
+                throw new IOException("인증서 생성 실패: Java와 identity 폴더 권한을 확인하세요.");
             }
-            KeyStore store = KeyStore.getInstance("PKCS12"); // 실행 중에만 유지할 서버 개인키
-            try (InputStream input = Files.newInputStream(storeFile)) { // 암호화된 임시 저장소 입력
-                store.load(input, secret);
-            }
-            KeyManagerFactory managers = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()); // TLS 서버 인증서 공급자
-            managers.init(store, secret);
-            SSLContext context = SSLContext.getInstance("TLSv1.3"); // 최신 TLS만 사용하는 서버 문맥
-            context.init(managers.getKeyManagers(), null, RANDOM);
-            String fingerprint = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256") // 인증서 전체를 고정하는 공개 지문
-                    .digest(store.getCertificate("server").getEncoded()));
-            return new Identity(context, fingerprint);
         } finally {
             if (process != null && process.isAlive()) {
                 process.destroyForcibly();
-                try {
-                    process.waitFor(5, TimeUnit.SECONDS);
-                } catch (InterruptedException e) {
-                    Thread.currentThread().interrupt();
-                }
+                try { process.waitFor(5, TimeUnit.SECONDS); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); }
             }
-            Arrays.fill(secret, '\0');
-            Files.deleteIfExists(storeFile);
-            Files.deleteIfExists(directory);
         }
     }
 
-    public static SSLContext clientContext(String expectedFingerprint) throws GeneralSecurityException { // 참가 코드와 같은 인증서만 신뢰하는 클라이언트 TLS 생성
+    public static SSLContext clientContext(String expectedFingerprint) throws GeneralSecurityException { // 설정한 지문과 같은 인증서만 신뢰하는 클라이언트 TLS 생성
         if (expectedFingerprint == null || !expectedFingerprint.matches("[0-9a-fA-F]{64}")) {
             throw new IllegalArgumentException("서버 인증서 지문 형식이 올바르지 않습니다.");
         }
@@ -159,7 +163,7 @@ public final class NetworkSecurity { // 실행별 인증서와 참가 코드로 
             chain[0].checkValidity();
             try {
                 if (!MessageDigest.isEqual(expected, MessageDigest.getInstance("SHA-256").digest(chain[0].getEncoded()))) {
-                    throw new CertificateException("접속 코드와 서버 인증서가 일치하지 않습니다.");
+                    throw new CertificateException("설정한 fingerprint와 서버 인증서가 일치하지 않습니다.");
                 }
             } catch (java.security.NoSuchAlgorithmException e) {
                 throw new CertificateException("인증서 확인 실패", e);

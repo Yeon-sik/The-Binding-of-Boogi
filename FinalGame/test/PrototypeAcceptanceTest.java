@@ -25,7 +25,7 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
     public static void main(String[] args) throws Exception { // 결정적 모델 시험과 실제 연결 시험 실행
         Path artifacts = Path.of(args[0]); // 이번 실행의 검증 결과 위치
         Files.createDirectories(artifacts);
-        DeviceTestSupport.prepare(artifacts);
+        System.setProperty("networkgame.dataDir", artifacts.resolve("data").toAbsolutePath().toString());
         if (args.length > 1 && args[1].equals("--gui-only")) {
             guiRound(artifacts);
             System.out.println("GUI_ARTIFACTS=" + artifacts.toAbsolutePath());
@@ -234,8 +234,8 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
 
     private static void guiRound(Path artifacts) throws Exception { // 실제 Swing 접속·준비·발사·퇴장·화면 출력 시험
         try (Fixture fixture = new Fixture()) {
-            GameClientPanel a = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.joinCode())); // 첫 화면
-            GameClientPanel b = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.joinCode())); // 두 번째 화면
+            GameClientPanel a = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.fingerprint())); // 첫 화면
+            GameClientPanel b = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.fingerprint())); // 두 번째 화면
             try {
                 edt(() -> { button(a, "connect").doClick(); button(b, "connect").doClick(); return null; });
                 awaitEdt(() -> a.isReady() && b.isReady(), 8000, "GUI connected");
@@ -342,13 +342,13 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         private volatile boolean ready; // 초기 동기화 완료
         private long lastShot; // 자동 입력 발사 간격
         private Peer(GameServer server) throws Exception { // 비동기 콜백을 설치한 뒤 TLS 접속
-            client = new GameClient("127.0.0.1", server.port(), server.joinCode(), this::receive,
+            client = new GameClient("127.0.0.1", server.port(), server.fingerprint(), this::receive,
                     reason -> { ready = false; });
             client.connect();
             await(() -> ready && world != null, 8000, "peer initial sync");
         }
         private void receive(String message) { // 시험에 필요한 승인된 메시지 수집
-            if (message.startsWith("WELCOME|")) { id = message.substring(8); }
+            if (message.startsWith("WELCOME|")) { id = message.split("\\|", -1)[2]; }
             if (message.startsWith("WORLD|")) { world = WorldSnapshot.parse(message); }
             if (message.startsWith("LEDGER|")) { events.clear(); }
             if (message.startsWith("EVENT|")) { events.add(LedgerEntry.parse(message)); }

@@ -7,7 +7,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 - 전원 준비 → 이동·조준 발사·회복 아이템 획득 → 3웨이브 승패 → 재시작.
 - 서버가 이동·공격·피격·아이템·승패를 확정하고 클라이언트에 상태를 동기화한다.
 - 연속 이벤트 순번과 SHA-256 연결 기록으로 클라이언트의 경기 기록 일관성을 확인한다.
-- TLS와 접속 코드, 등록된 기기의 서명을 함께 검증한다. 서버의 `approved-devices` 폴더에 공개 등록 파일을 넣고 빼면 자동 승인·해제한다.
+- TLS 1.3과 서버 인증서 SHA-256 fingerprint를 검증하고 HELLO/WELCOME으로 프로토콜 버전을 확인한다. 서버 identity는 재시작 후에도 유지된다.
 - 같은 PC의 여러 클라이언트도 각각 별도의 플레이어로 접속한다.
 
 ## 소스 구조
@@ -19,7 +19,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 | `EventLedger`, `LedgerEntry`, `LedgerReplica`, `GameSession` | 이벤트 기록·복제 검증 |
 | `GameClient`, `ClientReceiver`, `GameClientPanel` | 접속·입력·채팅·Swing 화면 |
 | `ArenaRenderer` | 캐릭터·적·총알·아이템 표현; 팀원 디자인 작업의 시작점 |
-| `Device*`, `NetworkSecurity`, `BoundedLineReader`, `RateLimiter` | 기기 승인·TLS·입력 제한 |
+| `ConnectionSettings`, `NetworkSecurity`, `IdentityStorage`, `BoundedLineReader`, `RateLimiter` | 중앙 설정·영속 TLS identity·입력 제한 |
 | `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
 | `FinalGame/run.ps1`, `package.ps1` | 소스 실행·Windows 배포 생성 |
 
@@ -27,12 +27,13 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 
 ## 실행과 검사
 
-[실행 방법과 기기 등록](RUN.md)을 따른다. 개발에는 JDK 21 이상이 필요하며, Windows 배포본은 Java 런타임을 포함한다.
+[실행 방법과 서버 지문 설정](RUN.md)을 따른다. 개발에는 JDK 21 이상이 필요하며, Windows 배포본은 Java 런타임을 포함한다.
 
 ```powershell
 .\FinalGame\test\run-security.ps1
 .\FinalGame\test\run-prototype.ps1
-.\FinalGame\test\run-device.ps1
 ```
 
-기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 개인 기기 키·승인 파일은 저장소에 포함하지 않는다.
+기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 서버 identity 파일은 저장소에 포함하지 않는다.
+
+Railway 배포와 TCP Proxy/Volume 설정은 [RAILWAY.md](RAILWAY.md)를 참고한다.

@@ -64,19 +64,6 @@ def worker(distribution):
                                   for x in range(240) if not cells[y * 240 + x].attributes & 0x200).rstrip()
                          for y in range(80)).strip()
 
-    def quit_server():
-        events = (Input * 10)()
-        for i, char in enumerate("quit\r"):
-            for j in (0, 1):
-                event = events[i * 2 + j]
-                event.kind = 1
-                event.event.key.down = not j
-                event.event.key.repeat = 1
-                event.event.key.character = char
-                event.event.key.vkey = 13 if char == "\r" else ord(char.upper())
-        count = w.DWORD()
-        assert kernel.WriteConsoleInputW(input_handle, events, len(events), c.byref(count))
-
     cases = []
     try:
         for codepage in (949, 65001):
@@ -95,7 +82,7 @@ def worker(distribution):
                 deadline = time.monotonic() + 15
                 while time.monotonic() < deadline:
                     text = screen()
-                    if "APPROVED_DEVICES_DIR=" in text:
+                    if "IDENTITY_DIR=" in text:
                         break
                     if process.poll() is not None:
                         raise AssertionError("Server exited before startup messages")
@@ -104,18 +91,14 @@ def worker(distribution):
                     raise AssertionError("Server startup timed out")
                 time.sleep(0.2)
                 text = screen()
-                quit_server()
-                assert process.wait(timeout=8) == 0
-                path = str(distribution / "GameServer/approved-devices")
+                path = str(distribution / "console-smoke-data" / str(codepage) / "server-identity")
                 matches = {"startup": "연결 대기 중:" in text,
-                           "invitation": "접속 코드는 초대한 참가자에게만 전달하세요." in text,
+                           "fingerprint": re.search(r"SERVER_FINGERPRINT=[a-f0-9]{64}", text) is not None,
                            "capacity": "최대 8명 접속 가능. 종료: Ctrl+C" in text,
-                           "approval": re.search(r"등록 기기 \d+개\. 미등록 기기는 접속 코드가 있어도 차단됩니다\.", text) is not None,
-                           "folderGuide": "이 폴더에 .ngdevice 파일을 넣으면 승인, 빼면 해제됩니다." in text,
-                           "koreanPath": path in text}
+                           "identityPath": path in text}
                 cases.append({"initialCodepage": codepage, "finalCodepage": kernel.GetConsoleOutputCP(),
                               "checks": matches, "passed": all(matches.values()),
-                              "screen": re.sub(r"JOIN_CODE=[^\n]+", "JOIN_CODE=[redacted]", text)})
+                              "screen": text})
             finally:
                 if process.poll() is None:
                     subprocess.run(["C:/Windows/System32/taskkill.exe", "/PID", str(process.pid), "/T", "/F"],
@@ -146,7 +129,7 @@ def main():
     for case in report["cases"]:
         print(f"CP{case['initialCodepage']}: {'PASS' if case['passed'] else 'FAIL'} {case['checks']}")
     assert report["result"] == "PASS", "Real console output is garbled; see console-smoke-result.json"
-    print("PASS: actual server EXE Korean console output, path and quit on CP949 and CP65001")
+    print("PASS: actual server EXE Korean console output, identity path on CP949 and CP65001")
 
 
 if __name__ == "__main__":

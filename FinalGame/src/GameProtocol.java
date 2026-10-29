@@ -1,5 +1,5 @@
 public final class GameProtocol { // 서버와 클라이언트가 공유하는 접속·이동 기준
-    public static final String VERSION = "3"; // 접속 코드와 등록 기기 서명을 모두 요구하는 프로토콜 버전
+    public static final String VERSION = "4"; // TLS 서버 pinning 이후 HELLO/WELCOME 버전 검증
     public static final int DEFAULT_PORT = 5000; // 기본 서버 포트
     public static final int WIDTH = 720; // 게임 영역의 가로 크기(px)
     public static final int HEIGHT = 420; // 게임 영역의 세로 크기(px)
@@ -10,7 +10,7 @@ public final class GameProtocol { // 서버와 클라이언트가 공유하는 �
     public static final int MAX_FRAME_BYTES = 4096; // 줄바꿈을 제외한 메시지 최대 바이트 수
     public static final int MAX_CHAT_CHARS = 200; // 채팅 한 번의 최대 글자 수
     public static final int MAX_CLIENTS = 16; // 서버가 허용하는 접속 상한
-    public static final int HANDSHAKE_TIMEOUT_MS = 5000; // 암호화 연결과 참가 인증 제한 시간
+    public static final int HANDSHAKE_TIMEOUT_MS = 5000; // 암호화 연결과 프로토콜 handshake 제한 시간
     public static final int READ_TIMEOUT_MS = 30000; // 응답 없는 연결의 최대 대기 시간
     public static final int HEARTBEAT_INTERVAL_MS = 10000; // 유휴 연결 확인 메시지 간격
 

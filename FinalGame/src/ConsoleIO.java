@@ -13,6 +13,21 @@ public final class ConsoleIO { // 실제 콘솔과 리디렉션 출력의 문자
         return console == null ? StandardCharsets.UTF_8 : console.charset();
     }
 
+    public static void startShutdownConsole(Runnable shutdown) {
+        Thread reader = new Thread(() -> {
+            var input = new java.io.BufferedReader(new java.io.InputStreamReader(System.in, charset()));
+            try {
+                String line;
+                while ((line = System.console() == null ? input.readLine() : System.console().readLine()) != null) {
+                    if (line.strip().equals("quit")) { shutdown.run(); return; }
+                    if (!line.isBlank()) { System.out.println("종료: quit 또는 Ctrl+C"); }
+                }
+            } catch (java.io.IOException e) { System.out.println("서버 콘솔 입력이 종료되었습니다."); }
+        }, "ServerConsole");
+        reader.setDaemon(true);
+        reader.start();
+    }
+
     public static void configure() { // 첫 로그 전에 표준 출력·오류 인코딩을 실제 실행 환경에 맞춤
         Charset encoding = charset(); // 소켓·등록 파일과 독립적인 로컬 표준 입출력 인코딩
         System.setOut(new PrintStream(new FileOutputStream(FileDescriptor.out), true, encoding));

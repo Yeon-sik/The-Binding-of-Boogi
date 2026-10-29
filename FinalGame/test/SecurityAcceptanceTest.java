@@ -34,7 +34,8 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         Path artifacts = args.length == 0 // 로그와 Swing 렌더 결과 저장 위치
                 ? Path.of("FinalGame", "build", "security-" + System.currentTimeMillis()) : Path.of(args[0]);
         Files.createDirectories(artifacts);
-        DeviceTestSupport.prepare(artifacts);
+        System.setProperty("networkgame.dataDir", artifacts.resolve("data").toAbsolutePath().toString());
+        persistentIdentity(artifacts);
         sharedValidation();
         gameLoopLifecycle();
         try (Fixture fixture = new Fixture(8)) { // 기본 localhost 서버와 시험 스레드
@@ -46,11 +47,45 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         }
         capacityLimit();
         hostileServer();
+        invalidWelcome();
         stalledWriterCancellation();
         Files.writeString(artifacts.resolve("result.txt"), "PASS: " + passed
                 + " groups; TLS 1.3; loopback only; multiple clients; no firewall changes\n");
         System.out.println("ALL SECURITY ACCEPTANCE TESTS PASSED: " + passed);
         System.out.println("ARTIFACTS=" + artifacts.toAbsolutePath());
+    }
+
+    private static void persistentIdentity(Path root) throws Exception {
+        Path first = root.resolve("identity-first");
+        Path second = root.resolve("identity-second");
+        String fingerprint;
+        try (GameServer server = new GameServer("127.0.0.1", 0, 2, first)) {
+            fingerprint = server.fingerprint();
+            check(Files.isRegularFile(first.resolve("server.p12")), "first startup persists keystore");
+        }
+        try (GameServer restarted = new GameServer("127.0.0.1", 0, 2, first);
+                GameServer other = new GameServer("0.0.0.0", 0, 2, second)) {
+            check(fingerprint.equals(restarted.fingerprint()), "restart preserves fingerprint");
+            check(!fingerprint.equals(other.fingerprint()), "different directory has different identity");
+        }
+        Files.writeString(first.resolve("server.p12"), "corrupt");
+        try (GameServer broken = new GameServer("127.0.0.1", 0, 2, first)) {
+            throw new AssertionError("corrupt identity rotated silently: " + broken.port());
+        } catch (IOException | java.security.GeneralSecurityException expected) { }
+        Files.delete(second.resolve("server.p12"));
+        try {
+            NetworkSecurity.createIdentity(second);
+            throw new AssertionError("incomplete identity rotated silently");
+        } catch (IOException expected) { }
+        String old = System.getProperty("networkgame.fingerprint");
+        try {
+            System.setProperty("networkgame.fingerprint", fingerprint);
+            check(ConnectionSettings.fingerprint().equals(fingerprint), "central fingerprint setting");
+        } finally {
+            if (old == null) { System.clearProperty("networkgame.fingerprint"); }
+            else { System.setProperty("networkgame.fingerprint", old); }
+        }
+        pass("persistent identity: initial creation, stable restart, independent identity, corruption fails closed, wildcard bind");
     }
 
     private static void gameLoopLifecycle() throws Exception { // 느린 틱의 몰아 실행 방지와 정상·오류 종료 검증
@@ -152,21 +187,21 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         check(NetworkSecurity.validFrame("x".repeat(4096)), "exact byte limit");
         check(!NetworkSecurity.validFrame("가".repeat(1366)), "UTF-8 byte limit");
         try {
-            NetworkSecurity.parseJoinCode("missing");
-            throw new AssertionError("missing code accepted");
+            NetworkSecurity.clientContext("missing");
+            throw new AssertionError("missing fingerprint accepted");
         } catch (IllegalArgumentException expected) {
             check(!expected.getMessage().contains("missing"), "secret not echoed");
         }
         RateLimiter limiter = new RateLimiter(2, 1); // 순간 요청 제한 검증기
         check(limiter.allow() && limiter.allow() && !limiter.allow(), "burst limit");
-        for (String invalid : List.of("0.0.0.0", "8.8.8.8", "localhost", "::")) { // 외부 전체 노출이나 임의 DNS 바인딩 시도
+        for (String invalid : List.of("8.8.8.8", "localhost", "::")) { // 외부 전체 노출이나 임의 DNS 바인딩 시도
             try (GameServer ignored = new GameServer(invalid, 0, 8)) { // 생성 자체가 거절되어야 하는 서버
                 throw new AssertionError("invalid bind accepted: " + invalid + ":" + ignored.port());
             } catch (IllegalArgumentException | IOException expected) {
                 // 유효하지 않은 접속 범위는 서버를 열기 전에 거절한다.
             }
         }
-        pass("frame boundaries, join-code validation, rate limit, unsafe bind rejected");
+        pass("frame boundaries, fingerprint validation, rate limit, unsafe bind rejected");
     }
 
     private static void protocolAndIsolation(Fixture fixture) throws Exception { // 여러 연결의 상태 공유와 악성 입력 격리 검증
@@ -190,28 +225,29 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             }
             pass("same-PC multi-client TLS, Korean chat, movement, identity checks, late join");
 
-            String code = fixture.server.joinCode(); // 인증 실패 시험에 사용하는 현재 참가 정보
-            NetworkSecurity.JoinCode parsed = NetworkSecurity.parseJoinCode(code); // 지문과 토큰 분리
-            String wrongToken = "AUTH|" + GameProtocol.VERSION + "|" + "A".repeat(32) + "|" + DeviceIdentity.loadDefault().id(); // 등록된 기기도 잘못된 참가 비밀은 거부
-            for (String request : List.of(wrongToken, "AUTH|999|" + parsed.token(), "MOVE|P1|10|10")) { // 인증·버전·인증 전 명령 검사
-                try (Peer outsider = fixture.unauthenticated()) { // 아직 플레이어로 등록되지 않은 연결
+            String fingerprint = fixture.server.fingerprint();
+            for (String request : List.of("HELLO|999", "HELLO|" + GameProtocol.VERSION + "|extra",
+                    "AUTH|3|old-token|old-device", "MOVE|P1|10|10", "HELLO|" + GameProtocol.VERSION + "\u0000")) {
+                try (Peer outsider = fixture.unauthenticated()) {
                     outsider.send(request);
                     outsider.expectClosedWithoutState();
                 }
             }
-            String badFingerprint = (parsed.fingerprint().charAt(0) == '0' ? "1" : "0") // 서버 지문 한 글자를 바꾼 코드
-                    + parsed.fingerprint().substring(1);
+            String badFingerprint = (fingerprint.charAt(0) == '0' ? "1" : "0") // 서버 지문 한 글자를 바꾼 코드
+                    + fingerprint.substring(1);
             try (GameClient outsider = new GameClient("127.0.0.1", fixture.server.port(), // 지문이 다른 서버에는 토큰도 보내지 않는 클라이언트
-                    NetworkSecurity.joinCode(badFingerprint, parsed.token()), ignored -> { }, ignored -> { })) {
+                    badFingerprint, ignored -> { }, ignored -> { })) {
                 try {
                     outsider.connect();
                     throw new AssertionError("wrong certificate accepted");
                 } catch (IOException expected) {
+                    check(expected instanceof javax.net.ssl.SSLHandshakeException,
+                            "wrong fingerprint is rejected during TLS, before HELLO");
                     check(!outsider.isRunning(), "failed pin leaves no live connection");
                 }
             }
             assertPeerHealthy(a);
-            pass("wrong token, protocol version, pre-auth command and wrong certificate denied");
+            pass("old authentication, protocol version, malformed HELLO, pre-HELLO commands and wrong certificate denied");
 
             try (Peer attacker = fixture.peer()) { // 과대 프레임을 보내는 별도 연결
                 attacker.raw("x".repeat(GameProtocol.MAX_FRAME_BYTES + 1).getBytes(StandardCharsets.UTF_8));
@@ -269,7 +305,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             assertPeerHealthy(healthy);
         }
         try (Peer healthy = fixture.peer(); Peer partial = fixture.unauthenticated()) { // TLS 이후 끝나지 않는 인증 메시지
-            partial.raw(("AUTH|" + GameProtocol.VERSION + "|").getBytes(StandardCharsets.UTF_8));
+            partial.raw(("HELLO|" + GameProtocol.VERSION).getBytes(StandardCharsets.UTF_8));
             partial.expectClosedWithoutState();
             assertPeerHealthy(healthy);
         }
@@ -299,8 +335,8 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
     }
 
     private static void guiClients(Fixture fixture, Path artifacts) throws Exception { // 실제 Swing 이벤트와 TLS 클라이언트의 회귀 검증
-        GameClientPanel a = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.joinCode())); // 첫 번째 화면
-        GameClientPanel b = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.joinCode())); // 두 번째 화면
+        GameClientPanel a = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.fingerprint())); // 첫 번째 화면
+        GameClientPanel b = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.fingerprint())); // 두 번째 화면
         try {
             edt(() -> {
                 button(a, "connect").doClick();
@@ -361,7 +397,6 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
 
     private static void hostileServer() throws Exception { // 인증한 서버에서도 과대 프레임은 클라이언트가 거절
         NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 시험용 서버 인증서
-        String token = NetworkSecurity.newToken(); // 시험용 참가 비밀
         AtomicReference<Throwable> failure = new AtomicReference<>(); // 시험 서버 내부 실패 전달
         CountDownLatch closed = new CountDownLatch(1); // 클라이언트 종료 감지
         try (SSLServerSocket listener = (SSLServerSocket) identity.context().getServerSocketFactory()
@@ -371,9 +406,9 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                     socket.setSoTimeout(5000);
                     socket.startHandshake();
                     BoundedLineReader reader = new BoundedLineReader(socket); // 참가 요청을 제한해서 읽는 수신기
-                    DeviceTestSupport.server(socket, reader, identity.fingerprint(), token);
+                    ProtocolTestSupport.server(socket, reader);
                     OutputStream output = socket.getOutputStream(); // 시험용 서버 송신 스트림
-                    output.write("AUTH_OK\n".getBytes(StandardCharsets.UTF_8));
+                    output.write(("WELCOME|" + GameProtocol.VERSION + "|P1\n").getBytes(StandardCharsets.UTF_8));
                     output.flush();
                     output.write("x".repeat(4097).getBytes(StandardCharsets.UTF_8));
                     output.flush();
@@ -385,7 +420,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             sender.setDaemon(true);
             sender.start();
             try (GameClient client = new GameClient("127.0.0.1", listener.getLocalPort(), // 올바른 지문이라도 입력 크기는 검증하는 실제 클라이언트
-                    NetworkSecurity.joinCode(identity.fingerprint(), token), ignored -> { }, ignored -> closed.countDown())) {
+                    identity.fingerprint(), ignored -> { }, ignored -> closed.countDown())) {
                 client.connect();
                 check(closed.await(5, TimeUnit.SECONDS), "client closes oversized server frame");
                 check(!client.isRunning(), "client connection stopped");
@@ -398,6 +433,39 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         pass("client rejects oversized data even from the pinned server");
     }
 
+    private static void invalidWelcome() throws Exception {
+        NetworkSecurity.Identity identity = NetworkSecurity.createIdentity();
+        for (String response : List.of("WELCOME|999|P1", "WELCOME|" + GameProtocol.VERSION,
+                "WELCOME|" + GameProtocol.VERSION + "|invalid", "READY")) {
+            AtomicReference<Throwable> failure = new AtomicReference<>();
+            try (SSLServerSocket listener = (SSLServerSocket) identity.context().getServerSocketFactory()
+                    .createServerSocket(0, 1, java.net.InetAddress.getByName("127.0.0.1"))) {
+                listener.setSoTimeout(5000);
+                Thread server = new Thread(() -> {
+                    try (SSLSocket socket = (SSLSocket) listener.accept()) {
+                        socket.setSoTimeout(5000);
+                        socket.setEnabledProtocols(new String[] {"TLSv1.3"});
+                        socket.startHandshake();
+                        ProtocolTestSupport.server(socket, new BoundedLineReader(socket));
+                        socket.getOutputStream().write((response + "\n").getBytes(StandardCharsets.UTF_8));
+                        socket.getOutputStream().flush();
+                    } catch (Throwable e) { failure.set(e); }
+                }, "InvalidWelcomeServer");
+                server.start();
+                try (GameClient client = new GameClient("127.0.0.1", listener.getLocalPort(),
+                        identity.fingerprint(), ignored -> { }, ignored -> { })) {
+                    try {
+                        client.connect();
+                        throw new AssertionError("invalid WELCOME accepted: " + response);
+                    } catch (IOException expected) { check(!client.isRunning(), "invalid WELCOME disconnected"); }
+                }
+                server.join(6000);
+                check(!server.isAlive() && failure.get() == null, "invalid WELCOME fixture: " + failure.get());
+            }
+        }
+        pass("client rejects incompatible version, missing fields and malformed WELCOME before entering session");
+    }
+
     private static void assertPeerHealthy(Peer peer) throws Exception { // 다른 연결의 위반 이후 정상 통신 확인
         peer.send("PING");
         peer.expect("PONG");
@@ -405,7 +473,6 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
 
     private static void stalledWriterCancellation() throws Exception { // 상대가 읽지 않아도 GUI에서 연결 종료가 반환되는지 검증
         NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 정체된 시험 서버의 인증서
-        String token = NetworkSecurity.newToken(); // 시험 서버 참가 비밀
         CountDownLatch release = new CountDownLatch(1); // 시험 서버의 미수신 상태 해제 신호
         AtomicReference<Throwable> failure = new AtomicReference<>(); // 시험 서버 실패 전달
         try (SSLServerSocket listener = (SSLServerSocket) identity.context().getServerSocketFactory()
@@ -417,8 +484,8 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
                     socket.setSoTimeout(5000);
                     socket.startHandshake();
                     BoundedLineReader reader = new BoundedLineReader(socket); // 제한된 참가 인증 수신기
-                    DeviceTestSupport.server(socket, reader, identity.fingerprint(), token);
-                    socket.getOutputStream().write("AUTH_OK\n".getBytes(StandardCharsets.UTF_8));
+                    ProtocolTestSupport.server(socket, reader);
+                    socket.getOutputStream().write(("WELCOME|" + GameProtocol.VERSION + "|P1\n").getBytes(StandardCharsets.UTF_8));
                     socket.getOutputStream().flush();
                     release.await(10, TimeUnit.SECONDS);
                 } catch (Throwable e) {
@@ -428,7 +495,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             server.setDaemon(true);
             server.start();
             try (GameClient client = new GameClient("127.0.0.1", listener.getLocalPort(), // 종료 응답성을 확인할 실제 클라이언트
-                    NetworkSecurity.joinCode(identity.fingerprint(), token), ignored -> { }, ignored -> { })) {
+                    identity.fingerprint(), ignored -> { }, ignored -> { })) {
                 client.connect();
                 String frame = "x".repeat(GameProtocol.MAX_FRAME_BYTES); // 정상 크기의 최대 프레임
                 int queued = 0; // 네트워크와 대기열에 보낸 프레임 수
@@ -551,11 +618,11 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         }
 
         private Peer peer() throws Exception { // 참가 인증을 마친 시험 클라이언트 생성
-            return new Peer(server.port(), server.joinCode(), true);
+            return new Peer(server.port(), server.fingerprint(), true);
         }
 
         private Peer unauthenticated() throws Exception { // TLS만 연결한 시험 클라이언트 생성
-            return new Peer(server.port(), server.joinCode(), false);
+            return new Peer(server.port(), server.fingerprint(), false);
         }
 
         private void checkHealthy() { // 접속 담당 서버 스레드의 비정상 종료 검사
@@ -580,21 +647,20 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         private String playerId; // 서버가 승인한 참가자 ID
 
         private Peer(int port, String code, boolean authenticate) throws Exception { // 서버 지문을 확인한 뒤 선택적으로 참가 인증
-            NetworkSecurity.JoinCode join = NetworkSecurity.parseJoinCode(code); // 신뢰할 서버와 참가 비밀
-            socket = (SSLSocket) NetworkSecurity.clientContext(join.fingerprint()).getSocketFactory()
+            socket = (SSLSocket) NetworkSecurity.clientContext(code).getSocketFactory()
                     .createSocket("127.0.0.1", port);
             socket.setSoTimeout(5000);
             socket.setEnabledProtocols(new String[] {"TLSv1.3"});
             socket.startHandshake();
             reader = new BoundedLineReader(socket);
             if (authenticate) {
-                DeviceTestSupport.client(socket, reader, join);
+                send("HELLO|" + GameProtocol.VERSION);
                 while (true) {
                     String message = reader.readLine(5000); // 초기 상태의 다음 메시지
                     check(message != null, "ready before disconnect");
                     initial.add(message);
                     if (message.startsWith("WELCOME|")) {
-                        playerId = message.substring(8);
+                        playerId = message.split("\\|", -1)[2];
                     }
                     if (message.equals("READY")) {
                         break;

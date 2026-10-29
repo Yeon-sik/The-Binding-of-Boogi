@@ -1,70 +1,76 @@
 # 실행 방법
 
-명령은 저장소 루트의 PowerShell에서 실행한다. 소스 실행·배포 생성에는 `java`, `javac`, `keytool`을 포함한 JDK 21 이상이 필요하다. 배포 생성에는 `jar`, `jpackage`도 필요하다.
+저장소 루트의 PowerShell에서 실행한다. 소스 빌드에는 `java`, `javac`, `keytool`을 포함한 JDK 21 이상이 필요하다.
 
-## 소스에서 실행
+## 로컬 개발
 
-서버와 각 클라이언트를 서로 다른 터미널에서 실행한다.
+서버와 클라이언트는 별도 터미널에서 실행한다.
 
 ```powershell
-# 서버
 .\FinalGame\run.ps1 -Mode server
-
-# 클라이언트: 별도 터미널에서 실행; 두 명 테스트는 두 번 실행
-.\FinalGame\run.ps1 -Mode client
 ```
 
-JDK 자동 탐색이 실패하면 각 명령에 `-JdkHome '<JDK 설치 경로>'`를 추가한다. 실행할 때 현재 소스를 컴파일하고 `FinalGame/build/`에 저장한다.
+서버 로그의 `SERVER_FINGERPRINT=` 뒤 64자리 SHA-256 지문을 확인한다. 클라이언트 터미널에 한 번 설정한 뒤 실행한다.
 
-## 기기 등록과 같은 PC 접속
+```powershell
+$env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
+.\FinalGame\run.ps1 -Mode client
+# 같은 환경에서 한 번 더 실행하면 독립적인 두 번째 플레이어로 접속한다.
+```
 
-1. 클라이언트에서 **기기 등록 정보 내보내기**를 눌러 `.ngdevice` 파일을 저장한다.
-2. 서버의 승인 폴더에 해당 파일을 넣는다. 소스 실행은 `FinalGame/approved-devices/`, 배포 EXE는 `GameServer.exe` 옆 `approved-devices/`다.
-3. 클라이언트에 서버 `127.0.0.1`, 포트 `5000`, 서버 창의 `JOIN_CODE=` 뒤 값 전체를 입력하고 **접속**한다.
-4. 두 번째 클라이언트에도 같은 정보를 넣는다. 두 창에서 각각 **준비 / 다시 시작**을 누르면 게임이 시작한다.
+기본 주소는 `127.0.0.1:5000`이다. GUI에는 서버 주소·포트와 접속 버튼만 있다. **접속 → 준비 / 다시 시작 → 게임** 순서로 사용한다. 기기 파일이나 접속 코드는 필요 없다. 지문 설정이 없거나 틀리면 접속을 거부한다. 서버가 제시하는 인증서를 자동 신뢰하지 않는다.
 
-등록 파일은 서버 실행 전이나 실행 중에 넣을 수 있다. 시작 시와 실행 중 약 1초마다 반영한다. 파일을 빼면 해당 기기의 모든 연결이 종료된다. 같은 키 파일의 복사본이 여러 개면 전부 제거해야 해제된다. 잘못된 파일은 승인하지 않는다.
+| 값 | 환경변수 | JVM property | 기본값 |
+|---|---|---|---|
+| 클라이언트 host | `NETWORK_GAME_HOST` | `networkgame.host` | `127.0.0.1` |
+| 클라이언트 외부 port | `NETWORK_GAME_PORT` | `networkgame.port` | `5000` |
+| 인증서 SHA-256 지문 | `NETWORK_GAME_SERVER_FINGERPRINT` | `networkgame.fingerprint` | 없음; 필수 |
+| 서버 내부 listen port | `PORT` | `networkgame.listenPort` | `5000` |
+| 서버 데이터 상위 폴더 | `NETWORK_GAME_DATA_DIR` | `networkgame.dataDir` | 사용자 홈의 `.network-game` |
+| 서버 identity 폴더 | `NETWORK_GAME_IDENTITY_DIR` | `networkgame.identityDir` | 데이터 폴더의 `server-identity` |
 
-같은 PC·같은 Windows 사용자의 여러 창은 기기 등록을 한 번만 한다. 다른 PC는 각자 내보낸 파일을 서버에 전달한다. 서버를 다시 실행하면 접속 코드가 바뀐다. 같은 PC 접속에는 방화벽 예외가 필요 없다.
+중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 명시한 CLI 인수가 최우선이다. 서버 `--port`도 위 포트 설정을 덮어쓴다. `run.ps1`은 명시한 매개변수만 JVM property로 전달한다.
+
+```powershell
+.\FinalGame\run.ps1 -Mode client -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
+.\FinalGame\run.ps1 -Mode console  # 동일한 환경변수 설정 사용
+.\FinalGame\run.ps1 -Mode server -IdentityDirectory 'C:\game-data\server-identity'
+```
+
+서버 종료는 `Ctrl+C` 또는 서버 콘솔의 `quit`다. JDK 탐색 실패 시 `-JdkHome '<JDK 경로>'`를 지정한다. LAN 개발 시 서버에는 실제 내부 IP의 `-BindAddress`, 클라이언트에는 같은 IP의 `-ServerHost`를 지정하고 서버 지문은 동일하게 설정한다.
+
+## Windows 배포본
+
+```powershell
+.\FinalGame\package.ps1 -Zip -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
+```
+
+이 값들은 생성한 클라이언트 런처의 JVM 옵션에 들어간다. 따라서 참가자는 `GameClient.exe 실행 → 접속 → 게임`으로 사용할 수 있다. 환경변수로 운영하려면 위 세 옵션을 생략하고 배포한다. 이미 런처에 넣은 JVM 설정은 환경변수보다 우선한다. host와 port는 GUI에서 변경할 수 있지만 지문은 GUI에서 편집하지 않는다.
+
+출력은 `FinalGame/dist/`의 새 폴더다. 각 앱의 폴더 전체를 전달하고 `app/`, `runtime/`, 라이선스 파일을 유지한다. 수신 PC에는 Java 설치가 필요 없다. 기본 로컬 서버 identity는 배포 폴더와 독립적인 사용자 홈에 남으므로 앱을 교체해도 유지된다. 서버의 identity 폴더를 클라이언트 배포본에 포함하지 않는다.
+
+## 인증서와 프로토콜
+
+접속 흐름은 TCP → TLS 1.3 및 클라이언트의 서버 인증서 pin 검증 → `HELLO|4` → `WELCOME|4|P<n>` → 기존 초기 상태·원장·`READY`다. 잘못된 첫 프레임/버전은 `ERROR|PROTOCOL_MISMATCH` 후 종료한다. 구 버전 클라이언트와 호환되지 않으므로 함께 업데이트한다.
+
+인증서는 최초 한 번 생성하며 같은 identity 폴더에서는 재시작 후에도 지문이 같다. `server.p12`와 `server.password`를 함께 보호·백업한다. POSIX에서는 디렉터리 0700/파일 0600, Windows에서는 실행 사용자 전용 ACL을 적용한다. 로그에는 공개 지문과 경로만 출력한다. 파일 손상·일부 누락·만료 시 자동 교체하지 않고 시작을 실패시킨다. 최초 생성 실패 시 운영자가 원인을 해결한 후 백업 복구 또는 명시적인 새 identity 초기화를 선택한다.
+
+새 인증서 유효기간은 3650일이다. 만료 전에 인증서를 계획적으로 교체하고 새 지문을 신뢰할 경로로 다시 배포한다. 볼륨 또는 두 파일을 잃으면 기존 identity를 복원할 수 없다. 지문은 비밀은 아니지만 신뢰 기준이므로 서버 로그 등 인증된 운영 경로로 확인해야 한다.
+
+사용자·기기 인증은 없다. 공개 endpoint에 도달한 누구나 정상 프로토콜로 참가할 수 있다. TLS 서버 인증은 서버 신원을 검증하며 참가자 접근 통제를 제공하지 않는다. 연결·요청·채팅 rate limit, 4096바이트 프레임 제한, 형식·문자 검증, 5초 handshake 기한, heartbeat, 최대 접속 제한은 유지한다.
 
 | 조작 | 기능 |
 |---|---|
 | WASD / 방향키 | 이동 |
 | 마우스 누르기 | 조준·연사 |
-| Space 누르기 | 가까운 적 자동 조준·발사 |
+| Space | 가까운 적 자동 조준·발사 |
 | E | 근처 회복 아이템 획득 |
 
-서버 종료는 `Ctrl+C` 또는 서버 콘솔의 `quit`다. 표준 출력은 실제 콘솔의 인코딩을 따르고 파일·파이프 출력은 UTF-8을 사용한다.
-
-## 같은 공유기의 다른 PC
-
-서버 PC에 할당된 내부 IP로 연다. 아래 예시 IP는 실제 주소로 바꾼다.
+## 검증
 
 ```powershell
-.\FinalGame\run.ps1 -Mode server -BindAddress 192.168.0.10 -Port 5000
-.\FinalGame\run.ps1 -Mode client -ServerHost 192.168.0.10 -Port 5000
+.\FinalGame\test\run-security.ps1
+.\FinalGame\test\run-prototype.ps1
 ```
 
-서버 PC의 클라이언트도 같은 내부 IP를 입력한다. 방화벽이 차단하면 서버 프로그램·TCP 포트·참가자 IP 범위만 허용한다. 방화벽 전체 해제나 공유기 DMZ는 사용하지 않는다.
-
-다른 인터넷망에서 IP·포트로 연결하려면 공유기의 TCP 포트 전달과 서버 방화벽 설정이 필요하고 클라이언트는 서버 측 공인 IP를 사용한다. CGNAT·기관망 정책에 따라 직접 접속이 불가능할 수 있다. 앱은 네트워크 설정을 자동 변경하지 않으며 외부 인터넷 접속 성공을 보장하지 않는다.
-
-## Windows 실행 파일 만들기·전달
-
-```powershell
-.\FinalGame\package.ps1 -Zip
-```
-
-필요하면 `-JdkHome '<JDK 경로>' -RuntimeHome '<Java 런타임 경로>'`를 지정한다. 출력은 `FinalGame/dist/`의 새 하위 폴더다. 유료 설치 도구나 서버 서비스를 사용하지 않는다.
-
-생성된 `GameServer.zip`과 `GameClient.zip`을 전달하고 **각 폴더 전체**를 풀어 사용한다. `app/`, `runtime/`, 런타임 라이선스 파일을 유지한다. 받는 PC에 Java를 따로 설치할 필요가 없다.
-
-- 호스트는 `GameServer/GameServer.exe`, 참가자는 `GameClient/GameClient.exe`를 실행한다.
-- 같은 PC 접속·기기 등록은 위 절차와 같다. 배포 서버의 LAN 실행은 `GameServer.exe --bind <서버 내부 IP> --port 5000`을 사용한다.
-- 새 서버 폴더로 교체할 때 기존 `approved-devices` 폴더도 복사한다.
-
-## 키 보관과 공유 범위
-
-클라이언트 비밀키는 기본적으로 `%LOCALAPPDATA%\NetworkGame\client\identity.key`에 저장된다. **공개 `.ngdevice` 파일만 전달**하고 비밀키는 공유하지 않는다. 키를 잃으면 새 등록 파일을 받아 승인 폴더의 이전 파일을 교체한다. 키가 복사되면 다른 PC도 같은 기기로 인증될 수 있다.
-
-Git에는 소스·실행 스크립트·현재 테스트·안내 문서만 공유한다. `build/`, `dist/`, 기기 키·승인 파일은 올리지 않는다. 실행 안내와 프로젝트 구조는 [README.md](README.md)를 함께 본다.
+보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 게임 테스트는 전투·아이템 경합·3웨이브 승패·원장·재접속·GUI를 검사한다. 패키징 후에는 `test/smoke-packaged.py <배포 폴더>`로 실제 런처를 검사할 수 있다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.

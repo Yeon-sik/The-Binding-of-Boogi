@@ -25,8 +25,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     private volatile SSLSocket socket; // 서버 인증과 암호화 통신에 사용할 소켓
     private final String host; // 접속할 서버 주소
     private final int port; // 접속할 서버 포트
-    private final String joinCode; // 서버 인증 지문과 참가 토큰이 담긴 접속 코드
-    private final DeviceIdentity deviceIdentity; // 별도 저장소에서 지정한 기기 키
+    private final String expectedFingerprint; // 신뢰 경로로 배포한 서버 지문
     private final Consumer<String> onMessage; // 수신 메시지를 화면·콘솔에 전달하는 콜백
     private final Consumer<String> onClosed; // 연결 종료 사유를 전달하는 콜백
     private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256); // 순서대로 보낼 메시지 대기열
@@ -38,27 +37,22 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     private volatile Thread sender; // 소켓 쓰기를 전담하는 송신 Thread
     private final GameSession session = new GameSession(); // 화면 전달 전 원장과 스냅샷 검증
 
-    public GameClient(String host, int port, String joinCode, Consumer<String> onMessage, Consumer<String> onClosed) { // 접속 코드와 서버 정보·알림 콜백 보관
-        this(host, port, joinCode, null, onMessage, onClosed);
-    }
-
-    public GameClient(String host, int port, String joinCode, DeviceIdentity identity, Consumer<String> onMessage, Consumer<String> onClosed) { // 기기 키를 명시한 연결 생성
-        this.deviceIdentity = identity;
+    public GameClient(String host, int port, String expectedFingerprint,
+            Consumer<String> onMessage, Consumer<String> onClosed) {
         this.host = host;
         this.port = port;
-        this.joinCode = joinCode == null ? "" : joinCode.trim();
+        this.expectedFingerprint = expectedFingerprint == null ? "" : expectedFingerprint.trim();
         this.onMessage = onMessage;
         this.onClosed = onClosed;
     }
 
     // GUI에서는 Connection Thread가 호출한다. EDT에서 연결을 기다리지 않는다.
-    public void connect() throws IOException { // 서버 지문·참가 코드 확인 후 송수신 Thread 시작
+    public void connect() throws IOException { // 서버 지문·프로토콜 확인 후 송수신 Thread 시작
         if (!started.compareAndSet(false, true) || closed.get()) {
             throw new IOException("이미 사용했거나 취소한 연결입니다.");
         }
         try {
-            NetworkSecurity.JoinCode code = NetworkSecurity.parseJoinCode(joinCode); // 서버 지문과 참가 토큰으로 검증한 접속 정보
-            DeviceIdentity identity = deviceIdentity == null ? DeviceIdentity.loadDefault() : deviceIdentity; // 같은 사용자로 실행한 창들은 동일한 키 사용
+            var context = NetworkSecurity.clientContext(expectedFingerprint);
             Socket raw = new Socket(); // 연결 취소와 송수신 중단을 직접 처리할 TCP 소켓
             transport = raw;
             if (closed.get()) {
@@ -67,7 +61,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
             }
             raw.connect(new InetSocketAddress(host, port), 3000);
             raw.setTcpNoDelay(true);
-            SSLSocket secured = (SSLSocket) NetworkSecurity.clientContext(code.fingerprint()) // 인증서 지문을 확인할 TLS 소켓
+            SSLSocket secured = (SSLSocket) context // 인증서 지문을 확인할 TLS 소켓
                     .getSocketFactory().createSocket(raw, host, port, true);
             socket = secured;
             if (closed.get()) {
@@ -79,10 +73,12 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
             BoundedLineReader in = new BoundedLineReader(secured); // 길이·시간 제한으로 UTF-8 서버 메시지를 읽는 입력
             BufferedWriter out = new BufferedWriter(new OutputStreamWriter( // UTF-8 요청 메시지를 보내는 출력
                     secured.getOutputStream(), StandardCharsets.UTF_8));
-            authenticate(secured, in, out, code, identity);
+            String welcome = handshake(secured, in, out);
             if (closed.get()) {
                 throw new IOException("취소된 연결입니다.");
             }
+            receive(welcome);
+            if (closed.get()) { throw new IOException("잘못된 서버 응답"); }
             connected = true;
             sender = new Thread(() -> writeMessages(out), "NetworkSender");
             sender.setDaemon(true);
@@ -91,17 +87,17 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
             sender.start();
             receiver.start();
         } catch (GeneralSecurityException | IllegalArgumentException e) {
-            stopRunning("서버 인증 또는 접속 코드 확인 실패");
-            throw new IOException("서버 인증 또는 접속 코드를 확인하세요.");
+            stopRunning("서버 인증 또는 fingerprint 확인 실패");
+            throw new IOException("서버 인증 또는 fingerprint를 확인하세요.");
         } catch (IOException e) {
             stopRunning(e.getMessage());
             throw e;
         }
     }
 
-    private void authenticate(SSLSocket secured, BoundedLineReader in, BufferedWriter out, NetworkSecurity.JoinCode code, DeviceIdentity identity) throws IOException, GeneralSecurityException { // TLS와 기기 인증 전체를 제한 시간 안에 완료
+    private String handshake(SSLSocket secured, BoundedLineReader in, BufferedWriter out) throws IOException, GeneralSecurityException { // TLS와 프로토콜 handshake 전체를 제한 시간 안에 완료
         CountDownLatch completed = new CountDownLatch(1); // 인증 종료를 시간 감시 Thread에 전달하는 신호
-        AtomicBoolean expired = new AtomicBoolean(); // TLS 또는 참가 인증의 전체 제한 시간 초과 여부
+        AtomicBoolean expired = new AtomicBoolean(); // TLS 또는 프로토콜 handshake의 전체 제한 시간 초과 여부
         long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(GameProtocol.HANDSHAKE_TIMEOUT_MS); // 인증 완료의 절대 시한
         Thread watchdog = new Thread(() -> { // 멈춘 TLS 읽기·쓰기까지 소켓 종료로 취소하는 시간 감시
             try {
@@ -119,10 +115,17 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         try {
             secured.setSoTimeout(GameProtocol.HANDSHAKE_TIMEOUT_MS);
             secured.startHandshake();
-            DeviceAuthentication.authenticateClient(in, out, identity, code, deadline);
+            out.write("HELLO|" + GameProtocol.VERSION + "\n");
+            out.flush();
+            String welcome = in.readLine((int) Math.max(1,
+                    TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
+            if (welcome == null || !welcome.matches("WELCOME\\|" + GameProtocol.VERSION + "\\|P[1-9][0-9]{0,18}")) {
+                throw new IOException("서버 프로토콜 버전 또는 WELCOME 응답이 올바르지 않습니다.");
+            }
             if (expired.get() || System.nanoTime() >= deadline) {
                 throw new IOException("인증 제한 시간 초과");
             }
+            return welcome;
         } finally {
             completed.countDown();
             watchdog.interrupt();
@@ -218,29 +221,21 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         }
     }
 
-    private static void runApplication(String[] args) throws Exception { // 실행 인수에 따라 GUI·콘솔·등록 내보내기 분기
-        if (args.length > 0 && args[0].equals("--export-device")) {
-            if (args.length < 2 || args.length > 3) { throw new IllegalArgumentException("--export-device <새 파일 경로> [기기 이름]"); }
-            DeviceRegistration device = DeviceIdentity.loadDefault().registration(args.length == 3 ? args[2] : "내 PC"); // 공개 정보만 내보낼 등록 파일
-            device.export(java.nio.file.Path.of(args[1]));
-            System.out.println("DEVICE_EXPORTED=" + device.id());
-            return;
-        }
+    private static void runApplication(String[] args) throws Exception { // 중앙 설정과 명시한 실행 인수로 GUI·콘솔 분기
         boolean console = args.length > 0 && args[0].equals("--console"); // 콘솔 모드 선택 여부
         int offset = console ? 1 : 0; // 서버 주소 인수가 시작되는 위치
-        String host = args.length > offset ? args[offset] : "127.0.0.1"; // 실행 시 지정한 서버 주소
-        int port = args.length > offset + 1 ? Integer.parseInt(args[offset + 1]) : GameProtocol.DEFAULT_PORT; // 실행 시 사용할 포트
-        String code = args.length > offset + 2 ? args[offset + 2] : System.getenv("NETWORK_GAME_JOIN_CODE"); // 인수 또는 환경 변수로 전달받은 접속 코드
-        String joinCode = code == null ? "" : code; // 입력이 없으면 GUI에서 붙여 넣을 접속 코드
+        String host = args.length > offset ? args[offset] : ConnectionSettings.clientHost(); // 실행 시 지정한 서버 주소
+        int port = args.length > offset + 1 ? Integer.parseInt(args[offset + 1]) : ConnectionSettings.clientPort(); // 실행 시 사용할 포트
+        String fingerprint = args.length > offset + 2 ? args[offset + 2] : ConnectionSettings.fingerprint();
         if (console) {
-            runConsole(host, port, joinCode);
+            runConsole(host, port, fingerprint);
         } else {
-            SwingUtilities.invokeLater(() -> createWindow(host, port, joinCode).setVisible(true));
+            SwingUtilities.invokeLater(() -> createWindow(host, port, fingerprint).setVisible(true));
         }
     }
 
-    static JFrame createWindow(String host, int port, String joinCode) { // 접속 코드를 입력할 수 있는 게임 창 생성
-        GameClientPanel panel = new GameClientPanel(host, port, joinCode); // 입력·채팅·플레이어 표시를 담당하는 화면
+    static JFrame createWindow(String host, int port, String fingerprint) { // 설정한 서버 지문을 사용하는 게임 창 생성
+        GameClientPanel panel = new GameClientPanel(host, port, fingerprint); // 입력·채팅·플레이어 표시를 담당하는 화면
         JFrame window = new JFrame("Network Game · Secure Connection"); // 게임 화면을 담는 최상위 창
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.add(panel);
@@ -256,8 +251,8 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         return window;
     }
 
-    private static void runConsole(String host, int port, String joinCode) throws Exception { // 콘솔 입력을 전송하고 연결 종료까지 대기
-        try (GameClient client = new GameClient(host, port, joinCode, // 콘솔에서 사용할 클라이언트 연결
+    private static void runConsole(String host, int port, String fingerprint) throws Exception { // 콘솔 입력을 전송하고 연결 종료까지 대기
+        try (GameClient client = new GameClient(host, port, fingerprint, // 콘솔에서 사용할 클라이언트 연결
                 message -> System.out.println("서버 : " + message), System.out::println)) {
             client.connect();
             System.out.println("서버에 연결됨. 메시지 또는 MOVE|playerId|x|y 입력 (종료: bye)");

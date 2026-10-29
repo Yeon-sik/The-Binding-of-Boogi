@@ -5,6 +5,7 @@
 *.py text eol=lf
 *.md text eol=lf
 *.ps1 text eol=crlf
+*.sh text eol=lf
 *.classpath text eol=lf
 *.project text eol=lf
 *.prefs text eol=lf

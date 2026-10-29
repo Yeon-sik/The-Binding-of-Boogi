@@ -30,10 +30,8 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
     private final Semaphore permits; // 인증 대기자를 포함한 동시 연결 허용량
     private final ServerSocket listener; // 지정한 로컬 주소에서 TLS로 감쌀 연결을 받는 소켓
-    private final SSLSocketFactory tlsSockets; // 실행별 서버 인증서를 사용하는 TLS 소켓 생성기
-    private final String token; // 이번 서버 실행에서만 유효한 참가 인증 비밀값
-    private final String joinCode; // 인증서 지문과 참가 비밀값을 묶은 접속 코드
-    private final DeviceRegistry deviceRegistry; // 호스트가 승인한 기기 공개키 목록
+    private final SSLSocketFactory tlsSockets; // 영속 서버 인증서를 사용하는 TLS 소켓 생성기
+    private final String fingerprint; // 공개 서버 인증서 SHA-256
     private final RateLimiter acceptRate = new RateLimiter(32, 8); // TLS 연산에 진입할 새 연결의 전체 속도 제한
     private final ScheduledThreadPoolExecutor deadlines = new ScheduledThreadPoolExecutor(1, task -> { // 인증 대기 연결을 제한 시간에 닫는 감시자
         Thread thread = new Thread(task, "ConnectionDeadline"); // 인증 기한 감시를 수행할 Thread
@@ -42,10 +40,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     });
 
     public GameServer(String bindAddress, int port, int maxClients) throws IOException, GeneralSecurityException { // 로컬 주소와 인원 제한을 검증하고 TLS 서버 준비
-        this(bindAddress, port, maxClients, DeviceStorage.root().resolve("server"));
+        this(bindAddress, port, maxClients, ConnectionSettings.identityDirectory());
     }
 
-    public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path registryDirectory) throws IOException, GeneralSecurityException { // 지정한 승인 목록으로 독립적인 서버 실행
+    public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path identityDirectory) throws IOException, GeneralSecurityException { // 지정한 TLS identity로 독립적인 서버 실행
         InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
@@ -53,12 +51,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         if (maxClients < 1 || maxClients > GameProtocol.MAX_CLIENTS) {
             throw new IllegalArgumentException("최대 접속 인원은 1~" + GameProtocol.MAX_CLIENTS + "명입니다.");
         }
-        deviceRegistry = new DeviceRegistry(registryDirectory);
         ServerSocket binding = null; // 생성 도중 실패하면 닫을 소켓
         try {
-            NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(); // 실행마다 새로 만드는 서버 인증서와 지문
-            token = NetworkSecurity.newToken();
-            joinCode = NetworkSecurity.joinCode(identity.fingerprint(), token);
+            NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(identityDirectory); // 재시작해도 동일한 서버 identity
+            fingerprint = identity.fingerprint();
             permits = new Semaphore(maxClients);
             tlsSockets = identity.context().getSocketFactory();
             binding = new ServerSocket();
@@ -66,29 +62,24 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             listener.bind(new InetSocketAddress(address, port), maxClients);
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             if (binding != null) { try { binding.close(); } catch (IOException failure) { e.addSuppressed(failure); } }
-            try { deviceRegistry.close(); } catch (IOException failure) { e.addSuppressed(failure); }
             throw e;
         }
         deadlines.setRemoveOnCancelPolicy(true);
     }
 
-    public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 접속 코드를 안내
+    public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 공개 인증서 지문을 안내
         ConsoleIO.configure();
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
-        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients());
-                DeviceFolder approvals = new DeviceFolder(game, DeviceFolder.defaultDirectory())) { // 승인 파일을 읽은 뒤 접속 수락
+        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients())) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
                 System.out.println("연결 대기 중: " + game.port());
                 System.out.println("LISTENING=" + options.bind() + ":" + game.port());
-                System.out.println("JOIN_CODE=" + game.joinCode());
-                System.out.println("접속 코드는 초대한 참가자에게만 전달하세요. 서버를 다시 실행하면 변경됩니다.");
+                System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
+                System.out.println("IDENTITY_DIR=" + ConnectionSettings.identityDirectory());
                 System.out.println("최대 " + options.maxClients() + "명 접속 가능. 종료: Ctrl+C");
-                System.out.println("등록 기기 " + game.registeredDevices().size() + "개. 미등록 기기는 접속 코드가 있어도 차단됩니다.");
-                System.out.println("APPROVED_DEVICES_DIR=" + approvals.directory());
-                System.out.println("이 폴더에 .ngdevice 파일을 넣으면 승인, 빼면 해제됩니다. 약 1초마다 자동 반영합니다.");
-                DeviceAdmin.startConsole(game);
+                ConsoleIO.startShutdownConsole(game::close);
                 game.serve();
             } finally {
                 try {
@@ -103,9 +94,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         return listener.getLocalPort();
     }
 
-    public String joinCode() { // 참가자에게 전달할 이번 실행의 접속 코드 반환
-        return joinCode;
-    }
+    public String fingerprint() { return fingerprint; }
 
     public void serve() throws IOException { // 접속 속도와 인원을 제한하며 연결별 수신 Thread 시작
         gameLoop.start();
@@ -128,7 +117,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 transport.close();
                 continue;
             }
-            long authenticationDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos( // TLS와 참가 인증을 모두 마쳐야 할 절대 기한
+            long authenticationDeadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos( // TLS와 프로토콜 handshake을 모두 마쳐야 할 절대 기한
                     GameProtocol.HANDSHAKE_TIMEOUT_MS);
             ServerReceiver service = null; // TLS 구성이 성공하면 생성할 연결별 송수신 담당
             try {
@@ -164,39 +153,20 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         }
     }
 
-    boolean authenticate(String candidate) { // 참가 비밀값을 일정 시간 비교로 검증
-        return NetworkSecurity.tokenMatches(token, candidate);
-    }
-
-    DeviceRegistration registeredDevice(String id) { return deviceRegistry.find(id); } // 인증에 사용할 승인 공개키 조회
-    public java.util.List<DeviceRegistration> registeredDevices() { return deviceRegistry.list(); } // 현재 승인된 기기 공개키 목록
-
-    public synchronized boolean replaceRegisteredDevices(java.util.Collection<DeviceRegistration> approved) throws IOException { // 전체 승인 교체와 연결 해제를 같은 잠금에서 처리
-        if (closed.get()) { throw new IOException("서버가 종료되었습니다."); }
-        if (!deviceRegistry.replace(approved)) { return false; }
-        for (ServerReceiver client : connections) {
-            if (client.deviceId() != null && deviceRegistry.find(client.deviceId()) == null) {
-                unregister(client); client.revokeDevice();
-            }
-        }
-        return true;
-    }
-
     void connectionFinished(ServerReceiver client) { // 연결 종료 시 동시 접속 허용량을 정확히 한 번 반환
         if (connections.remove(client)) {
             permits.release();
         }
     }
 
-    synchronized boolean register(ServerReceiver client) { // 기기 해제와 참가 사이 경쟁을 같은 잠금으로 차단
-        if (closed.get() || client.isClosed() || deviceRegistry.find(client.deviceId()) == null) {
+    synchronized boolean register(ServerReceiver client) { // 서버 종료와 참가 사이 경쟁을 같은 잠금으로 차단
+        if (closed.get() || client.isClosed()) {
             return false;
         }
         int slot = players.size(); // 시작 위치를 계산할 접속 인원 기준 슬롯
         PlayerState player = new PlayerState(client.playerId(), 80 + (slot % 8) * 72, // 새 플레이어의 시작 좌표
                 80 + ((slot / 8) % 3) * 100);
-        client.send("AUTH_OK");
-        client.send("WELCOME|" + player.playerId());
+        client.send("WELCOME|" + GameProtocol.VERSION + "|" + player.playerId());
         for (PlayerState existing : players.values()) { // 새 접속자에게 알려줄 기존 플레이어 상태
             client.send(existing.message());
         }
@@ -400,7 +370,6 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 client.closeConnection();
             }
             deadlines.shutdownNow();
-            try { deviceRegistry.close(); } catch (IOException e) { System.out.println("기기 승인 목록 잠금 정리 실패"); }
         }
     }
 
@@ -435,7 +404,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
 
     private static Options parseOptions(String[] args) { // 기존 포트 인자와 명시적인 바인딩·인원 옵션 해석
         String bind = "127.0.0.1"; // 기본 실행에서 허용할 같은 PC 전용 주소
-        int port = GameProtocol.DEFAULT_PORT; // 기본 게임 접속 포트
+        int port = ConnectionSettings.serverPort(); // 기본 게임 접속 포트
         int maxClients = 8; // 기본 동시 접속 인원
         int index = 0; // 다음에 읽을 명령행 인자 위치
         if (args.length > 0 && !args[0].startsWith("--")) {
