@@ -4,7 +4,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 
 ## 핵심 기능
 
-- 전원 준비 → 이동·조준 발사·회복 아이템 획득 → 3웨이브 승패 → 재시작.
+- 전원 준비 → WASD 이동·방향키 직선 발사·회복 아이템 획득 → 3웨이브 승패 → 재시작.
 - 서버가 이동·공격·피격·아이템·승패를 확정하고 클라이언트에 상태를 동기화한다.
 - 연속 이벤트 순번과 SHA-256 연결 기록으로 클라이언트의 경기 기록 일관성을 확인한다.
 - TLS 1.3과 서버 인증서 SHA-256 fingerprint를 검증하고 HELLO/WELCOME으로 프로토콜 버전을 확인한다. 서버 identity는 재시작 후에도 유지된다.
@@ -19,6 +19,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 | `EventLedger`, `LedgerEntry`, `LedgerReplica`, `GameSession` | 이벤트 기록·복제 검증 |
 | `GameClient`, `ClientReceiver`, `GameClientPanel` | 접속·입력·채팅·Swing 화면 |
 | `ArenaRenderer` | 캐릭터·적·총알·아이템 표현; 팀원 디자인 작업의 시작점 |
+| `MovementInput`, `WorldPresentation` | 짧은 이동 입력 보관·화면 좌표 보간 |
 | `ConnectionSettings`, `NetworkSecurity`, `IdentityStorage`, `BoundedLineReader`, `RateLimiter` | 중앙 설정·영속 TLS identity·입력 제한 |
 | `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
 | `FinalGame/run.ps1`, `package.ps1` | 소스 실행·Windows 배포 생성 |
@@ -32,6 +33,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 ```powershell
 .\FinalGame\test\run-security.ps1
 .\FinalGame\test\run-prototype.ps1
+.\FinalGame\test\run-presentation.ps1
 ```
 
 기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 서버 identity 파일은 저장소에 포함하지 않는다.

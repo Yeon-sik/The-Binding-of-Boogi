@@ -108,7 +108,9 @@ def cooperative_round(peers, player_ids):
                 if monsters and int(own[3]) > 0:
                     target = min(monsters, key=lambda m: math.hypot(int(m[1]) - int(own[1]) - 14,
                                                                    int(m[2]) - int(own[2]) - 14))
-                    peer.send(f"ATTACK|{own[0]}|{target[1]}|{target[2]}")
+                    dx, dy = int(target[1]) - int(own[1]) - 14, int(target[2]) - int(own[2]) - 14
+                    direction = ((1 if dx >= 0 else -1), 0) if abs(dx) >= abs(dy) else (0, (1 if dy >= 0 else -1))
+                    peer.send(f"ATTACK|{own[0]}|{direction[0]}|{direction[1]}")
                     next_shot[index] = time.monotonic() + 0.4
         if all(state and state[3] == "WIN" for state in states):
             break
@@ -124,6 +126,14 @@ def cooperative_round(peers, player_ids):
         peer.until(lambda line: "WORLD|" in line and line.split("WORLD|", 1)[1].split("|")[0] != finished_epoch
                    and "|RUNNING|1|" in line, timeout=8)
     return {"waves": 3, "kills": 18, "ledgerEntries": len(events[0]), "finalHead": heads[0], "restart": True}
+
+
+def local_client(client_exe, env):
+    """Explicit CLI settings override production defaults embedded by jpackage."""
+    host = env["NETWORK_GAME_HOST"]
+    assert host in {"127.0.0.1", "::1"}, "Packaged smoke tests must only connect to loopback"
+    return Running([client_exe, "--console", host, env["NETWORK_GAME_PORT"],
+                    env["NETWORK_GAME_SERVER_FINGERPRINT"]], env)
 
 
 def main():
@@ -161,12 +171,12 @@ def main():
         env["NETWORK_GAME_PORT"] = port
         wrong_env = env.copy()
         wrong_env["NETWORK_GAME_SERVER_FINGERPRINT"] = ("1" if fingerprint[0] == "0" else "0") + fingerprint[1:]
-        wrong = Running([client_exe, "--console"], wrong_env)
+        wrong = local_client(client_exe, wrong_env)
         processes.append(wrong)
         assert wrong.process.wait(timeout=10) != 0, "Wrong fingerprint must fail"
-        first = Running([client_exe, "--console"], env)
+        first = local_client(client_exe, env)
         processes.append(first)
-        second = Running([client_exe, "--console"], env)
+        second = local_client(client_exe, env)
         processes.append(second)
         first_id = first.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1].split("|")[1]
         second_id = second.until(lambda line: "WELCOME|" in line).split("WELCOME|", 1)[1].split("|")[1]
@@ -216,7 +226,7 @@ def main():
         restart_host, restart_port = restart_address.rsplit(":", 1)
         env["NETWORK_GAME_HOST"] = restart_host
         env["NETWORK_GAME_PORT"] = restart_port
-        rejoined = Running([client_exe, "--console"], env)
+        rejoined = local_client(client_exe, env)
         processes.append(rejoined)
         rejoined.until(lambda line: line.endswith("READY"))
         rejoined.send("bye")

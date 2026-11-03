@@ -111,7 +111,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
         }
         check(!loop.isRunning() && failure.get() == null, "normal loop stops and joins");
         for (int i = 1; i < starts.size(); i++) { // 지연 뒤에도 보장해야 할 최소 틱 간격
-            check(starts.get(i) - finishes.get(i - 1)
+            check(starts.get(i) - (i == 1 ? finishes.get(i - 1) : starts.get(i - 1))
                     >= TimeUnit.MILLISECONDS.toNanos(GameProtocol.TICK_INTERVAL_MS - 2),
                     "stalled tick is not followed by catch-up bursts");
         }
@@ -226,7 +226,7 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             pass("same-PC multi-client TLS, Korean chat, movement, identity checks, late join");
 
             String fingerprint = fixture.server.fingerprint();
-            for (String request : List.of("HELLO|999", "HELLO|" + GameProtocol.VERSION + "|extra",
+            for (String request : List.of("HELLO|4", "HELLO|999", "HELLO|" + GameProtocol.VERSION + "|extra",
                     "AUTH|3|old-token|old-device", "MOVE|P1|10|10", "HELLO|" + GameProtocol.VERSION + "\u0000")) {
                 try (Peer outsider = fixture.unauthenticated()) {
                     outsider.send(request);
@@ -348,7 +348,8 @@ public final class SecurityAcceptanceTest { // 실제 로컬 TLS 연결로 배�
             String id = edt(a::localPlayerId); // 첫 번째 플레이어의 서버 ID
             PlayerState before = edt(() -> a.playersSnapshot().get(id)); // 입력 전 서버 확정 위치
             edt(() -> {
-                a.getActionMap().get("right").actionPerformed(new ActionEvent(a, 0, "right"));
+                a.getActionMap().get("hold-D").actionPerformed(new ActionEvent(a, 0, "hold-D"));
+                a.getActionMap().get("release-D").actionPerformed(new ActionEvent(a, 0, "release-D"));
                 check(before.equals(a.playersSnapshot().get(id)), "no optimistic position update");
                 return null;
             });

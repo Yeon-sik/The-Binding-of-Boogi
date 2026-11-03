@@ -1,5 +1,5 @@
 public final class GameProtocol { // 서버와 클라이언트가 공유하는 접속·이동 기준
-    public static final String VERSION = "4"; // TLS 서버 pinning 이후 HELLO/WELCOME 버전 검증
+    public static final String VERSION = "5"; // ATTACK 좌표 대신 상하좌우 방향을 전달
     public static final int DEFAULT_PORT = 5000; // 기본 서버 포트
     public static final int WIDTH = 720; // 게임 영역의 가로 크기(px)
     public static final int HEIGHT = 420; // 게임 영역의 세로 크기(px)

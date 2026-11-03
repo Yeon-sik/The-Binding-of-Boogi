@@ -25,12 +25,17 @@ public final class GameLoop implements Runnable, AutoCloseable { // 일정 간�
     }
 
     @Override
-    public void run() { // 밀린 틱을 몰아서 실행하지 않고 갱신마다 최소 간격 유지
+    public void run() { // 정상 계산 시간은 50ms 주기에 포함하고, 과부하 뒤 몰아 실행하지 않는다.
         try {
+            long interval = TimeUnit.MILLISECONDS.toNanos(GameProtocol.TICK_INTERVAL_MS);
+            long next = System.nanoTime() + interval;
             while (!closed) {
-                TimeUnit.MILLISECONDS.sleep(GameProtocol.TICK_INTERVAL_MS);
+                long wait = next - System.nanoTime();
+                if (wait > 0) { TimeUnit.NANOSECONDS.sleep(wait); }
                 if (!closed) {
+                    long startedAt = System.nanoTime();
                     update.run();
+                    next = nextTick(startedAt, System.nanoTime(), interval);
                 }
             }
         } catch (InterruptedException e) {
@@ -44,6 +49,11 @@ public final class GameLoop implements Runnable, AutoCloseable { // 일정 간�
         } finally {
             closed = true;
         }
+    }
+
+    static long nextTick(long startedAt, long finishedAt, long interval) {
+        long planned = startedAt + interval;
+        return finishedAt >= planned ? finishedAt + interval : planned;
     }
 
     public boolean isRunning() { // 종료 검증에 사용할 실제 Thread 생존 상태

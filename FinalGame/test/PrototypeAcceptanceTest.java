@@ -33,6 +33,7 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         }
         ledgerIntegrity();
         collisionAndLimits();
+        directionalShots();
         modelRounds();
         if (args.length < 2 || !args[1].equals("--model-only")) {
             networkRound();
@@ -114,8 +115,8 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         check(world.running() && world.snapshot().monsters().size() == 4, "two ready players start wave one");
         world.join(new PlayerState("P3", 220, 80));
         check(!world.canMove("P3") && "NOT_PLAYING".equals(world.attack("P3", 0, 0)), "late join spectator");
-        check("OUT_OF_BOUNDS".equals(world.attack("P1", -1, 0)), "bad aim rejected");
-        check(world.attack("P1", 0, 0) == null && "COOLDOWN".equals(world.attack("P1", 0, 0)), "server shot cooldown");
+        check("BAD_AIM".equals(world.attack("P1", 300, 100)), "old coordinate aim rejected");
+        check(world.attack("P1", -1, 0) == null && "COOLDOWN".equals(world.attack("P1", -1, 0)), "server shot cooldown");
         world.leave("P3");
         boolean pickup = false; // 회복 아이템 효과를 한 번 확인했는지 여부
         for (int t = 0; t < 2000 && world.running(); t++) {
@@ -152,7 +153,37 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
     private static void fire(GameWorld world, WorldSnapshot.Player p, WorldSnapshot state) { // 실제 규칙을 사용하는 자동 조준 시험 입력
         if (!p.active() || p.hp() == 0) { return; }
         WorldSnapshot.Monster nearest = nearest(state, p); // 가장 가까운 실제 몬스터
-        if (nearest != null) { world.attack(p.id(), nearest.x(), nearest.y()); }
+        if (nearest != null) {
+            int[] direction = direction(p, nearest);
+            world.attack(p.id(), direction[0], direction[1]);
+        }
+    }
+
+    private static int[] direction(WorldSnapshot.Player p, WorldSnapshot.Monster target) { // 시험 봇도 네 방향만 사용
+        int dx = target.x() - p.x() - 14, dy = target.y() - p.y() - 14;
+        return Math.abs(dx) >= Math.abs(dy) ? new int[] {dx < 0 ? -1 : 1, 0} : new int[] {0, dy < 0 ? -1 : 1};
+    }
+
+    private static void directionalShots() {
+        for (int[] direction : new int[][] {{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+            GameWorld world = new GameWorld(ignored -> { });
+            world.join(new PlayerState("P1", 0, 0)); world.join(new PlayerState("P2", 0, 0));
+            world.ready("P1", true); world.ready("P2", true);
+            for (int[] invalid : new int[][] {{0, 0}, {1, 1}, {2, 0}, {Integer.MIN_VALUE, 0}}) {
+                check("BAD_AIM".equals(world.attack("P1", invalid[0], invalid[1])), "only cardinal directions accepted");
+            }
+            check(world.attack("P1", direction[0], direction[1]) == null, "cardinal shot accepted");
+            var start = world.snapshot().bullets().getFirst();
+            world.position(new PlayerState("P1", 500, 300)); // 발사 후 플레이어가 움직여도 탄도는 변하지 않는다.
+            for (int tick = 1; tick <= 3; tick++) {
+                world.update();
+                var bullet = world.snapshot().bullets().getFirst();
+                check(bullet.x() == start.x() + direction[0] * GameRules.BULLET_SPEED * tick
+                        && bullet.y() == start.y() + direction[1] * GameRules.BULLET_SPEED * tick,
+                        "straight trajectory while monsters and shooter move");
+            }
+        }
+        System.out.println("[PASS] four straight shot directions, no homing, invalid/old coordinate aim rejected");
     }
 
     private static WorldSnapshot.Monster nearest(WorldSnapshot state, WorldSnapshot.Player p) { // 입력용 최근접 목표 선택
@@ -232,6 +263,18 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         return Math.hypot(player.x() + 14 - item.x(), player.y() + 14 - item.y());
     }
 
+    private static void fireKeys(GameClientPanel panel) {
+        WorldSnapshot state = panel.worldSnapshot();
+        var self = state.players().stream().filter(p -> p.id().equals(panel.localPlayerId())).findFirst().orElseThrow();
+        var target = nearest(state, self);
+        if (target == null) { return; }
+        int[] direction = direction(self, target);
+        String key = direction[0] == 1 ? "RIGHT" : direction[0] == -1 ? "LEFT" : direction[1] == 1 ? "DOWN" : "UP";
+        var event = new java.awt.event.ActionEvent(panel, 0, "test");
+        panel.getActionMap().get("hold-" + key).actionPerformed(event);
+        panel.getActionMap().get("release-" + key).actionPerformed(event);
+    }
+
     private static void guiRound(Path artifacts) throws Exception { // 실제 Swing 접속·준비·발사·퇴장·화면 출력 시험
         try (Fixture fixture = new Fixture()) {
             GameClientPanel a = edt(() -> new GameClientPanel("127.0.0.1", fixture.server.port(), fixture.server.fingerprint())); // 첫 화면
@@ -243,7 +286,7 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
                 awaitEdt(() -> a.worldSnapshot().phase().equals("RUNNING") && b.worldSnapshot().phase().equals("RUNNING"), 4000, "GUI ready starts game");
                 long deadline = System.nanoTime() + Duration.ofSeconds(15).toNanos(); // 첫 처치 표시 기한
                 while (System.nanoTime() < deadline && edt(() -> a.worldSnapshot().players().stream().mapToInt(WorldSnapshot.Player::kills).sum() < 2)) {
-                    edt(() -> { button(a, "fire").doClick(); button(b, "fire").doClick(); return null; });
+                    edt(() -> { fireKeys(a); fireKeys(b); return null; });
                     Thread.sleep(400);
                 }
                 check(edt(() -> a.worldSnapshot().players().stream().mapToInt(WorldSnapshot.Player::kills).sum() >= 2), "GUI attacks kill monsters");
@@ -260,7 +303,7 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         BufferedImage image = edt(() -> {
             panel.setSize(panel.getPreferredSize()); layout(panel);
             check(button(panel, "readyGame").getHeight() >= 20, "ready button remains usable");
-            check(button(panel, "fire").getHeight() >= 20, "fire button remains usable");
+            check(button(panel, "pickup").getHeight() >= 20, "pickup button remains usable");
             BufferedImage result = new BufferedImage(panel.getWidth(), panel.getHeight(), BufferedImage.TYPE_INT_RGB); // 렌더 대상
             Graphics2D graphics = result.createGraphics(); // 화면 그리기 컨텍스트
             try { panel.printAll(graphics); } finally { graphics.dispose(); }
@@ -361,7 +404,10 @@ public final class PrototypeAcceptanceTest { // 전투·순서·원장·실제 T
         private void fire() { // 서버 틱보다 보수적인 속도로 최근접 적에 발사
             if (!running() || self().hp() == 0 || System.nanoTime() - lastShot < 400_000_000L) { return; }
             WorldSnapshot.Monster target = nearest(world, self()); // 현재 목표
-            if (target != null) { send("ATTACK|" + id + "|" + target.x() + "|" + target.y()); lastShot = System.nanoTime(); }
+            if (target != null) {
+                int[] direction = direction(self(), target);
+                send("ATTACK|" + id + "|" + direction[0] + "|" + direction[1]); lastShot = System.nanoTime();
+            }
         }
         @Override
         public void close() { client.close(); } // 시험 연결 정리
