@@ -12,6 +12,7 @@ import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.io.IOException;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.HashSet;
 import java.util.Set;
@@ -54,21 +55,18 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     private final JLabel scoreLabel = new JLabel("점수  0"); // 원장으로 검증한 개인 기록
     private final JLabel ledgerLabel = new JLabel("원장  —"); // 검증된 연속 순번과 해시 일부
     private final JButton readyButton = new JButton("준비"); // 다음 라운드 준비 전환
-    private final JButton fireButton = new JButton("발사 (Space)"); // 가장 가까운 적으로 발사
     private final JButton pickupButton = new JButton("획득 (E)"); // 가까운 회복 아이템 획득
     private final transient Set<String> heldKeys = new HashSet<>(); // 누르고 있는 이동 키
+    private final transient LinkedHashSet<String> attackKeys = new LinkedHashSet<>(); // 마지막으로 누른 방향키 우선
     private final Timer inputTimer = new Timer(100, event -> pollControls()); // 입력 유지·해제와 반복 발사 처리
+    private final transient WorldPresentation presentation = new WorldPresentation(); // 판정 상태와 분리된 화면 좌표
+    private final Timer renderTimer = new Timer(16, event -> this.board.repaint()); // 네트워크 수신과 독립적인 화면 갱신
     private transient WorldSnapshot world; // 검증된 서버 전투 상태; EDT 전용
-    private boolean mouseFiring; // 마우스 버튼을 누르고 있는지 여부
-    private boolean spaceFiring; // 자동 조준 키를 누르고 있는지 여부
     private boolean directionSent; // 서버에 정지 입력을 보낼 필요가 있는지 여부
-    private int aimX = 360; // 게임 좌표계의 마우스 조준점
-    private int aimY = 210; // 게임 좌표계의 마우스 조준점
     private long lastFire; // 클라이언트의 반복 발사 간격 기준
     private final JTextArea chatLog = new JTextArea(5, 40); // 수신 채팅과 안내 기록
     private final JTextField chatInput = new JTextField(); // 보낼 채팅 입력란
     private final JButton sendButton = new JButton("전송"); // 채팅 전송 버튼
-    private final JPanel movementButtons = new JPanel(new GridLayout(2, 3, 6, 6)); // 방향 버튼을 담는 영역
     private final BoardPanel board = new BoardPanel(); // 플레이어를 그리는 공유 공간
     // 이 Map과 모든 Swing 컴포넌트는 EDT에서만 읽고 변경한다.
     private final transient Map<String, PlayerState> players = new LinkedHashMap<>(); // ID별 서버 확정 상태; EDT에서만 접근
@@ -94,7 +92,6 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         sendButton.setName("send");
         statusLabel.setName("status");
         readyButton.setName("readyGame");
-        fireButton.setName("fire");
         pickupButton.setName("pickup");
         ledgerLabel.setName("ledgerStatus");
         healthLabel.setName("health");
@@ -119,7 +116,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         JPanel center = new JPanel(new BorderLayout(12, 0)); // 공유 공간과 정보 영역을 담는 중앙 패널
         center.setOpaque(false);
         center.add(board, BorderLayout.CENTER);
-        JPanel sidebar = new JPanel(new BorderLayout(0, 10)); // 플레이어 정보와 이동 버튼을 담는 우측 영역
+        JPanel sidebar = new JPanel(new BorderLayout(0, 10)); // 플레이어 정보와 조작 안내 영역
         sidebar.setBackground(CARD);
         sidebar.setPreferredSize(new Dimension(225, 420));
         sidebar.setBorder(BorderFactory.createEmptyBorder(12, 14, 12, 14));
@@ -132,22 +129,14 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         information.add(label("<html><font color='#2dd4bf'>● 나</font>　"
                 + "<font color='#fbbf24'>● 다른 플레이어</font></html>", 12, MUTED));
         sidebar.add(information, BorderLayout.NORTH);
-        JPanel gameButtons = new JPanel(new GridLayout(3, 1, 0, 4)); // 준비·공격·획득 버튼
+        JPanel gameButtons = new JPanel(new GridLayout(2, 1, 0, 4)); // 준비·획득 버튼
         gameButtons.setOpaque(false);
-        gameButtons.add(readyButton); gameButtons.add(fireButton); gameButtons.add(pickupButton);
+        gameButtons.add(readyButton); gameButtons.add(pickupButton);
         sidebar.add(gameButtons, BorderLayout.CENTER);
-        JPanel controls = new JPanel(new BorderLayout(0, 12)); // 이동 안내와 방향 버튼 영역
+        JPanel controls = new JPanel(new BorderLayout(0, 12)); // 키보드 조작 안내
         controls.setOpaque(false);
-        controls.add(label("방향키 / WASD로 이동", 12, TEXT), BorderLayout.NORTH);
-        movementButtons.setOpaque(false);
-        movementButtons.add(new JLabel());
-        addMoveButton("↑", "up", 0, -GameProtocol.STEP);
-        movementButtons.add(new JLabel());
-        addMoveButton("←", "left", -GameProtocol.STEP, 0);
-        addMoveButton("↓", "down", 0, GameProtocol.STEP);
-        addMoveButton("→", "right", GameProtocol.STEP, 0);
-        controls.add(movementButtons, BorderLayout.CENTER);
-        controls.add(label("<html>마우스 누르기: 조준·연사<br>Space: 가까운 적 자동 조준<br>E: 근처 회복 아이템 획득</html>", 12, MUTED),
+        controls.add(label("WASD로 이동", 12, TEXT), BorderLayout.NORTH);
+        controls.add(label("<html>방향키 ↑ ← ↓ →: 직선 연사<br>동시에 누르면 마지막 방향 우선<br>E: 근처 회복 아이템 획득</html>", 12, MUTED),
                 BorderLayout.SOUTH);
         sidebar.add(controls, BorderLayout.SOUTH);
         sidebar.setPreferredSize(new Dimension(225, Math.max(420, information.getPreferredSize().height
@@ -179,17 +168,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         disconnectButton.addActionListener(event -> disconnect());
         sendButton.addActionListener(event -> sendChat());
         chatInput.addActionListener(event -> sendChat());
-        bindMove("UP", "up", 0, -GameProtocol.STEP);
-        bindMove("W", "up", 0, -GameProtocol.STEP);
-        bindMove("LEFT", "left", -GameProtocol.STEP, 0);
-        bindMove("A", "left", -GameProtocol.STEP, 0);
-        bindMove("DOWN", "down", 0, GameProtocol.STEP);
-        bindMove("S", "down", 0, GameProtocol.STEP);
-        bindMove("RIGHT", "right", GameProtocol.STEP, 0);
-        bindMove("D", "right", GameProtocol.STEP, 0);
         bindHeldKeys();
         readyButton.addActionListener(event -> toggleReady());
-        fireButton.addActionListener(event -> { requestAttack(true); board.requestFocusInWindow(); });
         pickupButton.addActionListener(event -> { requestPickup(); board.requestFocusInWindow(); });
         updateControls();
     }
@@ -199,27 +179,6 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         label.setFont(new Font("Malgun Gothic", Font.PLAIN, size));
         label.setForeground(color);
         return label;
-    }
-
-    private void addMoveButton(String text, String name, int dx, int dy) { // 지정한 이동량을 요청하는 방향 버튼 추가
-        JButton button = new JButton(text); // 이동 요청을 실행할 버튼
-        button.setName(name);
-        button.addActionListener(event -> requestMove(dx, dy));
-        movementButtons.add(button);
-    }
-
-    private void bindMove(String key, String action, int dx, int dy) { // 키 입력과 방향별 이동 요청 연결
-        getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke(key), action);
-        getActionMap().put(action, new AbstractAction() {
-            @Override
-            public void actionPerformed(ActionEvent event) { // 텍스트 입력 중이 아닐 때 키 이동 요청
-                // 채팅/주소를 입력할 때 WASD와 방향키는 텍스트 입력에 사용한다.
-                if (!(KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner()
-                        instanceof JTextComponent)) {
-                    requestMove(dx, dy);
-                }
-            }
-        });
     }
 
     private void connect() { // 접속 정보를 검사하고 별도 Thread에서 서버 연결
@@ -289,6 +248,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                         throw new IllegalArgumentException();
                     }
                     players.put(fields[1], new PlayerState(fields[1], x, y));
+                    presentation.position(players.get(fields[1]), localPlayerId, System.nanoTime());
                     updatePlayerLabels();
                     board.repaint();
                 }
@@ -298,6 +258,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                     }
                     ready = true;
                     inputTimer.start();
+                    renderTimer.start();
                     statusLabel.setText("연결됨 · " + localPlayerId);
                     updateControls();
                 }
@@ -312,6 +273,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                 case "WORLD" -> {
                     boolean wasRunning = world != null && world.phase().equals("RUNNING"); // 전투 시작 전환 여부
                     world = WorldSnapshot.parse(message);
+                    presentation.accept(world, localPlayerId, System.nanoTime());
                     players.clear();
                     for (WorldSnapshot.Player p : world.players()) {
                         players.put(p.id(), new PlayerState(p.id(), p.x(), p.y()));
@@ -364,21 +326,6 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         }
     }
 
-    private void requestMove(int dx, int dy) { // 서버 확정 좌표를 기준으로 이동 요청만 전송
-        PlayerState self = players.get(localPlayerId); // 마지막으로 수신한 내 플레이어 상태
-        if (!ready || client == null || self == null || !canControl()) {
-            return;
-        }
-        int x = Math.clamp(self.x() + dx, 0, GameProtocol.WIDTH - GameProtocol.PLAYER_SIZE); // 게임 영역 안으로 제한한 요청 가로 좌표
-        int y = Math.clamp(self.y() + dy, 0, GameProtocol.HEIGHT - GameProtocol.PLAYER_SIZE); // 게임 영역 안으로 제한한 요청 세로 좌표
-        if (x != self.x() || y != self.y()) {
-            if (!client.send("MOVE|" + localPlayerId + "|" + x + "|" + y)) {
-                statusLabel.setText("전송 대기 중입니다. 다시 시도하세요");
-            }
-        }
-        // 좌표는 여기서 변경하지 않는다. STATE 수신 시에만 적용한다.
-    }
-
     private void sendChat() { // 준비 상태에서 채팅 전송; 큐 등록 성공 시 입력란 비우기
         if (ready && client != null && !chatInput.getText().isEmpty()) {
             String text = chatInput.getText(); // 전송 전에 길이와 문자를 검사할 채팅 내용
@@ -413,6 +360,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
 
     private void clearState() { // 접속 준비 여부와 플레이어 표시 상태 초기화
         inputTimer.stop();
+        renderTimer.stop();
+        presentation.reset();
         clearHeldInput();
         world = null;
         directionSent = false;
@@ -441,11 +390,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         sendButton.setEnabled(ready);
         boolean running = world != null && world.phase().equals("RUNNING"); // 전투 진행 여부
         readyButton.setEnabled(ready && !running);
-        fireButton.setEnabled(ready && running && canControl());
         pickupButton.setEnabled(ready && running && canControl());
-        for (java.awt.Component component : movementButtons.getComponents()) { // 활성화 여부를 바꿀 이동 영역 구성 요소
-            component.setEnabled(ready && canControl());
-        }
     }
 
     private WorldSnapshot.Player self() { // 최신 상태에서 내 전투 정보 조회
@@ -480,7 +425,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     }
 
     private void bindHeldKeys() { // 운영체제 키 반복과 무관한 눌림·해제 입력 연결
-        for (String key : new String[] {"W", "A", "S", "D", "UP", "LEFT", "DOWN", "RIGHT", "SPACE", "E"}) {
+        for (String key : new String[] {"W", "A", "S", "D", "UP", "LEFT", "DOWN", "RIGHT", "E"}) {
             for (boolean pressed : new boolean[] {true, false}) {
                 String action = (pressed ? "hold-" : "release-") + key; // 눌림·해제별 고유 액션
                 getInputMap(JComponent.WHEN_IN_FOCUSED_WINDOW).put(KeyStroke.getKeyStroke((pressed ? "pressed " : "released ") + key), action);
@@ -488,13 +433,16 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                     @Override
                     public void actionPerformed(ActionEvent event) { // 채팅 입력 중에는 게임 키 소비 방지
                         if (pressed && KeyboardFocusManager.getCurrentKeyboardFocusManager().getFocusOwner() instanceof JTextComponent) { return; }
-                        if (key.equals("SPACE")) { spaceFiring = pressed; }
-                        else if (key.equals("E")) {
+                        if (Set.of("UP", "LEFT", "DOWN", "RIGHT").contains(key)) {
+                            boolean changed = pressed ? attackKeys.add(key) : attackKeys.remove(key);
+                            if (changed) { requestAttack(); }
+                        } else if (key.equals("E")) {
                             if (pressed && heldKeys.add(key)) { requestPickup(); }
                             if (!pressed) { heldKeys.remove(key); }
-                        } else if (pressed) { heldKeys.add(key); }
-                        else { heldKeys.remove(key); }
-                        if (!pressed) { sendDirection(); }
+                        } else {
+                            boolean changed = pressed ? heldKeys.add(key) : heldKeys.remove(key);
+                            if (changed) { sendDirection(); } // 첫 눌림·방향 전환·해제 즉시 전송; OS 반복은 무시
+                        }
                     }
                 });
             }
@@ -502,7 +450,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     }
 
     private void clearHeldInput() { // 포커스·연결·라운드 종료 때 남아 있는 입력 해제
-        heldKeys.clear(); mouseFiring = false; spaceFiring = false;
+        heldKeys.clear(); attackKeys.clear();
+        presentation.direction(0, 0);
     }
 
     private void pollControls() { // 입력이 끊기면 서버에서도 자동 정지하도록 짧은 주기로 갱신
@@ -511,34 +460,27 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
             clearHeldInput();
         }
         sendDirection();
-        if (mouseFiring || spaceFiring) { requestAttack(spaceFiring); }
+        requestAttack();
     }
 
     private void sendDirection() { // 마지막 키 상태로 정규화된 방향만 전달
         if (!ready || client == null) { return; }
-        int dx = (heldKeys.contains("D") || heldKeys.contains("RIGHT") ? 1 : 0)
-                - (heldKeys.contains("A") || heldKeys.contains("LEFT") ? 1 : 0); // 가로 입력
-        int dy = (heldKeys.contains("S") || heldKeys.contains("DOWN") ? 1 : 0)
-                - (heldKeys.contains("W") || heldKeys.contains("UP") ? 1 : 0); // 세로 입력
+        int dx = (heldKeys.contains("D") ? 1 : 0) - (heldKeys.contains("A") ? 1 : 0);
+        int dy = (heldKeys.contains("S") ? 1 : 0) - (heldKeys.contains("W") ? 1 : 0);
+        presentation.direction(canControl() ? dx : 0, canControl() ? dy : 0);
         if (dx != 0 || dy != 0 || directionSent) {
             if (client.send("INPUT|" + localPlayerId + "|" + dx + "|" + dy)) { directionSent = dx != 0 || dy != 0; }
         }
     }
 
-    private void requestAttack(boolean automatic) { // 발사 의도만 전송하며 명중·피해는 서버가 결정
-        WorldSnapshot.Player player = self(); // 마지막 서버 확정 위치
-        if (!ready || client == null || player == null || !canControl() || !world.phase().equals("RUNNING")) { return; }
+    private void requestAttack() { // 방향만 전송: 총구 위치·탄환·명중·피해는 서버가 결정
+        if (!ready || client == null || attackKeys.isEmpty() || !canControl() || !world.phase().equals("RUNNING")) { return; }
         long now = System.nanoTime(); // 입력 반복 제한 기준 시각
         if (now - lastFire < 350_000_000L) { return; }
-        int x = aimX; // 이번 조준점의 가로 좌표
-        int y = aimY; // 이번 조준점의 세로 좌표
-        if (automatic) {
-            WorldSnapshot.Monster nearest = world.monsters().stream().min(java.util.Comparator.comparingDouble(
-                    m -> Math.hypot(m.x() - player.x() - 14, m.y() - player.y() - 14))).orElse(null); // 자동 조준 대상
-            if (nearest == null) { return; }
-            x = nearest.x(); y = nearest.y();
-        }
-        if (client.send("ATTACK|" + localPlayerId + "|" + x + "|" + y)) { lastFire = now; }
+        String key = attackKeys.getLast();
+        int dx = key.equals("RIGHT") ? 1 : key.equals("LEFT") ? -1 : 0;
+        int dy = key.equals("DOWN") ? 1 : key.equals("UP") ? -1 : 0;
+        if (client.send("ATTACK|" + localPlayerId + "|" + dx + "|" + dy)) { lastFire = now; }
     }
 
     private void requestPickup() { // 가장 가까운 아이템 ID의 획득 요청
@@ -640,33 +582,17 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     private class BoardPanel extends JPanel { // 게임 좌표 변환과 입력을 연결하는 화면 영역
         private static final long serialVersionUID = 1L; // Swing 직렬화 호환 버전
 
-        BoardPanel() { // 논리 화면 크기와 마우스 조준 연결
+        BoardPanel() { // 화면 클릭은 키보드 포커스만 가져온다.
             setPreferredSize(new Dimension(GameProtocol.WIDTH, GameProtocol.HEIGHT));
             setBackground(BACKGROUND);
             setName("board");
             setFocusable(true);
-            MouseAdapter mouse = new MouseAdapter() { // 누름·해제·조준 이동 처리
+            addMouseListener(new MouseAdapter() {
                 @Override
-                public void mousePressed(MouseEvent event) { // 왼쪽 버튼으로 조준 연사 시작
-                    if (!SwingUtilities.isLeftMouseButton(event)) { return; }
+                public void mousePressed(MouseEvent event) {
                     requestFocusInWindow();
-                    aim(event); mouseFiring = true; requestAttack(false);
                 }
-                @Override
-                public void mouseReleased(MouseEvent event) { mouseFiring = false; } // 마우스 연사 중단
-                @Override
-                public void mouseDragged(MouseEvent event) { aim(event); } // 누른 채 조준점 이동
-                @Override
-                public void mouseMoved(MouseEvent event) { aim(event); } // 현재 조준점 갱신
-            };
-            addMouseListener(mouse); addMouseMotionListener(mouse);
-        }
-
-        private void aim(MouseEvent event) { // 레터박스와 확대 비율을 역변환하여 서버 좌표 계산
-            double scale = Math.min((double) getWidth() / GameProtocol.WIDTH, (double) getHeight() / GameProtocol.HEIGHT); // 표시 배율
-            if (scale <= 0) { return; }
-            aimX = (int) Math.clamp((event.getX() - (getWidth() - GameProtocol.WIDTH * scale) / 2) / scale, 0, GameProtocol.WIDTH);
-            aimY = (int) Math.clamp((event.getY() - (getHeight() - GameProtocol.HEIGHT * scale) / 2) / scale, 0, GameProtocol.HEIGHT);
+            });
         }
 
         @Override
@@ -677,7 +603,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                 double scale = Math.min((double) getWidth() / GameProtocol.WIDTH, (double) getHeight() / GameProtocol.HEIGHT); // 표시 배율
                 g.translate((getWidth() - GameProtocol.WIDTH * scale) / 2, (getHeight() - GameProtocol.HEIGHT * scale) / 2);
                 g.scale(scale, scale);
-                ArenaRenderer.paint(g, world, localPlayerId);
+                ArenaRenderer.paint(g, presentation.frame(localPlayerId, System.nanoTime()), localPlayerId);
             } finally { g.dispose(); }
         }
     }

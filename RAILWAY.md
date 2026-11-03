@@ -28,7 +28,7 @@ GameClient
   → Railway TCP Proxy
   → 컨테이너 0.0.0.0:$PORT                 (내부 listen 포트)
   → TLS 1.3: 클라이언트가 서버 SHA-256 fingerprint 검증
-  → HELLO|4 / WELCOME|4|<player-id>
+  → HELLO|5 / WELCOME|5|<player-id>
   → 게임
 ```
 
@@ -46,6 +46,21 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
 기본값을 포함한 Windows 클라이언트 배포 방법과 JVM 설정은 [RUN.md](RUN.md)를 참고한다. endpoint와 지문은 코드에 하드코딩하지 않는다. 참가 코드, 기기 등록/승인 파일, 등록 폴더는 사용하지 않는다.
 
 ## 배포 후 검증과 복구
+
+### 2.2 입력 보관·방향 공격: 서버와 클라이언트 동시 갱신
+
+현재 프로토콜은 **v5**다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
+v4 클라이언트·서버와 섞어서 사용할 수 없다. 변경 소스가 포함된 저장소 버전을 Railway에 배포한 뒤
+2.2 클라이언트로 접속한다. Windows GameServer.exe는 로컬 시험용이며 Railway에는 소스를 배포한다.
+
+- 서버 변경: `MovementInput`이 틱 사이의 짧은 입력을 한 번 보관하고, `GameServer`가 틱당 한 번 소비한다.
+  `GameWorld`는 네 방향 직선 발사만 허용한다. 클라이언트만 바꾸면 짧은 입력 누락은 고쳐지지 않는다.
+- 기존 Volume `/data`, identity 파일, TCP Proxy, 환경변수를 유지한다. 인증서 재생성이나 데이터 migration은 없다.
+- 경기 종료 후 재배포한다. 지문 유지, v5 두 클라이언트의 접속·짧은 WASD 이동·방향키 직선 공격을 확인한다.
+- 되돌릴 때는 서버와 클라이언트를 모두 이전 v4 버전으로 되돌린다.
+- 로컬 테스트·실행 파일 생성만으로 운영 반영이 완료되지는 않는다.
+
+### 운영 확인
 
 - 실제 TCP Proxy endpoint로 두 클라이언트를 동시에 연결해 채팅·이동·준비·전투를 확인한다.
 - 잘못된 지문은 TLS 단계에서 거부되는지 확인한다.

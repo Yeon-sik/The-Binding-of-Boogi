@@ -106,21 +106,18 @@ public final class GameWorld { // GameServer 잠금 안에서만 변경하는 �
         spawnWave();
     }
 
-    public String attack(String id, int targetX, int targetY) { // 발사자·생존·방향·쿨다운을 서버 값으로 검사
+    public String attack(String id, int dx, int dy) { // 상하좌우 중 한 방향으로 직선 발사
         Fighter f = fighters.get(id); // 요청한 참가자
         if (!running() || f == null || !f.active || f.hp <= 0) { return "NOT_PLAYING"; }
-        if (targetX < 0 || targetX > GameProtocol.WIDTH || targetY < 0 || targetY > GameProtocol.HEIGHT) {
-            return "OUT_OF_BOUNDS";
+        if (!((dx == -1 || dx == 1) && dy == 0 || dx == 0 && (dy == -1 || dy == 1))) {
+            return "BAD_AIM";
         }
         if (tick < f.nextShot) { return "COOLDOWN"; }
         if (shots.size() >= GameRules.MAX_BULLETS) { return "BULLET_LIMIT"; }
         double x = f.position.x() + GameProtocol.PLAYER_SIZE / 2.0; // 총구의 가로 좌표
         double y = f.position.y() + GameProtocol.PLAYER_SIZE / 2.0; // 총구의 세로 좌표
-        double distance = Math.hypot(targetX - x, targetY - y); // 목표 방향의 길이
-        if (distance < 1) { return "BAD_AIM"; }
         String shotId = "B" + ++shotCounter; // 새 총알 ID
-        shots.put(shotId, new Shot(shotId, id, x, y, (targetX - x) / distance * GameRules.BULLET_SPEED,
-                (targetY - y) / distance * GameRules.BULLET_SPEED));
+        shots.put(shotId, new Shot(shotId, id, x, y, dx * GameRules.BULLET_SPEED, dy * GameRules.BULLET_SPEED));
         f.nextShot = tick + GameRules.SHOT_COOLDOWN;
         return null;
     }

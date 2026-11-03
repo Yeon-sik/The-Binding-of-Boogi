@@ -19,11 +19,10 @@ import javax.net.ssl.SSLSocketFactory;
 
 public final class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
     private record Options(String bind, int port, int maxClients) { } // 실행 시 지정할 접속 주소·포트·인원 제한
-    private record Direction(int x, int y, long expires) { } // 자동 만료되는 연속 이동 입력
 
     private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
     private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
-    private final Map<ServerReceiver, Direction> directions = new LinkedHashMap<>(); // 접속자별 마지막 방향 입력
+    private final Map<ServerReceiver, MovementInput> directions = new LinkedHashMap<>(); // 연속 입력과 미처리 짧은 입력
     private final GameWorld world = new GameWorld(this::broadcast); // 서버 잠금으로 보호하는 전투·원장 모델
     private final GameLoop gameLoop = new GameLoop(this::updateGameState, this::close); // 좌표 갱신을 담당하는 서버 게임 루프
     private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
@@ -269,8 +268,9 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                     if (!world.canMove(f[1])) { error = "NOT_PLAYING"; }
                     else {
                         moveTargets.remove(client);
-                        if (x == 0 && y == 0) { directions.remove(client); }
-                        else { directions.put(client, new Direction(x, y, world.tickNumber() + 6)); }
+                        MovementInput input = directions.computeIfAbsent(client, ignored -> new MovementInput());
+                        input.update(x, y, world.tickNumber());
+                        if (input.idle()) { directions.remove(client); }
                     }
                 }
                 case "ATTACK" -> error = world.attack(f[1], Integer.parseInt(f[2]), Integer.parseInt(f[3]));
@@ -308,10 +308,11 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 moveTargets.remove(client); directions.remove(client); continue;
             }
             PlayerState target = moveTargets.get(client); // 다음 틱에 반영할 마지막 이동 목표
-            Direction direction = directions.get(client); // 아직 유효한 연속 이동 입력
-            if (direction != null) {
-                if (world.tickNumber() >= direction.expires()) { directions.remove(client); }
-                else {
+            MovementInput input = directions.get(client);
+            if (input != null) {
+                MovementInput.Direction direction = input.nextTick(world.tickNumber());
+                if (input.idle()) { directions.remove(client); }
+                if (direction != null) {
                     PlayerState current = entry.getValue(); // 방향 입력 기준 위치
                     target = new PlayerState(client.playerId(),
                             Math.clamp(current.x() + direction.x() * GameProtocol.STEP, 0, GameProtocol.WIDTH - GameProtocol.PLAYER_SIZE),
@@ -333,7 +334,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             }
         }
         world.update();
-        if (world.tickNumber() % 2 == 0 && !players.isEmpty()) { broadcast(world.snapshot().message()); }
+        if (!players.isEmpty()) { broadcast(world.snapshot().message()); } // 매 틱 전송: 정상 주기 20Hz
     }
 
     private static PlayerState moveTowards(PlayerState current, PlayerState target) { // 대각선을 포함한 이동 거리를 틱당 상한 이내로 제한

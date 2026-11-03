@@ -44,7 +44,7 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         '--input', $inputPath, '--main-jar', 'network-game.jar', '--main-class', $application,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
-        '--app-version', '2.0.0', '--vendor', 'Network Game Project',
+        '--app-version', '2.2.0', '--vendor', 'Network Game Project',
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Xmx256m'
     ) # 프로그램별 진입점과 공통 런타임 옵션이다.
