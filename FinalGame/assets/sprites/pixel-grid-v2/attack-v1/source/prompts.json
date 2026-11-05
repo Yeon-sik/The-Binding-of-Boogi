@@ -1,0 +1,37 @@
+{
+  "date": "2026-11-05",
+  "mode": "built-in image_gen pose reference, native layered pixel authoring",
+  "prompt": "Use case: precise-object-edit\nAsset type: one-arm paper-throw animation reference for a layered 64x64 pixel-art dungeon game.\nInput 1 is the approved front idle design. Input 2 is only the direction and proportions reference.\nCreate a strict 4 columns x4 rows sheet, sixteen sprites, all equal 64x64 logical cells. ROWS: down/front, left profile, right profile, up/back. COLUMNS: REST empty hand; WIND-UP holding a small crumpled homework-paper ball near the chest; RELEASE extend the same sleeve/forearm toward the facing direction and open hand; RECOVER bend elbow back toward resting pose.\nPrimary constraint: one arm moves, articulated at a FIXED shoulder position. Redraw elbow bend, sleeve contour, cuff and hand for each pose; do not translate or rotate the whole detached arm. The sleeve stays connected to the same shoulder in every pose. The shoulder does not drift.\nKeep the head, hood, face, torso, pocket, shell backpack, other arm, legs and feet IDENTICAL within each direction. This is a stationary throw, not walking, leaning, jumping or a full-body swing.\nMaintain exact character identity: rounded navy hood, ivory face, sad worried brows and round eyes with single glints, tiny inset frown, same curved U-plus-hook forehead mark, pale blue cheeks, no tears, no text or HSU. Keep the current soft stepped navy/powder-blue shading.\nFront throw uses the arm on viewer RIGHT so the shell on viewer LEFT stays untouched. Profiles use the visible sleeve, extending toward the nose direction below the face. Back throw uses viewer LEFT arm: bend elbow outside left shoulder and reach upward around the hood's left edge; arm portions behind hood are occluded naturally. No arm through face or disconnected floating hand.\nWind-up paper ball is small, 5-6 logical pixels, aged ivory with two folded gray marks. Release shows hand empty; do not include flying projectiles in the sheet.\nStrict native-pixel style: logical 256x256 sheet, all cells64x64, one uniform square pixel grid for all directions. Same fourteen navy/slate/powder-blue/ivory colors. Clean readable clusters. No smooth shading, anti-aliasing, blur, noisy tiny pixels, new outlines, motion trails, floor shadows or labels.\nTrue transparent background and consistent padding. Nothing cropped. This sheet is a guide for drawing the moving sleeve+hand on separate transparent layers.",
+  "generated_reference": "attack-poses-generated.png",
+  "authoring": "Keep approved directional idle sprites. Remove one sleeve/hand with a mask, fill the underlying torso, draw elbow/cuff/hand poses at a fixed shoulder, and export full-canvas front/back arm layers. Preserve the original body and face throughout the animation.",
+  "scope": "four-direction stationary attack prototype; no gameplay/network integration",
+  "phases": [
+    "idle",
+    "windup",
+    "release",
+    "recover"
+  ],
+  "shoulders": [
+    [
+      42,
+      44
+    ],
+    [
+      34,
+      40
+    ],
+    [
+      30,
+      40
+    ],
+    [
+      21,
+      39
+    ]
+  ],
+  "palette_size": 14,
+  "frame_size": [
+    64,
+    64
+  ]
+}

@@ -1,0 +1,180 @@
+{
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "renderOrder": [
+    "backArm",
+    "body",
+    "frontArm",
+    "projectile"
+  ],
+  "phases": [
+    "idle",
+    "windup",
+    "release",
+    "recover"
+  ],
+  "attackDurationsMs": [
+    50,
+    50,
+    80
+  ],
+  "releasePhase": "release",
+  "loop": false,
+  "previewDurationsMs": [
+    400,
+    100,
+    100,
+    200
+  ],
+  "projectile": "paper-ball.png",
+  "animations": {
+    "down": {
+      "body": "bodies/down.png",
+      "shoulder": [
+        42,
+        44
+      ],
+      "muzzle": [
+        46,
+        60
+      ],
+      "frames": [
+        {
+          "state": "idle",
+          "front": "arms-front/down-idle.png",
+          "back": "arms-back/down-idle.png",
+          "combined": "combined/down-idle.png"
+        },
+        {
+          "state": "windup",
+          "front": "arms-front/down-windup.png",
+          "back": "arms-back/down-windup.png",
+          "combined": "combined/down-windup.png"
+        },
+        {
+          "state": "release",
+          "front": "arms-front/down-release.png",
+          "back": "arms-back/down-release.png",
+          "combined": "combined/down-release.png"
+        },
+        {
+          "state": "recover",
+          "front": "arms-front/down-recover.png",
+          "back": "arms-back/down-recover.png",
+          "combined": "combined/down-recover.png"
+        }
+      ]
+    },
+    "left": {
+      "body": "bodies/left.png",
+      "shoulder": [
+        34,
+        40
+      ],
+      "muzzle": [
+        16,
+        45
+      ],
+      "frames": [
+        {
+          "state": "idle",
+          "front": "arms-front/left-idle.png",
+          "back": "arms-back/left-idle.png",
+          "combined": "combined/left-idle.png"
+        },
+        {
+          "state": "windup",
+          "front": "arms-front/left-windup.png",
+          "back": "arms-back/left-windup.png",
+          "combined": "combined/left-windup.png"
+        },
+        {
+          "state": "release",
+          "front": "arms-front/left-release.png",
+          "back": "arms-back/left-release.png",
+          "combined": "combined/left-release.png"
+        },
+        {
+          "state": "recover",
+          "front": "arms-front/left-recover.png",
+          "back": "arms-back/left-recover.png",
+          "combined": "combined/left-recover.png"
+        }
+      ]
+    },
+    "right": {
+      "body": "bodies/right.png",
+      "shoulder": [
+        30,
+        40
+      ],
+      "muzzle": [
+        48,
+        44
+      ],
+      "frames": [
+        {
+          "state": "idle",
+          "front": "arms-front/right-idle.png",
+          "back": "arms-back/right-idle.png",
+          "combined": "combined/right-idle.png"
+        },
+        {
+          "state": "windup",
+          "front": "arms-front/right-windup.png",
+          "back": "arms-back/right-windup.png",
+          "combined": "combined/right-windup.png"
+        },
+        {
+          "state": "release",
+          "front": "arms-front/right-release.png",
+          "back": "arms-back/right-release.png",
+          "combined": "combined/right-release.png"
+        },
+        {
+          "state": "recover",
+          "front": "arms-front/right-recover.png",
+          "back": "arms-back/right-recover.png",
+          "combined": "combined/right-recover.png"
+        }
+      ]
+    },
+    "up": {
+      "body": "bodies/up.png",
+      "shoulder": [
+        21,
+        39
+      ],
+      "muzzle": [
+        13,
+        29
+      ],
+      "frames": [
+        {
+          "state": "idle",
+          "front": "arms-front/up-idle.png",
+          "back": "arms-back/up-idle.png",
+          "combined": "combined/up-idle.png"
+        },
+        {
+          "state": "windup",
+          "front": "arms-front/up-windup.png",
+          "back": "arms-back/up-windup.png",
+          "combined": "combined/up-windup.png"
+        },
+        {
+          "state": "release",
+          "front": "arms-front/up-release.png",
+          "back": "arms-back/up-release.png",
+          "combined": "combined/up-release.png"
+        },
+        {
+          "state": "recover",
+          "front": "arms-front/up-recover.png",
+          "back": "arms-back/up-recover.png",
+          "combined": "combined/up-recover.png"
+        }
+      ]
+    }
+  }
+}

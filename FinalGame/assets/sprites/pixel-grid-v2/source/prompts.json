@@ -1,0 +1,13 @@
+{
+  "mode": "built-in image_gen + fixed-grid export + native-pixel retouch",
+  "prompts": [
+    {
+      "asset": "character",
+      "prompt": "Repair this hooded Sangsangbugi pixel-art game character using a consistent REAL 64x64 logical pixel grid, shown enlarged nearest-neighbor. Preserve EXACT character proportions and sad face from reference: huge head, squat compact short body, navy hood pulled up, worried eyebrows, large dark eyes with two balanced single-pixel ivory highlights, tiny sad mouth, small round powder-blue cheeks, no tears, blue turtle shell backpack on viewer LEFT. Preserve exact asymmetric forehead emblem from reference: broad left U-shaped stroke connected to smaller higher right curl, both clearly visible with at least one pixel gap inside. Crisp clean readable PIXEL ART, no high resolution illustration texture. Chest lettering must be legible HSU as simple 3x5 pixel block letters, no broken fragments. Every feature uses the SAME square pixel unit including eyes, emblem, letters and clothing. Flat limited palette navy, blue, ivory, pale-blue, just one shadow shade each. No gradients, no blur, no dithering, no subpixel edges. Single full-body character centered on transparent square canvas with thin padding. This is an art redraw repairing facial and lettering details, NOT a crude automatic downsample. Do not enlarge eyes differently, do not change identity, no props."
+    },
+    {
+      "asset": "items",
+      "prompt": "Repair this 20-item pixel-art sheet: exactly SAME objects, SAME 5-column by 4-row arrangement, every cell equal square, entire sheet 5:4 aspect ratio. Redraw each item cleanly on a 32x32 logical pixel cell with SAME pixel size throughout every object. Flat solid #181c2b background. Preserve clear key details at low resolution: alarm clock MUST have dark L-shaped hands, bandage has pad dots, paper airplane has clear fold and small red return stamp, student ID has portrait and lines, undo key has clear curved arrow. 3-6 flat colors each, same navy outline, ivory paper, dusty blue, muted crimson palette as reference. Sharp uniform square pixels, no antialiasing, no texture or grain or gradients. Nearest-neighbor enlarged pixel art, coherent dungeon game pickups. Row1 lunchbox, crumpled sealed attendance slip, worn navy jacket, bandage, prescription. Row2 red pen, torn blue textbook, coffee cup, broken alarm clock, worn sneakers. Row3 stairwell key, long syllabus, bent ruler, marked answer sheet, torn scholarship certificate. Row4 photocopier, stapler, paper airplane, anonymous student ID, red undo keycap. Plenty of clear spacing between icons, preserve each icon in own cell, no labels. Do not merge icons or add items."
+    }
+  ]
+}

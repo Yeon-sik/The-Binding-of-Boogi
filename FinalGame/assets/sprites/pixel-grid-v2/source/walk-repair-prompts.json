@@ -1,0 +1,24 @@
+{
+  "date": "2026-11-05",
+  "mode": "built-in image_gen color reference + native geometry-preserving repair",
+  "prompt": "Use case: lighting-weather\nAsset type: fixed-grid four-direction walk sprite sheet.\nImage 1 is the EDIT TARGET and exact approved previous walking geometry. Image 2 is only the updated character's color and restrained shading reference.\nPrimary request: Apply ONLY restrained cloth/shell material shading to image 1. Keep ALL sixteen poses, outer silhouettes, limb shapes, step lengths, body sizes, head sizes and locations EXACTLY unchanged. Do not animate a new gait, enlarge heads, stretch sprites, mirror rows or redesign limbs. Keep every cell and figure in its original position.\nThe user's latest animation was worse because of cut-out moving hands/feet, mismatched direction scales and a different-looking back row. This edit must PRESERVE the older motion and equal native grid, adding ONLY the new upper-left pale-blue hood light, dark navy lower-right hood/sleeve planes, small sleeve fold and pocket shading.\nTrue low-resolution pixel art: exact logical 256x256 sheet, sixteen 64x64 cells, 4 columns x4 rows. Same SINGLE square pixel size for front, left, right and back. No tiny extra pixels, no smoothing or fuzzy edges.\nKeep the sad face, round eyes each with one glint, raised inner worried brows, tiny inset frown, curved U-and-hook forehead glyph and pale blue cheeks; no tears. No writing or HSU logo.\nBack row: preserve the exact hood and shell shapes, panel pattern and proportions from image 1. Same simple palette and pixel density as other directions. No extra shell details. The shell and hood are rigid shapes, not squashing or warping.\nPalette: same fourteen muted navy/slate/powder-blue/ivory colors as the references. Preserve bright face/hands/feet. Don't add random texture, gradients, glow, extra outline weight, floor shadows, text, labels or objects.\nPreserve original transparent background and padding, no cropping.",
+  "edit_reference": "walk-motion-base/",
+  "style_reference": "../boogi-idle-8x.png",
+  "generated_reference": "walk-material-repair-generated.png",
+  "motion_base": "walk-motion-base/*.png",
+  "native_grids": "movement-grids/*.grid.txt",
+  "constraints": {
+    "same_old_alpha": true,
+    "same_old_hand_foot_pixels": true,
+    "no_direction_rescaling": true,
+    "no_limb_cropping": true,
+    "fixed_head_height": 37,
+    "back_shell_core": [
+      23,
+      39,
+      41,
+      53
+    ],
+    "palette_size": 14
+  }
+}
