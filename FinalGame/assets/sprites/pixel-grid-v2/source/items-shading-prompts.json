@@ -1,0 +1,8 @@
+{
+  "date": "2026-11-05",
+  "use_case": "lighting-weather",
+  "reference": "../items-sheet-8x.png (before shading)",
+  "generated": "items-shaded-generated.png",
+  "prompt": "Use case: lighting-weather\nAsset type: 20 dark dungeon game inventory pixel-art icons, 5 columns x 4 rows sprite sheet.\nInput images: Image 1 is the exact existing final item sprites, enlarged 8x from a native 160x128 sheet of 32x32 cells.\nPrimary request: Add modest material shading and a little worn detail, with a darker melancholy dungeon atmosphere.\nKeep ALL 20 existing items and their exact positions, scale, poses, silhouettes, outer outline contours and internal identifying markings. Do not redesign. Add restrained upper-left light, stepped lower-right shadows, small creases on aged paper and cloth, a few tiny scuffs on worn metal, two or three deliberate highlight clusters per relevant item.\nPixel-art only: the logical canvas is EXACTLY 160x128 pixels. Each logical pixel enlarged to a uniform square block; no subpixels, no antialiasing, no smooth gradients, no blur. Match the current chunky pixel grid. The icons must remain readable against a dark navy dungeon. Ivory becomes aged bone with warm gray shadows; navy remains muted blue; red becomes dried burgundy. Preserve bright accents and avoid blackening entire shapes. No random dithering or grain.\nComposition: same 5x4 transparent sheet, no labels, no extra objects, no shadows outside the object silhouettes, no text, no glow, no watermark. Preserve real alpha transparency.",
+  "finalization": "Transfer only compatible material tones onto the existing native 32x32 color regions. Preserve all alpha and ink pixels; stepped palette, no smoothing."
+}
