@@ -1,6 +1,9 @@
 {
+  "schemaVersion": 2,
   "frameWidth": 64,
   "frameHeight": 64,
+  "columns": 6,
+  "rows": 4,
   "renderOrder": [
     "backArm",
     "body",
@@ -10,21 +13,28 @@
   "phases": [
     "idle",
     "windup",
+    "swing",
     "release",
+    "follow",
     "recover"
   ],
   "attackDurationsMs": [
     50,
+    30,
+    40,
     50,
-    80
+    70
   ],
   "releasePhase": "release",
+  "releaseFrame": 3,
   "loop": false,
   "previewDurationsMs": [
-    400,
-    100,
-    100,
-    200
+    350,
+    110,
+    70,
+    70,
+    80,
+    140
   ],
   "projectile": "paper-ball.png",
   "animations": {
@@ -35,30 +45,66 @@
         44
       ],
       "muzzle": [
-        46,
+        44,
         60
       ],
       "frames": [
         {
           "state": "idle",
+          "hand": [
+            44,
+            52
+          ],
           "front": "arms-front/down-idle.png",
           "back": "arms-back/down-idle.png",
           "combined": "combined/down-idle.png"
         },
         {
           "state": "windup",
+          "hand": [
+            38,
+            49
+          ],
           "front": "arms-front/down-windup.png",
           "back": "arms-back/down-windup.png",
           "combined": "combined/down-windup.png"
         },
         {
+          "state": "swing",
+          "hand": [
+            42,
+            54
+          ],
+          "front": "arms-front/down-swing.png",
+          "back": "arms-back/down-swing.png",
+          "combined": "combined/down-swing.png"
+        },
+        {
           "state": "release",
+          "hand": [
+            44,
+            56
+          ],
           "front": "arms-front/down-release.png",
           "back": "arms-back/down-release.png",
           "combined": "combined/down-release.png"
         },
         {
+          "state": "follow",
+          "hand": [
+            45,
+            57
+          ],
+          "front": "arms-front/down-follow.png",
+          "back": "arms-back/down-follow.png",
+          "combined": "combined/down-follow.png"
+        },
+        {
           "state": "recover",
+          "hand": [
+            44,
+            53
+          ],
           "front": "arms-front/down-recover.png",
           "back": "arms-back/down-recover.png",
           "combined": "combined/down-recover.png"
@@ -73,29 +119,65 @@
       ],
       "muzzle": [
         16,
-        45
+        46
       ],
       "frames": [
         {
           "state": "idle",
+          "hand": [
+            38,
+            49
+          ],
           "front": "arms-front/left-idle.png",
           "back": "arms-back/left-idle.png",
           "combined": "combined/left-idle.png"
         },
         {
           "state": "windup",
+          "hand": [
+            31,
+            45
+          ],
           "front": "arms-front/left-windup.png",
           "back": "arms-back/left-windup.png",
           "combined": "combined/left-windup.png"
         },
         {
+          "state": "swing",
+          "hand": [
+            26,
+            43
+          ],
+          "front": "arms-front/left-swing.png",
+          "back": "arms-back/left-swing.png",
+          "combined": "combined/left-swing.png"
+        },
+        {
           "state": "release",
+          "hand": [
+            21,
+            46
+          ],
           "front": "arms-front/left-release.png",
           "back": "arms-back/left-release.png",
           "combined": "combined/left-release.png"
         },
         {
+          "state": "follow",
+          "hand": [
+            26,
+            49
+          ],
+          "front": "arms-front/left-follow.png",
+          "back": "arms-back/left-follow.png",
+          "combined": "combined/left-follow.png"
+        },
+        {
           "state": "recover",
+          "hand": [
+            38,
+            49
+          ],
           "front": "arms-front/left-recover.png",
           "back": "arms-back/left-recover.png",
           "combined": "combined/left-recover.png"
@@ -110,29 +192,65 @@
       ],
       "muzzle": [
         48,
-        44
+        46
       ],
       "frames": [
         {
           "state": "idle",
+          "hand": [
+            28,
+            48
+          ],
           "front": "arms-front/right-idle.png",
           "back": "arms-back/right-idle.png",
           "combined": "combined/right-idle.png"
         },
         {
           "state": "windup",
+          "hand": [
+            33,
+            45
+          ],
           "front": "arms-front/right-windup.png",
           "back": "arms-back/right-windup.png",
           "combined": "combined/right-windup.png"
         },
         {
+          "state": "swing",
+          "hand": [
+            38,
+            43
+          ],
+          "front": "arms-front/right-swing.png",
+          "back": "arms-back/right-swing.png",
+          "combined": "combined/right-swing.png"
+        },
+        {
           "state": "release",
+          "hand": [
+            43,
+            46
+          ],
           "front": "arms-front/right-release.png",
           "back": "arms-back/right-release.png",
           "combined": "combined/right-release.png"
         },
         {
+          "state": "follow",
+          "hand": [
+            38,
+            49
+          ],
+          "front": "arms-front/right-follow.png",
+          "back": "arms-back/right-follow.png",
+          "combined": "combined/right-follow.png"
+        },
+        {
           "state": "recover",
+          "hand": [
+            29,
+            49
+          ],
           "front": "arms-front/right-recover.png",
           "back": "arms-back/right-recover.png",
           "combined": "combined/right-recover.png"
@@ -147,29 +265,65 @@
       ],
       "muzzle": [
         13,
-        29
+        25
       ],
       "frames": [
         {
           "state": "idle",
+          "hand": [
+            18,
+            47
+          ],
           "front": "arms-front/up-idle.png",
           "back": "arms-back/up-idle.png",
           "combined": "combined/up-idle.png"
         },
         {
           "state": "windup",
+          "hand": [
+            15,
+            38
+          ],
           "front": "arms-front/up-windup.png",
           "back": "arms-back/up-windup.png",
           "combined": "combined/up-windup.png"
         },
         {
+          "state": "swing",
+          "hand": [
+            13,
+            33
+          ],
+          "front": "arms-front/up-swing.png",
+          "back": "arms-back/up-swing.png",
+          "combined": "combined/up-swing.png"
+        },
+        {
           "state": "release",
+          "hand": [
+            13,
+            29
+          ],
           "front": "arms-front/up-release.png",
           "back": "arms-back/up-release.png",
           "combined": "combined/up-release.png"
         },
         {
+          "state": "follow",
+          "hand": [
+            14,
+            31
+          ],
+          "front": "arms-front/up-follow.png",
+          "back": "arms-back/up-follow.png",
+          "combined": "combined/up-follow.png"
+        },
+        {
           "state": "recover",
+          "hand": [
+            18,
+            47
+          ],
           "front": "arms-front/up-recover.png",
           "back": "arms-back/up-recover.png",
           "combined": "combined/up-recover.png"
