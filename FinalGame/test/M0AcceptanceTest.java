@@ -12,7 +12,8 @@ public final class M0AcceptanceTest {
         contractGuards();
         immutableData();
         replaceModule();
-        System.out.println("ALL M0 TESTS PASSED: 6 groups (java.base only; no sockets, DB or Swing)");
+        sharedModule();
+        System.out.println("ALL M0 TESTS PASSED: 7 groups (java.base only; no sockets, DB or Swing)");
     }
 
     private static void readiness() {
@@ -94,6 +95,29 @@ public final class M0AcceptanceTest {
         expect(IllegalArgumentException.class, () -> setup(List.of("P1", "P1"), List.of("stage-1")));
         expect(IllegalArgumentException.class, () -> setup(List.of("P1", "P2"), List.of()));
         expect(IllegalArgumentException.class, () -> new GameSnapshot.Player("P1", 0, 0, 101, 100));
+        // Shared records reject values the v6 codec could not carry before they leave B's module.
+        expect(IllegalArgumentException.class, () -> new GameSnapshot.Player("1", 0, 0, 1, 1));
+        expect(IllegalArgumentException.class, () -> new GameSnapshot.Monster("B1", "stub", 0, 0, 1, 1));
+        expect(IllegalArgumentException.class, () -> new GameSnapshot.Monster("M1", "bad kind", 0, 0, 1, 1));
+        expect(IllegalArgumentException.class, () -> new GameSnapshot.Bullet("B1", "M1", 0, 0));
+        var p1 = new GameSnapshot.Player("P1", 0, 0, 1, 1);
+        expect(IllegalArgumentException.class, () -> new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1,
+                List.of(p1, p1), List.of(), List.of()));
+        var m1 = new GameSnapshot.Monster("M1", "stub", 0, 0, 1, 1);
+        expect(IllegalArgumentException.class, () -> new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1,
+                List.of(p1), List.of(m1, m1), List.of()));
+        expect(IllegalArgumentException.class, () -> new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 0,
+                List.of(p1), List.of(), List.of()));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.PlayerDown(1, "P1", "hit|monster"));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.MatchFailed(1, ""));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.MonsterKilled(1, "M1", null));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.StageStarted(0, "stage-1"));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.MonsterSpawned(1, "M1", "stub", 0, 0, 0));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.MatchStarted(List.of("P1"), 0));
+        expect(IllegalArgumentException.class, () -> new GameDomainEvent.MatchAborted(0,
+                GameModule.AbortReason.INTERNAL_ERROR));
+        expect(IllegalArgumentException.class, () -> new MatchPlan("mvp 1", List.of("stage-1")));
+        expect(IllegalArgumentException.class, () -> new MatchPlan("mvp-1", List.of()));
         var module = new StubGameModule();
         var initial = module.start(setup()).nextState();
         var rejected = module.handle(initial, new GameModule.ActorContext("P3"), new GameInput.Attack(1, 0));
@@ -104,13 +128,14 @@ public final class M0AcceptanceTest {
         expect(IllegalArgumentException.class, () -> module.advance(initial, 102));
         var changed = module.handle(initial, new GameModule.ActorContext("P1"), new GameInput.Attack(1, 0));
         check(changed.nextState().setup().equals(initial.setup()), "Game keeps room and match identity");
-        // Stage count belongs to setup, not to the driver or a hard-coded two-stage state machine.
-        var single = new GameModuleDriver<>(module, setup(List.of("P1", "P2"), List.of("only-stage")));
+        // Stage count comes from B's MatchPlan, not from the driver or a hard-coded two-stage state machine.
+        var onePlan = new MatchPlan("mvp-1", List.of("only-stage"));
+        var single = new GameModuleDriver<>(module, onePlan.setup("R1", MATCH_1, List.of("P1", "P2"), 100));
         single.setReady("P1", true);
         single.setReady("P2", true);
         single.submit("P1", new GameInput.Attack(1, 0));
         check(single.step().contains(new GameDomainEvent.MatchCleared(1)), "Declared last stage determines clear");
-        pass("typed input limits, match setup, unchanged rejection, stage-count contract");
+        pass("typed input limits, shared ID/reason formats, unchanged rejection, plan stage count");
     }
 
     private static void immutableData() {
@@ -156,6 +181,29 @@ public final class M0AcceptanceTest {
         pass("module replacement without casts or changes to the driver");
     }
 
+    private static void sharedModule() {
+        var module = new StubGameModule(); // One stateless instance serves both rooms.
+        var room1 = new GameModuleDriver<>(module, StubGameModule.PLAN.setup("R1", MATCH_1, List.of("P1", "P2"), 0));
+        var room2 = new GameModuleDriver<>(module, StubGameModule.PLAN.setup("R2", MATCH_2, List.of("P1", "P2"), 500));
+        room1.setReady("P1", true);
+        room2.setReady("P1", true);
+        check(room1.setReady("P2", true).contains(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 2))
+                && !room2.setReady("P2", true).isEmpty(), "Both rooms start from the plan's stage count");
+        room1.submit("P1", new GameInput.Attack(1, 0));
+        check(room1.step().contains(new GameDomainEvent.StageCleared(1)) && room2.step().isEmpty(),
+                "Input in one room does not reach the other");
+        check(view(room1).phase() == GameSnapshot.Phase.TRANSITION && view(room1).tick() == 1
+                && view(room2).phase() == GameSnapshot.Phase.RUNNING && view(room2).tick() == 501
+                && view(room2).monsters().getFirst().hp() == 40, "Room state, tick and monster stay isolated");
+        check(room2.abort(GameModule.AbortReason.PLAYER_LEFT).equals(List.of(
+                new GameDomainEvent.MatchAborted(1, GameModule.AbortReason.PLAYER_LEFT))), "Abort one room");
+        List<GameDomainEvent> later = List.of();
+        for (int i = 0; i < 40; i++) { later = room1.step(); }
+        check(later.contains(new GameDomainEvent.StageStarted(2, "stage-2"))
+                && view(room2).phase() == GameSnapshot.Phase.ABORTED, "Other room continues after abort");
+        pass("one stateless module instance shared by two rooms keeps matches isolated");
+    }
+
     private static final class InputProbeModule implements GameModule<InputProbeModule.State> {
         private record State(MatchSetup setup, long tick, int commands, GameSnapshot.Phase phase) { }
 
@@ -199,10 +247,13 @@ public final class M0AcceptanceTest {
         }
     }
 
+    private static final String MATCH_1 = "00000000000000000000000000000001";
+    private static final String MATCH_2 = "00000000000000000000000000000002";
+
     private static MatchSetup setup() { return setup(List.of("P1", "P2"), List.of("stage-1", "stage-2")); }
 
     private static MatchSetup setup(List<String> players, List<String> stages) {
-        return new MatchSetup("R1", "00000000000000000000000000000001", "mvp-1", players, stages, 100);
+        return new MatchSetup("R1", MATCH_1, "mvp-1", players, stages, 100);
     }
 
     private static GameModuleDriver<StubGameModule.State> driver() {

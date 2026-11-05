@@ -1,6 +1,6 @@
-# 병렬 개발 공통 계약 v0.3 — M0 코드 기준점
+# 병렬 개발 공통 계약 v0.4 — M0 코드 기준점
 
-상태: M0의 Java 계약·스텁·단계 실행 드라이버 구현. 실제 게임 연결·v6 Codec·원장 연동은 M1~M4의 구현 목표다. 현행 클라이언트·서버의 통신 버전은 v5이며 M0는 여기에 연결하지 않았다. 신규 통신은 v6를 사용하고 v5와 혼용하지 않는다. v6 개발 중에는 서버와 클라이언트를 같은 커밋으로 실행한다. M0의 파일·검사·소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
+상태: M0의 Java 계약·서버/클라이언트 경계·스텁·단계 실행 드라이버 구현. 실제 게임 연결·v6 Codec·원장 연동은 M1~M4의 구현 목표다. 현행 클라이언트·서버의 통신 버전은 v5이며 M0는 여기에 연결하지 않았다. 신규 통신은 v6를 사용하고 v5와 혼용하지 않는다. v6 개발 중에는 서버와 클라이언트를 같은 커밋으로 실행한다. M0의 파일·검사·소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
 
 이 문서는 A/B의 공통 경계다. 구현 순서와 완료 증거는 [MVP_PLAN.md](MVP_PLAN.md)에 정리한다. 이하 수치는 MVP의 기본값이며 최종 게임의 밸런스 확정값은 아니다. 변경 이력은 9절에 정리한다.
 
@@ -41,7 +41,7 @@
 
 B도 서버에서 실행되는 게임 코드를 작성한다. 클라이언트가 처치·스테이지 완료·보상 결과를 확정하지 않는다. B의 게임 모듈은 소켓, 비밀번호, SQL, 해시 계산, Swing 객체에 의존하지 않는다. B의 렌더러는 읽기 전용 상태를 받는다.
 
-클라이언트에서도 같은 경계를 둔다. A가 수신·검증을 마친 타입 객체(VerifiedSnapshot, 확정 이벤트, 대기방 상태)만 B의 화면에 전달하며, B의 화면 코드는 전송 문자열을 파싱하지 않는다. 접속·채팅 화면은 A, 게임 입력·화면은 B가 맡는다.
+클라이언트에서도 같은 경계를 둔다. A가 수신·검증을 마친 타입 객체(VerifiedSnapshot, 확정 이벤트, 대기방 상태)만 B의 화면에 전달하며, B의 화면 코드는 전송 문자열을 파싱하지 않는다. 접속·채팅·준비 화면은 A, 게임 입력·화면은 B가 맡는다. 경계는 B가 구현하고 A가 EDT에서 호출하는 `GameScreen`(`enterRoom(selfPlayerId, sink)`·`showLobby`·`showGame`·`leaveRoom`)과, A가 구현하고 B가 호출하는 `GameInputSink.send(GameInput)`이다. 자기 `playerId`는 `enterRoom`으로 전달하고, A는 sink 입력에 `requestId`·`roomId`와 마지막으로 전달한 스냅샷의 `matchId`·`stageId`를 붙인다. 확정 이벤트를 화면에 넘기는 메서드는 클라이언트 원장 검증(M3)과 함께 추가한다.
 
 B의 게임 모듈에서 예외가 나면 A의 방 실행부가 해당 경기만 취소한다. B의 코드 오류가 서버 전체, 다른 방, 연결을 종료시키지 않는다(7절).
 
@@ -81,6 +81,8 @@ record StepResult<S>(S nextState, List<GameDomainEvent> events,
 ```
 
 - `MatchSetup`: `roomId`, `matchId`, `rulesVersion`, `playerIds`, `stageDefinitionIds`, `startTick`. 목록은 복사해 고정한다. B는 스테이지 정의 ID를 경기 시작 시 고정한 `RuleSet`에서 해석한다. 참가 정원 두 명은 A의 방 정책이며 공통 타입에 고정하지 않는다.
+- `MatchPlan`: B가 게임 모듈과 함께 제공하는 `rulesVersion`과 `stageDefinitionIds` 순서. A는 서버 구성 지점에서 모듈과 함께 받아 `plan.setup(roomId, matchId, playerIds, startTick)`으로 `MatchSetup`을 만든다. 스테이지 수·정의 변경은 B의 `MatchPlan` 값만 바꾸며 A의 방 실행부를 바꾸지 않는다(T18).
+- 모듈 인스턴스: 구현은 경기 상태를 인스턴스 필드에 두지 않고 불변 설정만 가진다. 무작위 값이 필요하면 시드를 `S`에 둔다. A는 여러 방에서 한 인스턴스를 공유할 수 있으므로 서로 다른 `S`에 대한 동시 호출이 안전해야 한다. 같은 `S`에 대한 호출은 방 실행 순서 안에서만 한다.
 - `GameModule.ActorContext`: 서버가 확인한 `playerId`. 연결과 계정의 대응 정보는 A가 보유한다.
 - `S`: B가 소유하는 게임 상태 타입. A는 상태를 보관하고 다음 호출에 전달하며 내부 필드를 직접 변경하지 않는다. 별도 `GameState` 상속 계층은 만들지 않는다.
 - `GameInput.Move`, `GameInput.Attack`: 값 범위를 검사하는 이동·공격 record. 준비·입장·퇴장은 A가 처리하고 시작·취소 호출로 연결한다.
@@ -100,7 +102,7 @@ M0의 `StubGameModule`은 흐름 검사용 대체 구현이다. 이동은 무시
 | `VerifiedSnapshot` | A가 붙이는 `schemaVersion`, `roomId`, `matchId`, `rulesVersion`, `sequence`, `headHash`와 `game: GameSnapshot` |
 | `LobbySnapshot` | A가 제공하는 `roomId`, `phase`(`WAITING`/`PLAYING`), `members`의 `playerId`·`ready` |
 
-스냅샷 좌표는 정수 px로 표현한다. 플레이어 좌표는 캐릭터 사각형의 좌상단, 몬스터·총알 좌표는 중심이다. B의 내부 물리 계산은 소수 좌표를 사용해도 된다. MVP의 캐릭터 크기는 기존 28px다. 체력은 `0..maxHp`로 해석하고 종류·스테이지 정의 ID는 영문·숫자·밑줄·하이픈 1~32자로 제한한다.
+스냅샷 좌표는 정수 px로 표현한다. 플레이어 좌표는 캐릭터 사각형의 좌상단, 몬스터·총알 좌표는 중심이다. B의 내부 물리 계산은 소수 좌표를 사용해도 된다. MVP의 캐릭터 크기는 기존 28px다. 체력은 `0..maxHp`로 해석한다. 규칙 버전·종류·스테이지 정의 ID와 `PLAYER_DOWN`·`MATCH_FAILED`의 사유는 영문·숫자·밑줄·하이픈 1~32자 식별자로 제한하며, 사유 식별자는 B가 정한다. 공통 record는 생성 시 3절의 ID 형식, 이 식별자 형식, `MATCH_STARTED` 외 `stageId >= 1`, 스냅샷 안의 플레이어·개체 ID 중복을 검사한다.
 
 A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으로 감싼다. 클라이언트 검증을 통과한 뒤 B의 화면에 전달한다. 이 record를 생성하는 것만으로 검증된 것은 아니며 검증 경로는 M1~M3에서 연결한다. B의 게임 모듈은 원장의 순번·해시를 생성하거나 조회하지 않는다. A가 관리하는 대기방 준비 상태도 경기 데이터와 분리한다.
 
@@ -131,7 +133,7 @@ A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으�
 | `ROOM_FULL`, `ROOM_PLAYING` | 정원 초과, 진행 중 입장·준비 변경 |
 | `UNSUPPORTED_VERSION`, `INTEGRITY_ERROR` | 계약 버전 또는 원장 검증 오류 |
 
-`STALE_MATCH`, `STALE_STAGE`, `NOT_PLAYING`, `PLAYER_DOWN`, `COOLDOWN`은 B의 `GameError` 사유로 남긴다. A는 이를 클라이언트에 응답하지 않고 버린 입력의 서버 기록과 검사에 사용한다.
+`STALE_MATCH`, `STALE_STAGE`, `NOT_PLAYING`, `PLAYER_DOWN`, `COOLDOWN`은 `GameModule.GameError`의 사유이며 클라이언트에 응답하지 않고 버린 입력의 서버 기록과 검사에 사용한다. `GameInput`에는 경기·스테이지 ID가 없으므로 `STALE_MATCH`·`STALE_STAGE`는 A가 `handle` 호출 직전에 요청의 `matchId`·`stageId`를 현재 경기와 `snapshot(state).stageId()`에 비교해 판정한다. 전환 중에는 스냅샷의 `stageId`가 이전 스테이지로 남아 있으므로 그 입력은 A를 통과하고 B가 `NOT_PLAYING`으로 거절한다. 나머지 사유는 B가 반환한다.
 
 정상적인 요청 거절은 연결을 유지한다. 잘못된 프레임·자원 제한·인증 기한 위반에는 기존 연결 종료 정책을 적용한다.
 
@@ -149,7 +151,7 @@ A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으�
 | `MATCH_FAILED` | 실패 사유 | B. 전원 사망 |
 | `MATCH_ABORTED` | 취소 사유 | A의 퇴장·연결 종료 통지를 B의 `abort`로 처리. 게임 모듈 예외로 경기를 끝낼 때는 A가 내부 오류 사유로 직접 확정 |
 
-경기 상태는 `RUNNING → TRANSITION → RUNNING → CLEARED`다. `start`의 결과가 곧 `RUNNING`이므로 별도의 시작 대기 상태를 두지 않는다. 진행 중 전원 사망은 `FAILED`, 참가자 이탈·서버 내부 오류는 `ABORTED`로 끝난다. 종료 상태는 다시 진행 상태로 돌아가지 않는다. 재시작은 새 `matchId`의 경기다.
+경기 상태는 `RUNNING → TRANSITION → RUNNING → CLEARED`다. `start`의 결과가 곧 `RUNNING`이므로 별도의 시작 대기 상태를 두지 않는다. `start` 호출이 예외로 끝나면 경기는 시작되지 않은 것이며, A는 그 `matchId`의 원장을 만들지 않고 준비 상태를 해제한다. 따라서 `MATCH_ABORTED`는 항상 `MATCH_STARTED` 뒤, `stageId >= 1`에서만 생긴다. 진행 중 전원 사망은 `FAILED`, 참가자 이탈·서버 내부 오류는 `ABORTED`로 끝난다. 종료 상태는 다시 진행 상태로 돌아가지 않는다. 재시작은 새 `matchId`의 경기다.
 
 시작 호출은 `MATCH_STARTED → STAGE_STARTED(1) → MONSTER_SPAWNED`를 같은 처리 결과에 담는다. 1스테이지 마지막 처치는 `MONSTER_KILLED → STAGE_CLEARED`로 전환을 확정하고 40틱 후 `STAGE_STARTED(2) → MONSTER_SPAWNED`를 생성한다. 2스테이지는 `MONSTER_KILLED → STAGE_CLEARED → MATCH_CLEARED`로 끝난다. 클라이언트에 스냅샷을 공개하는 시점은 처리 결과 전체를 확정한 뒤다.
 
@@ -195,6 +197,15 @@ A의 후속 저장은 계정별 결과를 `(matchId, accountId)` 기준으로 �
 - 연결을 유지한 재동기화: 후보 복제본에서 처음부터 검증하고 성공한 원장·진행 요약·스냅샷을 함께 교체한다.
 
 ## 9. 변경 기록
+
+v0.4 (병렬 착수 전 보완)
+
+- B가 제공하는 `MatchPlan`으로 규칙 버전·스테이지 목록 공급 주체를 고정(4절, T18)
+- 게임 모듈 인스턴스의 무상태·공유 가능 규칙(4절)
+- 공통 record의 ID·사유 식별자·stageId·중복 ID 검사, 사유를 식별자 형식으로 제한(4절)
+- 클라이언트 경계 `GameScreen`·`GameInputSink`와 자기 `playerId` 전달 경로(2절)
+- `STALE_MATCH`·`STALE_STAGE`는 A가 `handle` 전에 판정(5절), `start` 예외는 경기 미시작(6절)
+- M1 동안 기존 v5 파일의 소유·동결·이름 규칙은 M0_IMPLEMENTATION 1절
 
 v0.3 (M0)
 

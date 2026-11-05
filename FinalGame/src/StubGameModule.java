@@ -4,6 +4,8 @@ import java.util.Objects;
 
 /** A의 흐름 검사용 스텁. 이동은 무시하고 유효한 공격 한 번으로 현재 몬스터를 처치한다. */
 public final class StubGameModule implements GameModule<StubGameModule.State> {
+    /** A의 방 실행부 검사용 구성. 스텁은 규칙 버전을 해석하지 않고 스테이지 ID 개수만 사용한다. */
+    public static final MatchPlan PLAN = new MatchPlan("stub-1", List.of("stage-1", "stage-2"));
     private static final int TRANSITION_TICKS = 40;
 
     public record State(MatchSetup setup, GameSnapshot view, long nextStageTick, int nextEntityId) { }
