@@ -26,6 +26,8 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 
 화면 디자인은 `ArenaRenderer`와 `GameClientPanel`에서 변경하고, 서버 판정과 메시지 계약은 함께 확인한다. 모든 Java 소스는 `FinalGame/src/`에 있다.
 
+병렬 개발을 위한 [공통 계약 제안](docs/CONTRACT.md)과 [MVP 완성 단계 제안](docs/MVP_PLAN.md)을 별도로 정리했다. 두 문서는 구현 전 계획이며 현재 v5 게임의 동작을 설명하는 문서는 아니다.
+
 ## 실행과 검사
 
 [실행 방법과 서버 지문 설정](RUN.md)을 따른다. 개발에는 JDK 21 이상이 필요하며, Windows 배포본은 Java 런타임을 포함한다.
