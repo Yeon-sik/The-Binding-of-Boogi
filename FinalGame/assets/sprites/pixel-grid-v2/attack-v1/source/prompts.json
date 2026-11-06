@@ -1,57 +1,44 @@
 {
   "date": "2026-11-06",
-  "mode": "built-in image_gen pose reference, native layered pixel authoring",
-  "prompt": "Use case: precise-object-edit\nAsset type: revised layered arm animation guide for a native 64x64 pixel-art game.\nImage 1: the CURRENT attack sheet; repair its chopped sleeves and awkward arm poses.\nImage 2: approved idle identity; preserve head, body, shell, palette, scale and sad face.\nOutput: strict SIX COLUMNS x FOUR ROWS sheet, native logical 384x256, every cell64x64. ROWS down/front, left/profile, right/profile, up/back. COLUMNS rest, wind-up, swing, release, follow-through, recovery.\nThe same one arm should move through a small smooth throw arc. Keep shoulder attachment fixed and visible, elbow length consistent, sleeve widening naturally at elbow, distinct cuff, and hand attached flush to cuff. Draw intentional connected clusters, not rounded tube segments or pointy single-pixel caps. Retain restrained navy/slate shadows and blue edge highlights. No stretching or detached/floating hand, no leftover original arm dots, no skin specks on torso, no jagged clipped shoulder remnants.\nRest and recovery nearly coincide. Wind-up bends elbow gently and holds a tiny crumpled paper near chest. Swing begins extending forearm, release opens hand in aim direction, follow-through eases down, recovery returns. Arm length should be consistent. The body, head, face, feet, backpack, drawstrings and other arm must be pixel-identical through all columns for each direction. NO full-body rotation, leaning or bob.\nFront uses viewer-right arm and throws downward toward camera. Side views extend visible forearm horizontally, not overlong. Back uses viewer-left arm and reaches upward just outside left hood edge. Occlude hidden parts behind the hood while leaving a continuous visible sleeve to the hand; never cut the elbow into floating slivers.\nKeep rounded hood, identical worried brows and round eyes with one glint, tiny frown, pale blue cheeks, curved forehead glyph. No tears or letters.\nActual transparent background. One uniform native pixel grid in all four directions. Keep same limited 14-color navy/powder blue/ivory palette; no antialiasing, gradients, glow, tiny noisy texture, particles, labels, ground shadows or flying projectiles. A held paper may appear only in the wind-up and swing frames. This is a pose guide; the final body and sleeve layers will be authored separately on the existing exact 64x64 grid.",
-  "generated_reference": "attack-poses-generated.png",
-  "authoring": "Keep approved directional idle sprites. Remove the complete old sleeve and skin cluster, repair exposed torso, and redraw connected sleeve/cuff/hand poses at a fixed shoulder on the native 64x64 grid. Add intermediate swing and follow-through frames. Validate four-neighbor connected bodies, active arms and composites, and a colored path from shoulder to hand. Preserve the approved idle, face and locomotion.",
-  "scope": "four-direction stationary attack prototype; no gameplay/network integration",
+  "mode": "built-in image_gen style reference; native 64x64 pixel authoring",
+  "image_gen_reference_prompt": "Use case: precise-object-edit\nAsset type: native pixel-art attack cleanup guide.\nInputs: 1=current attack sheet to revise, 2=approved front idle for exact outline weight, 3=approved four-direction character sheet for side/back identity.\nThree precise corrections only: (a) show only a DOWNWARD arm stroke within a 90-degree arc; remove upward wind-up and all reversed upward recovery poses. Start at the outer/raised start pose, lower the straight arm step by step, end in the original idle pose. (b) Compare EACH sleeve/cuff/fist outline with its original direction: use solid dark navy ink, naturally one-to-two logical pixel weight, substantial stepped corners, no thin diagonal outlines or pale fringe. (c) Shorten only the attachment at the shoulder by 1-2 native pixels so the sleeve joins the hoodie naturally; retain the already approved short arm length, mid-sleeve thickness and hand size. No bent elbow.\nBack view repair: preserve the COMPLETE torso flank and pale blue shell panel beneath the moving arm. Fill the exposed coat under the removed old sleeve; raising or lowering the arm must never erase or clip the torso or shell.\nKeep original body/head/face/feet/other arm unchanged, sad eyes, tiny frown, curved forehead mark, no HSU or tears. One uniform 64x64 grid and same fourteen colors. Actual transparent background, no antialiasing, blur, fuzzy edge, motion trail, particles, text or labels. Output a reference contact sheet with FOUR ROWS (down,left,right,back), EIGHT COLUMNS (seven descending poses then original idle). All silhouettes have padding and are uncut. This is an outline/shoulder guide: final native layers will be authored separately on the existing pixel grid.",
+  "native_authoring_spec": "Four unchanged motion frames per direction. Retain original head, face, shell panels, other hand and feet. Redraw the exposed coat edge with hand-picked pixel row contours: remove front sleeve stubs, close profile coat/backpack seams, round the back left flank. Draw all sleeves, including the resting sleeve, with a closed rounded shoulder cap and the same short active arm length. Preserve active palm pixels and original hand-center coordinates. Keep body fill/line and arm fill/line as independent editable sources.",
+  "reference_images": [
+    "../../boogi-idle-64.png",
+    "../../movement/idle-left.png",
+    "../../movement/idle-right.png",
+    "../../movement/idle-up.png"
+  ],
   "phases": [
-    "idle",
-    "windup",
-    "swing",
-    "release",
-    "follow",
-    "recover"
+    "drop-start",
+    "drop-mid",
+    "drop-end",
+    "idle"
   ],
-  "shoulders": [
-    [
-      42,
-      44
-    ],
-    [
-      34,
-      40
-    ],
-    [
-      30,
-      40
-    ],
-    [
-      21,
-      39
-    ]
-  ],
+  "frames_per_direction": 4,
   "palette_size": 14,
   "frame_size": [
     64,
     64
   ],
-  "muzzles": [
-    [
-      44,
-      60
-    ],
-    [
-      16,
-      46
-    ],
-    [
-      48,
-      46
-    ],
-    [
-      13,
-      25
-    ]
-  ]
+  "sheet_size": [
+    256,
+    256
+  ],
+  "motion": "downward only",
+  "arm_lengths_px": [
+    6,
+    6.5,
+    6.5,
+    6
+  ],
+  "shoulder_attachment": "front pivot moved two native pixels inward; body-owned interior joint; closed standalone sleeve contour",
+  "scope": "stationary layered attack sprite prototype",
+  "linework_reference_prompt": "Use case: precise-object-edit\nAsset type: layered pixel-art arm/body linework separation reference.\nInput 1 is the exact approved current four-frame attack sheet. Input 2 is the authoritative idle character. Preserve the four poses, short arm, 90-degree downstroke, body proportions, sad eyes, hood, colors and native pixel scale.\nMake a compact layer breakdown for the front-facing character's middle attack pose: body with its FIXED dark-navy outline, separate moving sleeve+hand with its OWN dark-navy outline, and their assembled result. The body outline must be authored independently; the arm outline must never sample body colors or erase body edges. At the small shoulder overlap, a fixed joint patch belonging to the body owns the pixels so two outlines do not collide. Keep the existing arm silhouette and hand shape; focus on a clean open shoulder join, coherent one-to-two logical pixel stroke clusters and no double black seam.\nActual transparent background, three equally spaced logical64x64 cells, pure sharp native pixel clusters. No resampling blur, antialiasing, fuzzy bright edge, labels, arrows, extra objects, shadows or trails. This is a workflow/style reference only. Final assets will be separately editable native body-fill, body-line, arm-fill, arm-line and fixed shoulder-mask layers.",
+  "linework_authoring_spec": "Fixed shoulder ownership is limited to actual opaque torso pixels. Do not graft original sleeve pixels onto the body. Body side contours are authored as discrete native row boundaries; arm outlines have closed end caps and restrained dark navy/slate shading, without pale edge highlights or a color-only open shoulder cap.",
+  "contour_reference_prompt": "Use case: precise-object-edit. Clean armless body contour reference for the existing 64x64 pixel-art game character. Input1 is the current four-direction armless body sheet. Input2 is the approved original character sheet. Redraw ONLY the exposed hoodie torso edges where one moving arm was removed: close the coat with a gently rounded shoulder-to-flank-to-hem curve, consistent solid dark navy one-to-two pixel outlines, no sleeve stump, notch, square cut, stray black nub, double seam, or straight rail down the back. Keep the side-view backpack panels and a clean curved coat/backpack seam. Close the back-view left coat flank below the pale blue shell. Preserve head, hood, face, drawstrings, pocket, other arm, shell panels, and feet exactly. Output FOUR64x64 logical cells in one row: down,left,right,back. Do not add the removed arm. Same native pixel grid and fourteen-color palette, true transparency, no antialiasing, blur, particles or labels. This is a shape reference for hand-authored native grid corrections.",
+  "shoulder_join_reference_prompt": "Use case: precise-object-edit. Edit ONLY the front-view and back-view SHOULDER JOINS in this existing 4x4 pixel-art attack sheet. The side-view rows are approved and must remain pixel-identical. Keep all four poses, arm length, hand size, body silhouette, face, hood, shell, feet and colors unchanged. In the front/back rows a doubled black sleeve-cap/body-edge seam makes the arm look detached. Replace only the tiny INTERNAL seam at the arm root with connected navy/slate fabric pixels, allowing a one-native-pixel overlap into the torso. Preserve the dark external silhouette; do not leave a transparent crack or a full black bar cutting the sleeve from the shoulder. Do not raise the arm or add frames. Same sharp64x64 native grid,14-color palette and genuine transparency. No blur, antialiasing, particles, or labels. This is a local seam style reference; final changes will be applied only in the native front/back shoulder patches.",
+  "shoulder_join_authoring_spec": "Previous seam repair: front/back internal black shoulder divides were blended with 1-4 native fabric pixels per pose. This blend is now retained only for the back view. The front is superseded by front_layout_authoring_spec. Verify a non-ink color path from torso to hand for all front/back frames.",
+  "front_layout_reference_prompt": "Use case: precise-object-edit. Correct ONLY the TOP ROW (front-facing character) of the current four-direction pixel attack sheet. Its moving arm is positioned too far outside the shoulder and looks detached. Move the ENTIRE existing front arm, including its pivot and resting hand, TWO logical pixels toward the torso (viewer-left), keeping the same arm length, thickness, exact four poses and downward motion. Let the sleeve root overlap inside the hoodie and cover the contact border naturally; do not just repaint a crack. Keep every body/head/face/backpack/foot pixel and all other three direction rows unchanged. Use the same native64x64 grid,14 colors, sharp pixels and true transparency. No blur, extra frames, stretched limb or new details. This is a layout reference; final production uses exact native-grid translations.",
+  "front_layout_authoring_spec": "Front view only: translate every original arm-fill and arm-outline grid exactly two native pixels viewer-left, including all four poses and the resting sleeve. Shoulder anchor (42,44) becomes (40,44); rest hand (44,52) becomes (42,52); hand and muzzle X positions move by -2 with Y unchanged. Preserve the native arm shape, sleeve thickness, palm colors, length, four-frame downward motion and timing. The front fixed joint mask owns actual body fabric only, never body ink; allow sleeve paint to naturally overlap the torso contact line. Disable the former front seam recoloring. Preserve every body source/PNG and all left/right/back sources and per-direction outputs byte-for-byte."
 }
