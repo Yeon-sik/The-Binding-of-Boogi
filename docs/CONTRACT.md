@@ -91,7 +91,7 @@ record StepResult<S>(S nextState, List<GameDomainEvent> events,
 - `GameSnapshot`: 플레이어·몬스터·총알·스테이지·진행 상태의 읽기 전용 사본.
 - `GameModule.AbortReason`: `PLAYER_LEFT`, `CONNECTION_LOST`, `INTERNAL_ERROR`. `abort`는 이미 종료된 경기에서 새 종료 이벤트를 만들지 않는다.
 
-M0의 `StubGameModule`은 흐름 검사용 대체 구현이다. 이동은 무시하고 유효한 공격 한 번으로 몬스터를 처치한다. 실제 이동·투사체·체력·실패 판정은 M1의 B 구현 범위다. `GameModuleDriver`는 테스트 소스에만 있으며 실제 방 실행부를 대신하지 않는다.
+M0의 `StubGameModule`은 흐름 검사용 대체 구현이다. 이동은 무시하고 유효한 공격 한 번으로 몬스터를 처치한다. 실제 이동·투사체·체력·실패 판정은 M1의 B 구현 범위다. `GameModuleDriver`는 테스트 소스에만 있으며 실제 방 실행부를 대신하지 않는다. 드라이버는 모듈의 결과마다 `GameModuleChecker`로 4~6절의 구조 규칙을 검사하고, 위반하면 절 번호를 담은 오류로 바로 알린다.
 
 | 공통 데이터 | 필드 |
 |---|---|
@@ -102,7 +102,7 @@ M0의 `StubGameModule`은 흐름 검사용 대체 구현이다. 이동은 무시
 | `VerifiedSnapshot` | A가 붙이는 `schemaVersion`, `roomId`, `matchId`, `rulesVersion`, `sequence`, `headHash`와 `game: GameSnapshot` |
 | `LobbySnapshot` | A가 제공하는 `roomId`, `phase`(`WAITING`/`PLAYING`), `members`의 `playerId`·`ready` |
 
-스냅샷 좌표는 정수 px로 표현한다. 플레이어 좌표는 캐릭터 사각형의 좌상단, 몬스터·총알 좌표는 중심이다. B의 내부 물리 계산은 소수 좌표를 사용해도 된다. MVP의 캐릭터 크기는 기존 28px다. 체력은 `0..maxHp`로 해석한다. 규칙 버전·종류·스테이지 정의 ID와 `PLAYER_DOWN`·`MATCH_FAILED`의 사유는 영문·숫자·밑줄·하이픈 1~32자 식별자로 제한하며, 사유 식별자는 B가 정한다. 공통 record는 생성 시 3절의 ID 형식, 이 식별자 형식, `MATCH_STARTED` 외 `stageId >= 1`, 스냅샷 안의 플레이어·개체 ID 중복을 검사한다.
+스냅샷 좌표는 정수 px로 표현한다. 플레이어 좌표는 캐릭터 사각형의 좌상단, 몬스터·총알 좌표는 중심이다. B의 내부 물리 계산은 소수 좌표를 사용해도 된다. MVP의 캐릭터 크기는 기존 28px다. 체력은 `0..maxHp`로 해석한다. 규칙 버전·종류·스테이지 정의 ID와 `PLAYER_DOWN`·`MATCH_FAILED`의 사유는 영문·숫자·밑줄·하이픈 1~32자 식별자로 제한하며, 사유 식별자는 B가 정한다. 공통 record는 생성 시 3절의 ID 형식, 이 식별자 형식, `MATCH_STARTED` 외 `stageId >= 1`, 스냅샷 안의 플레이어·개체 ID 중복을 검사한다. `VerifiedSnapshot`은 `schemaVersion`·`sequence`가 1 이상이고 `headHash`가 SHA-256 소문자 16진수 64자여야 하며, `LobbySnapshot`의 구성원 ID는 중복될 수 없다.
 
 A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으로 감싼다. 클라이언트 검증을 통과한 뒤 B의 화면에 전달한다. 이 record를 생성하는 것만으로 검증된 것은 아니며 검증 경로는 M1~M3에서 연결한다. B의 게임 모듈은 원장의 순번·해시를 생성하거나 조회하지 않는다. A가 관리하는 대기방 준비 상태도 경기 데이터와 분리한다.
 
@@ -206,6 +206,9 @@ v0.4 (병렬 착수 전 보완)
 - 클라이언트 경계 `GameScreen`·`GameInputSink`와 자기 `playerId` 전달 경로(2절)
 - `STALE_MATCH`·`STALE_STAGE`는 A가 `handle` 전에 판정(5절), `start` 예외는 경기 미시작(6절)
 - M1 동안 기존 v5 파일의 소유·동결·이름 규칙은 M0_IMPLEMENTATION 1절
+- `LobbySnapshot`·`VerifiedSnapshot`도 생성 시 ID·순번·해시 형식 검사(4절)
+- M0 드라이버가 전환 중 입력을 B의 `handle`에 전달해 5절의 `NOT_PLAYING` 거절을 검사하고, 결과마다 `GameModuleChecker`로 계약 검사(4절)
+- B 전용 검사 진입점 `run-mvp-game.ps1`과 공통 소스 목록 `Get-ContractSources` 추가(M0_IMPLEMENTATION 1절)
 
 v0.3 (M0)
 

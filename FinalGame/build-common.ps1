@@ -47,6 +47,16 @@ function New-GameBuildDirectory { # 기존 출력과 겹치지 않는 작업 폴
     return $buildPath
 }
 
+function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
+    param([string]$ProjectRoot)
+    $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'GameDomainEvent',
+        'StepResult', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
+    $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
+    $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
+    $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })
+    return $sources
+}
+
 function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 검사한다.
     param([string]$JdkHome, [string]$ProjectRoot, [string]$OutputPath, [string[]]$ExtraSources = @())
     New-Item -ItemType Directory -Path $OutputPath -ErrorAction Stop | Out-Null

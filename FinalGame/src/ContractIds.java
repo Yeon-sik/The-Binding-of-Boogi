@@ -10,6 +10,8 @@ final class ContractIds {
     private static final Pattern MONSTER = Pattern.compile("M[1-9][0-9]*");
     private static final Pattern BULLET = Pattern.compile("B[1-9][0-9]*");
     private static final Pattern UUID = Pattern.compile("[0-9a-f]{32}");
+    /** 원장 해시. SHA-256 소문자 16진수(CONTRACT 7절). */
+    private static final Pattern SHA256 = Pattern.compile("[0-9a-f]{64}");
     /** 규칙 버전·몬스터 종류·스테이지 정의·사유 식별자. 구분자나 공백을 포함하지 않는다. */
     private static final Pattern TOKEN = Pattern.compile("[A-Za-z0-9_-]{1,32}");
 
@@ -26,6 +28,8 @@ final class ContractIds {
     static String uuid(String id, String name) { return require(UUID, id, name); }
 
     static String token(String id, String name) { return require(TOKEN, id, name); }
+
+    static String sha256(String hash, String name) { return require(SHA256, hash, name); }
 
     /** MATCH_STARTED를 제외한 스테이지 번호는 1부터 시작한다. */
     static int stage(int stageId) {
