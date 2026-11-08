@@ -1,0 +1,249 @@
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.stream.Collectors;
+
+/** 연결을 계정과 방에 연결한다. 인증 계산은 수신 Thread, 방 명령은 게임 Thread에서 실행한다. */
+public final class RoomService<S> {
+    private static final System.Logger LOG = System.getLogger(RoomService.class.getName());
+    private final AuthService auth;
+    private final GameModule<S> module;
+    private final MatchPlan plan;
+    private final Map<ServerReceiver, Session> sessions = new ConcurrentHashMap<>();
+    private final Map<String, HostedRoom> rooms = new LinkedHashMap<>();
+    private final Map<String, Session> activeAccounts = new LinkedHashMap<>();
+    private final ArrayBlockingQueue<Runnable> commands = new ArrayBlockingQueue<>(256);
+
+    public RoomService(AuthService auth, GameModule<S> module, MatchPlan plan) {
+        this.auth = Objects.requireNonNull(auth);
+        this.module = Objects.requireNonNull(module);
+        this.plan = Objects.requireNonNull(plan);
+        for (String id : List.of("R1", "R2")) { rooms.put(id, new HostedRoom(id)); }
+    }
+
+    boolean connect(ServerReceiver connection) {
+        Session session = new Session(connection);
+        sessions.put(connection, session);
+        connection.send("WELCOME|" + RoomCodec.VERSION + "|" + session.id);
+        return !connection.isClosed();
+    }
+
+    void receive(ServerReceiver connection, String frame) {
+        Session session = sessions.get(connection);
+        if (session == null || connection.isClosed()) { return; }
+        RoomCodec.Request request;
+        try {
+            request = RoomCodec.request(frame);
+        } catch (IllegalArgumentException e) {
+            session.result(0, "BAD_FORMAT");
+            return;
+        }
+        if (request.id() <= session.lastRequest) {
+            session.result(request.id(), "BAD_FORMAT");
+            return;
+        }
+        session.lastRequest = request.id();
+        if (request instanceof RoomCodec.Credentials credentials) { authenticate(session, credentials); }
+        else { enqueue(session, () -> dispatch(session, request)); }
+    }
+
+    void disconnect(ServerReceiver connection) {
+        Session session = sessions.get(connection);
+        if (session != null) { session.disconnected = true; }
+    }
+
+    void tick() {
+        sessions.forEach((connection, session) -> {
+            if ((session.disconnected || connection.isClosed()) && sessions.remove(connection, session)) {
+                if (session.room != null) { session.room.runtime.disconnect(session.id); }
+                if (session.account != null) { activeAccounts.remove(session.account, session); }
+            }
+        });
+        // 새 요청이 계속 들어와도 이 틱의 처리량은 시작 시점에 대기 중이던 건수로 제한한다.
+        int pending = commands.size();
+        for (int i = 0; i < pending; i++) { commands.remove().run(); }
+        rooms.values().forEach(HostedRoom::step);
+    }
+
+    private void authenticate(Session session, RoomCodec.Credentials request) {
+        if (!session.authAttempts.allow()) { session.result(request.id(), "RATE_LIMITED"); return; }
+        try {
+            if (request.signup()) {
+                String status = auth.signup(request.username(), request.password()) ? "OK" : "ACCOUNT_EXISTS";
+                session.result(request.id(), status);
+            } else {
+                String account = auth.login(request.username(), request.password()).orElse(null);
+                enqueue(session, () -> login(session, request.id(), account));
+            }
+        } catch (IllegalArgumentException e) {
+            session.result(request.id(), "BAD_ARGUMENT");
+        }
+    }
+
+    private void login(Session session, long requestId, String account) {
+        if (account == null) { session.result(requestId, "INVALID_CREDENTIALS"); return; }
+        if (session.account != null || activeAccounts.putIfAbsent(account, session) != null) {
+            session.result(requestId, "ALREADY_LOGGED_IN");
+            return;
+        }
+        session.account = account;
+        session.result(requestId, "OK", account);
+    }
+
+    private void enqueue(Session session, Runnable command) {
+        if (!commands.offer(() -> {
+            if (!session.disconnected && !session.connection.isClosed()) { command.run(); }
+        })) { session.connection.requestClose(); }
+    }
+
+    private void dispatch(Session session, RoomCodec.Request request) {
+        if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
+        switch (request) {
+            case RoomCodec.ListRooms list -> session.result(list.id(), "OK", rooms.values().stream()
+                    .map(room -> room.id + "," + room.lobby.members().size() + "," + room.lobby.phase())
+                    .collect(Collectors.joining(";")));
+            case RoomCodec.Join join -> join(session, join);
+            case RoomCodec.Leave leave -> {
+                HostedRoom room = membership(session, leave.id(), leave.roomId());
+                if (room != null) {
+                    RoomRuntime.Status status = room.runtime.leave(session.id, leave.id(), leave.roomId());
+                    if (status == RoomRuntime.Status.OK) { session.room = null; }
+                    session.result(leave.id(), status.name());
+                }
+            }
+            case RoomCodec.Sync sync -> {
+                HostedRoom room = membership(session, sync.id(), sync.roomId());
+                if (room != null) {
+                    if (session.synced) { session.result(sync.id(), "ALREADY_SYNCED"); return; }
+                    session.synced = true;
+                    room.replay(session.connection);
+                    session.result(sync.id(), "OK");
+                }
+            }
+            case RoomCodec.Ready ready -> {
+                HostedRoom room = membership(session, ready.id(), ready.roomId());
+                if (room != null) { session.result(ready.id(), room.runtime.setReady(session.id,
+                        ready.id(), ready.roomId(), ready.ready()).name()); }
+            }
+            case RoomCodec.Input input -> {
+                HostedRoom room = membership(session, input.id(), input.roomId());
+                if (room != null) {
+                    RoomRuntime.Status status = room.runtime.submit(session.id, input.id(), input.roomId(),
+                            input.matchId(), input.stageId(), input.input());
+                    if (status == RoomRuntime.Status.OVERLOADED) { session.connection.requestClose(); }
+                    else if (status != RoomRuntime.Status.OK) { session.result(input.id(), status.name()); }
+                }
+            }
+            case RoomCodec.Credentials ignored -> throw new IllegalStateException("Credentials handled by receiver");
+        }
+    }
+
+    private void join(Session session, RoomCodec.Join request) {
+        if (session.room != null) { session.result(request.id(), "ALREADY_IN_ROOM"); return; }
+        HostedRoom room = rooms.get(request.roomId());
+        if (room == null) { session.result(request.id(), "NO_SUCH_ROOM"); return; }
+        RoomRuntime.JoinResult joined = room.runtime.join(session.id);
+        if (joined.status() == RoomRuntime.Status.OK) {
+            session.room = room;
+            session.synced = false;
+        }
+        session.result(request.id(), joined.status().name(), Objects.toString(joined.playerId(), ""));
+    }
+
+    private HostedRoom membership(Session session, long requestId, String roomId) {
+        if (session.room != null && session.room.id.equals(roomId)) { return session.room; }
+        session.result(requestId, "NOT_MEMBER");
+        return null;
+    }
+
+    private final class HostedRoom {
+        private final String id;
+        private RoomRuntime<S> runtime;
+        private LobbySnapshot lobby;
+        private MatchLedger ledger;
+        private String latestSnapshot;
+        private boolean failed;
+
+        private HostedRoom(String id) {
+            this.id = id;
+            reset();
+        }
+
+        private void reset() {
+            runtime = new RoomRuntime<>(id, module, plan, this::publish);
+            lobby = new LobbySnapshot(id, LobbySnapshot.Phase.WAITING, List.of());
+            ledger = null;
+            latestSnapshot = null;
+            failed = false;
+        }
+
+        private void step() {
+            if (!failed) { runtime.step(); }
+            if (failed) {
+                // 전송 상한을 어긴 방을 격리하고 다른 방은 계속 실행한다.
+                sessions.values().stream().filter(session -> session.room == this).forEach(session -> {
+                    session.room = null;
+                    session.connection.send("ERROR|ROOM_LIMIT");
+                });
+                reset();
+            }
+        }
+
+        private void publish(RoomRuntime.Update update) {
+            if (failed) { return; }
+            try {
+                boolean lobbyChanged = !lobby.equals(update.lobby());
+                lobby = update.lobby();
+                if (update.match().isPresent()) {
+                    RoomRuntime.MatchUpdate match = update.match().orElseThrow();
+                    if (ledger == null || !ledger.key().match().equals(match.matchId())) {
+                        ledger = new MatchLedger(new MatchLedger.Key(id, match.matchId(), plan.rulesVersion()));
+                    }
+                    List<String> events = ledger.append(match.snapshot().tick(), match.events()).stream()
+                            .map(MatchLedger.Entry::frame).toList();
+                    latestSnapshot = RoomCodec.snapshot(ledger.checkpoint(match.snapshot()));
+                    for (String event : events) { send(update, event); }
+                    send(update, latestSnapshot);
+                }
+                if (lobbyChanged) { send(update, RoomCodec.lobby(lobby)); }
+            } catch (IllegalArgumentException e) {
+                LOG.log(System.Logger.Level.ERROR, "Invalid v6 publication in room " + id, e);
+                failed = true;
+            }
+        }
+
+        private void send(RoomRuntime.Update update, String frame) {
+            sessions.values().stream().filter(session -> update.sessionIds().contains(session.id))
+                    .forEach(session -> session.connection.send(frame));
+        }
+
+        private void replay(ServerReceiver connection) {
+            connection.send(RoomCodec.lobby(lobby));
+            if (latestSnapshot != null && !failed) {
+                for (MatchLedger.Entry entry : ledger.entries()) { connection.send(entry.frame()); }
+                connection.send(latestSnapshot);
+            }
+        }
+    }
+
+    private final class Session {
+        private final String id = UUID.randomUUID().toString().replace("-", "");
+        private final RateLimiter authAttempts = new RateLimiter(4, 1);
+        private final ServerReceiver connection;
+        private volatile boolean disconnected;
+        private long lastRequest;
+        private String account;
+        private HostedRoom room;
+        private boolean synced;
+
+        private Session(ServerReceiver connection) { this.connection = connection; }
+        private void result(long request, String status) { result(request, status, ""); }
+        private void result(long request, String status, String value) {
+            connection.send(RoomCodec.result(request, status, value));
+        }
+    }
+}

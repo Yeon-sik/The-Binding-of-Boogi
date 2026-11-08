@@ -1,10 +1,8 @@
-import java.io.IOException;
 import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
@@ -71,6 +69,8 @@ public final class DeploymentAcceptanceTest {
                 List.of(), "listen port", "GameServer");
         rejected(root, Map.of("PORT", "invalid", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NumberFormatException", "GameServer");
+        rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "7", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
+                List.of(), "NETWORK_GAME_PROTOCOL_VERSION", "GameServer");
         check(!Files.exists(unexpected), "invalid configuration must fail before creating an identity directory");
         System.out.println("[PASS] missing/false/malformed acknowledgement, wrong paths, bind and port fail before identity creation");
     }
@@ -82,7 +82,7 @@ public final class DeploymentAcceptanceTest {
         }
         Path identity = root.resolve("local-identity");
         Path output = root.resolve("server.log");
-        Process process = launch(output, Map.of("PORT", Integer.toString(port),
+        Process process = ProtocolTestSupport.launch(output, Map.of("PORT", Integer.toString(port),
                 "NETWORK_GAME_IDENTITY_DIR", identity.toString()), List.of("-Dnetworkgame.listenPort=1"),
                 "GameServer", "--port", "0");
         try {
@@ -97,6 +97,7 @@ public final class DeploymentAcceptanceTest {
             check(log.contains("LISTENING=127.0.0.1:" + port) && log.contains("LISTEN_PORT=" + port),
                     "PORT controls the actual listener despite property and CLI overrides: " + log);
             check(log.contains("IDENTITY_DIR=" + identity), "actual identity directory logged");
+            check(log.contains("PROTOCOL_VERSION=5"), "server defaults to v5");
             String fingerprint = log.lines().filter(line -> line.startsWith("SERVER_FINGERPRINT="))
                     .findFirst().orElseThrow().substring("SERVER_FINGERPRINT=".length());
             CountDownLatch ready = new CountDownLatch(1);
@@ -119,7 +120,7 @@ public final class DeploymentAcceptanceTest {
     private static void rejected(Path root, Map<String, String> env, List<String> properties,
             String expected, String... args) throws Exception {
         Path output = root.resolve("rejected.log");
-        Process process = launch(output, env, properties, args);
+        Process process = ProtocolTestSupport.launch(output, env, properties, args);
         try {
             check(process.waitFor(10, TimeUnit.SECONDS), "invalid configuration did not fail fast");
             String log = Files.readString(output, StandardCharsets.UTF_8);
@@ -131,7 +132,7 @@ public final class DeploymentAcceptanceTest {
     }
 
     private static String execute(Path output, Map<String, String> env, List<String> properties, String... args) throws Exception {
-        Process process = launch(output, env, properties, args);
+        Process process = ProtocolTestSupport.launch(output, env, properties, args);
         try {
             check(process.waitFor(10, TimeUnit.SECONDS), "settings probe timed out");
             String log = Files.readString(output, StandardCharsets.UTF_8);
@@ -140,20 +141,6 @@ public final class DeploymentAcceptanceTest {
         } finally {
             if (process.isAlive()) { process.destroyForcibly(); process.waitFor(5, TimeUnit.SECONDS); }
         }
-    }
-
-    private static Process launch(Path output, Map<String, String> env, List<String> properties, String... args) throws IOException {
-        List<String> command = new ArrayList<>();
-        command.add(Path.of(System.getProperty("java.home"), "bin", "java").toString());
-        command.addAll(List.of("-Dfile.encoding=UTF-8", "-Dstdout.encoding=UTF-8", "-Dstderr.encoding=UTF-8"));
-        command.addAll(properties);
-        command.addAll(List.of("-cp", System.getProperty("java.class.path")));
-        command.addAll(List.of(args));
-        ProcessBuilder builder = new ProcessBuilder(command).redirectErrorStream(true).redirectOutput(output.toFile());
-        builder.environment().keySet().removeIf(key -> key.startsWith("RAILWAY_") || key.startsWith("NETWORK_GAME_")
-                || List.of("PORT", "JAVA_TOOL_OPTIONS", "_JAVA_OPTIONS", "JDK_JAVA_OPTIONS").contains(key));
-        builder.environment().putAll(env);
-        return builder.start();
     }
 
     private static void check(boolean condition, String message) {

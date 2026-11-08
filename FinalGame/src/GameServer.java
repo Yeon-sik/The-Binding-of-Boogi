@@ -23,8 +23,9 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
     private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
     private final Map<ServerReceiver, MovementInput> directions = new LinkedHashMap<>(); // 연속 입력과 미처리 짧은 입력
-    private final GameWorld world = new GameWorld(this::broadcast); // 서버 잠금으로 보호하는 전투·원장 모델
-    private final GameLoop gameLoop = new GameLoop(this::updateGameState, this::close); // 좌표 갱신을 담당하는 서버 게임 루프
+    private final GameWorld world; // v5 전투·원장 모델
+    private final RoomService<?> roomService; // v6 방·계정 실행 경로
+    private final GameLoop gameLoop;
     private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
     private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
     private final Semaphore permits; // 인증 대기자를 포함한 동시 연결 허용량
@@ -44,7 +45,15 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path identityDirectory) throws IOException, GeneralSecurityException { // 지정한 TLS identity로 독립적인 서버 실행
+        this(bindAddress, port, maxClients, identityDirectory, null);
+    }
+
+    public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path identityDirectory,
+            RoomService<?> roomService) throws IOException, GeneralSecurityException {
         this.identityDirectory = ConnectionSettings.validateIdentityDirectory(identityDirectory);
+        this.roomService = roomService;
+        world = roomService == null ? new GameWorld(this::broadcast) : null;
+        gameLoop = new GameLoop(roomService == null ? this::updateGameState : roomService::tick, this::close);
         InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
         if (port < 0 || port > 65535) {
             throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
@@ -71,13 +80,19 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 공개 인증서 지문을 안내
         ConsoleIO.configure();
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
-        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients())) {
+        boolean v6 = ConnectionSettings.serverProtocolVersion().equals(RoomCodec.VERSION);
+        RoomService<?> rooms = v6 ? new RoomService<>(new AuthService(new MemoryUserStore()),
+                new StubGameModule(), StubGameModule.PLAN) : null;
+        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients(),
+                ConnectionSettings.identityDirectory(), rooms)) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
                 System.out.println("연결 대기 중: " + game.port());
                 System.out.println("LISTENING=" + options.bind() + ":" + game.port());
                 System.out.println("LISTEN_PORT=" + game.port());
+                System.out.println("PROTOCOL_VERSION=" + game.version());
+                if (v6) { System.out.println("RULES_VERSION=" + StubGameModule.PLAN.rulesVersion()); }
                 System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
                 System.out.println("IDENTITY_DIR=" + game.identityDirectory);
                 System.out.println("REQUIRE_PERSISTENT_IDENTITY=" + ConnectionSettings.requirePersistentIdentity());
@@ -101,6 +116,8 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     public String fingerprint() { return fingerprint; }
+
+    String version() { return roomService == null ? GameProtocol.VERSION : RoomCodec.VERSION; }
 
     public void serve() throws IOException { // 접속 속도와 인원을 제한하며 연결별 수신 Thread 시작
         gameLoop.start();
@@ -169,6 +186,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         if (closed.get() || client.isClosed()) {
             return false;
         }
+        if (roomService != null) { return roomService.connect(client); }
         int slot = players.size(); // 시작 위치를 계산할 접속 인원 기준 슬롯
         PlayerState player = new PlayerState(client.playerId(), 80 + (slot % 8) * 72, // 새 플레이어의 시작 좌표
                 80 + ((slot / 8) % 3) * 100);
@@ -187,6 +205,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     synchronized void unregister(ServerReceiver client) { // 접속자를 제거하고 나머지 연결에 퇴장 알림
+        if (roomService != null) {
+            roomService.disconnect(client);
+            return;
+        }
         moveTargets.remove(client);
         directions.remove(client);
         if (players.remove(client) != null) {
@@ -200,7 +222,12 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         }
     }
 
-    synchronized void receive(ServerReceiver client, String message) { // 이동 목표를 검증·보관하고 채팅을 중계
+    void receive(ServerReceiver client, String message) {
+        if (roomService != null) { roomService.receive(client, message); }
+        else { receiveLegacy(client, message); }
+    }
+
+    private synchronized void receiveLegacy(ServerReceiver client, String message) { // 이동 목표를 검증·보관하고 채팅을 중계
         if (closed.get() || client.isClosed() || !players.containsKey(client)) {
             return;
         }
