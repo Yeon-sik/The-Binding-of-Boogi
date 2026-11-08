@@ -1,0 +1,40 @@
+{
+  "date": "2026-11-08",
+  "mode": "built-in image_gen surface-detail reference, followed by deterministic native-grid color/ink edits",
+  "userRequest": "테두리나 명암 같은 디테일이 너무 부족해",
+  "editBase": "../../sangchi-run-v3/source",
+  "reference": "detail-reference.png",
+  "prompt": "Use case: precise-object-edit / pixel-art sprite surface-detail pass. Input 1 is the exact accepted Sangchi right-facing four-legged running pose; it is the EDIT TARGET. Input 2 is only the project's player outline/shading STYLE reference, never change Sangchi into that hooded character. Improve the visible contour depth and three-step clustered material shading of Input1: keep its exact squat head/short thick torso/four short legs/leaf ears/leaf tail geometry, pose, scale and registration. NO new anatomy, no longer torso or legs, no redesign, no new objects, no text. Add naturally 1-to-2 logical pixel navy outlines with stronger lower-jaw, belly, foot and overlap seams. Add dark moss and near-black olive shadow planes under cheeks, neck, belly, inner limbs and lower leaf-tail; upper forehead/back catch a small muted leaf-green light band. Define recessed mismatched sick eye socket, the tiny broken tooth, restrained burgundy wound stitches and a few clean leaf veins. Details must be chunky connected pixel clusters, not texture noise or isolated speckles. Logical64x64 pixel grid, crisp uniform square native pixels shown nearest-neighbor enlarged; genuinely transparent background, no floor shadow. Use ONLY the existing palette #0A0F1E #273152 #FFEDD8 #DCC1AB #AF8B77 #A53C51 #6F2A3E #545265 #7F865C #35272F #2F4839 #6F9159 #BCCD83. Dark moody roguelike enemy, dimensional but restrained. No gradients, blur, antialiasing, high-resolution brushwork or extra eyes. Deliver one exact same right-facing pose with richer shading and contour detail. This is a surface-detail reference, not an animation sheet.",
+  "authoring": "All 16 native silhouettes are pixel-identical to v3; surface paint only. Fixed head/body/ears/tail masks and translated detail clusters avoid shape drift or detail flicker. Leg material shadows use the exact existing leg paths. Near and far limbs use distinct values. Selective inboard ink strengthens broad lower edges without widening the silhouette.",
+  "detailPass": [
+    "Upper forehead and back light clusters, olive midtones, forest-green underside shade",
+    "Stronger lower-jaw, belly, heel and overlap contours; thinner light-facing edges",
+    "Cloudy eye socket, tiny tooth shade, small wound highlights and dark stitch ends",
+    "Leaf veins, darker folded leaf faces, withered rim shading"
+  ],
+  "preserved": {
+    "frameSize": [
+      64,
+      64
+    ],
+    "directions": [
+      "front",
+      "left",
+      "right",
+      "up"
+    ],
+    "framesPerDirection": 4,
+    "frameDurationsMs": [
+      90,
+      70,
+      90,
+      70
+    ],
+    "groundY": 58,
+    "allFrameAlphaMasks": "exactly v3",
+    "leftRightAnatomy": "mirrored alpha masks"
+  },
+  "finalSources": "*.grid.txt",
+  "partsSource": "author-frames.ps1",
+  "comparison": "../detail-comparison.png"
+}

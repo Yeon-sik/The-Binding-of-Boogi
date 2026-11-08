@@ -9,6 +9,15 @@
 - 아이템 확대 미리보기 / Docs 삽입 파일: `pixel-grid-v2/items-sheet-8x.png`
 - 이동 이미지: `pixel-grid-v2/movement/` (4방향×4프레임, PNG 시트·개별 PNG·GIF)
 - 팔 분리 공격 시안: `pixel-grid-v2/attack-v1/` (팔 없는 몸·앞/뒤 팔 레이어·종이 투사체·4방향 GIF)
+- 좀비화 프렌즈 정면 적 3종: `pixel-grid-v2/friends-monsters-v1/` (좀비 한성냥이·시든 상찌·뒤틀린 흰 닭, 각각 64×64 투명 PNG)
+- 좀비 한성냥이 4방향 걷기: `pixel-grid-v2/friends-monsters-v1/hansung-nyang-walk-v1/` (64×64×4방향×4프레임, 발 끌기 PNG 시트·GIF)
+- 좀비 한성냥이 입 공격: `pixel-grid-v2/friends-monsters-v1/hansung-nyang-spit-v1/` (4방향×4프레임, 침 덩어리 투사체·PNG 시트·GIF)
+- 뒤틀린 흰 닭 4방향 걷기: `pixel-grid-v2/friends-monsters-v1/white-chicken-walk-v1/` (64×64×4방향×4프레임, 머리 고정·짧은 전진과 발가락을 접는 걸음, 520ms·PNG 시트·GIF)
+- 시든 상찌 네 발 질주: `pixel-grid-v2/friends-monsters-v1/sangchi-run-v5/` (64×64×4방향×4프레임, 쥐처럼 웅크린 등·낮은 머리·접힌 짧은 다리, 320ms·PNG 시트·GIF)
+- 메인 화면 시안: `../ui/concepts/main-menu-v4.png` (실제 갈무리11 Bold 적용, 재출력 스크립트와 폰트·OFL 라이선스 포함)
+- 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (최신 이미지·모션과 간단 설명)
 - 팀 문서: [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit?usp=drivesdk)
 
 현재 캐릭터에는 HSU 글자가 없습니다. `source/`에는 재출력에 필요한 원본과 픽셀 격자가 있습니다.
+
+한성냥이는 정면 몸통을 좁히고 양팔을 분리해 보이도록 다듬었으며, 옆모습 몸통 비율을 대기·걷기·입 공격에 맞췄습니다. 흰 닭은 정면·뒷목과 머리·날개 연결을 정리했습니다. 원본 PNG와 GIF는 각 폴더의 격자에서 같은 픽셀 크기로 재출력합니다.

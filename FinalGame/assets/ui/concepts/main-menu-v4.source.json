@@ -1,0 +1,57 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-11-07",
+  "purpose": "선택한 실제 갈무리11 Bold를 적용한 메인 화면 시안",
+  "input": "main-menu-v3.png",
+  "background": "main-menu-v4-background.png",
+  "output": "main-menu-v4.png",
+  "pipeline": "Built-in image_gen removes the old labels from the paper; the original scene outside the paper region is retained; System.Drawing renders the original Galmuri11 Bold TTF with single-bit rasterization and exact 5x pixel blocks.",
+  "font": {
+    "file": "../../fonts/galmuri/Galmuri11-Bold.ttf",
+    "family": "Galmuri11 Bold",
+    "nativeSizePx": 12,
+    "integerScale": 5,
+    "source": "https://github.com/quiple/galmuri",
+    "license": "../../fonts/galmuri/OFL.md"
+  },
+  "paperRestoreRect": [
+    166,
+    306,
+    542,
+    496
+  ],
+  "renderer": "render-main-menu-v4.ps1",
+  "labels": [
+    {
+      "text": "방 만들기",
+      "x": 320,
+      "y": 376,
+      "width": 255,
+      "height": 55,
+      "selected": true
+    },
+    {
+      "text": "방 참가",
+      "x": 320,
+      "y": 488,
+      "width": 200,
+      "height": 55
+    },
+    {
+      "text": "설정",
+      "x": 320,
+      "y": 583,
+      "width": 110,
+      "height": 55
+    },
+    {
+      "text": "나가기",
+      "x": 320,
+      "y": 677,
+      "width": 170,
+      "height": 55
+    }
+  ],
+  "footerRemoved": true,
+  "backgroundEditPrompt": "Use case: precise-object-edit / text removal.\nEdit this existing game menu image to prepare a background for REAL font rendering.\nRemove ONLY the FOUR KOREAN MENU LABELS on the paper: \"방 만들기\", \"방 참가\", \"설정\", and \"나가기\". Inpaint the paper texture naturally where those four labels were, leaving four empty menu lines. Do NOT draw any new letters: the final text will be rendered separately from a genuine font file.\nKeep the burgundy selection ARROW and its UNDERLINE intact. Preserve the existing large \"BOOGI\" title, \"THE BINDING OF\" line, title underline and accents, wooden board, paper edges/pins/stains/turtle doodle, mascot, clock, hanging bulb, pipes, stairway, dark doorway, notebook, crumpled paper and every other background element exactly as they are. The footer must remain absent. Same image size and composition, exact same pixel-art style, no crop, no new objects, no re-lighting, no blur or antialiasing. This is a very local erasure of just four text labels."
+}

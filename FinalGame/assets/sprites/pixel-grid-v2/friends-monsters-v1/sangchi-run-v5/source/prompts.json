@@ -1,0 +1,110 @@
+{
+  "date": "2026-11-08",
+  "mode": "built-in image_gen anatomy reference; fixed native-grid parts for final animation",
+  "userRequest": "너무 쥐같지 않은데",
+  "inputSprites": [
+    "../../sangchi-run-v4/run-right-1.png",
+    "../../02-sangchi.png"
+  ],
+  "reference": "rodent-reference.png",
+  "prompt": "Use case: identity-preserve pixel-art anatomy and gait correction. Input1 is the CURRENT green undead Sangchi quadruped side sprite, the EDIT TARGET. Input2 is only the original Sangchi leaf/undead identity reference. The user says this does NOT look rat-like enough. Correct the SILHOUETTE substantially: low scurrying RODENT anatomy, NOT a deer, donkey, horse, dog or rabbit. Remove the tall neck, enormous upright head and tall antenna-like ears. Make a smooth hunched pear-shaped rump/back, tapered shoulders, smaller lowered wedge-shaped head pointing right, a gently tapered compact snout with tiny dark nose, two LOW rounded leaf ears hugging the rear of the skull. Four SHORT FOLDED and slightly splayed legs under the body, crouching close to the ground, belly only2-3 logical pixels above ground. Rear haunches are rounded and powerful, forepaws tiny and forward, no long straight vertical hooved legs. This should immediately read like a sinister fast rat scurrying, using Sangchi's wilted LEAF ears, small olive face, cloudy near eye, stitches and green LEAF tail as identity cues. It may use rodent anatomy now; do not cling to the previous huge mascot head shape. Tail extends low behind on a thin curved leaf stalk with a SMALL broad leaf tip, NOT a big floating bushy leaf at head height, no bare pink rat tail. Ratio: horizontal torso about22x13 logical pixels, lowered profile head about13x10 plus3pixel tapered snout, rounded ears only4-5 high, legs about3-4 visible high and3 wide, leaf-tail stalk+tip about14 wide. Ground logical y58; total creature about48-50 wide x20-23 tall including ears, fits64x64 with4pixel safe margin. Same crisp native64x64 pixel unit, natural1-to-2pixel dark navy contour, clear dark moss shadows beneath jaw/belly and legs, light upper-back clusters, small red wound stitch and leaf veins, three-tone shading, intentional clean clusters. Palette only #0A0F1E #273152 #FFEDD8 #DCC1AB #AF8B77 #A53C51 #6F2A3E #545265 #7F865C #35272F #2F4839 #6F9159 #BCCD83. One RIGHT-facing low running pose only, with four paws readable, genuinely transparent background. No text, props, floor shadow, blur, antialias, high-resolution texture, floating pixels, upright biped, glowing eye or photorealistic fur. A compact eerie zombie leafy RODENT sprinting, with a visible hunched rump and face much closer to the floor.",
+  "nativeAuthoring": "Rebuilt at the native 64x64 resolution. Fixed-size hump, lowered wedge head, compact round leaf ears and folded near/far limbs share parts between frames. Generated image is a shape/shading reference only, not independently sampled animation cells.",
+  "anatomy": {
+    "humpCore": [
+      22,
+      14
+    ],
+    "headProfileCore": [
+      15,
+      10
+    ],
+    "earCore": [
+      5,
+      5
+    ],
+    "nearLegCoreWidth": 2,
+    "farLegCoreWidth": 1,
+    "headPose": "low and horizontal, without upright neck",
+    "tail": "thin low leaf stalk plus a small 9x6 leaf",
+    "feet": "small skin-tone toes, distinct fore/hind support"
+  },
+  "animation": {
+    "directions": [
+      "front",
+      "left",
+      "right",
+      "up"
+    ],
+    "frameSize": [
+      64,
+      64
+    ],
+    "framesPerDirection": 4,
+    "durationsMs": [
+      90,
+      70,
+      90,
+      70
+    ],
+    "groundY": 58,
+    "bodyBobPixels": [
+      0,
+      1,
+      0,
+      0
+    ],
+    "phases": [
+      "reach",
+      "gather",
+      "hind-push",
+      "alternate-reach"
+    ]
+  },
+  "identityRetained": [
+    "olive undead skin",
+    "wilted leaf ears and tail",
+    "cloudy near eye / dark far side eye",
+    "burgundy stitches",
+    "material shading and connected contours"
+  ],
+  "authoring": "author-frames.ps1",
+  "frontMotionCorrection": {
+    "request": "괜찮아젔다 내려가는 모션이 너무 개구리처럼 보여",
+    "method": "Native source-coordinate edit only; no regenerated or resampled bitmap.",
+    "scope": "Front/down 4 frames and front idle, derived sheets/previews only.",
+    "changes": [
+      "Tuck hind limbs close to the body instead of spreading laterally.",
+      "Alternate diagonally paired short steps in narrow forepaw lanes.",
+      "Hold front torso, head and tail height constant across the cycle."
+    ],
+    "frameDurationMs": [
+      90,
+      70,
+      90,
+      70
+    ],
+    "otherDirections": "Pixel-identical to the accepted v5."
+  },
+  "frontEarCorrection": {
+    "request": "귀가 안보임",
+    "method": "Native front-ear part edit, no bitmap regeneration.",
+    "coreSize": [
+      7,
+      7
+    ],
+    "leftOrigin": [
+      22,
+      40
+    ],
+    "rightOrigin": [
+      36,
+      40
+    ],
+    "details": [
+      "Raise both rounded leaf ears above the front face.",
+      "Use a dark contour to separate each ear from the rump behind it.",
+      "Keep a lighter inner leaf plane and vein; leave the lower rim open into the head."
+    ],
+    "scope": "Front ears only; accepted foot motion and other directions preserved."
+  }
+}

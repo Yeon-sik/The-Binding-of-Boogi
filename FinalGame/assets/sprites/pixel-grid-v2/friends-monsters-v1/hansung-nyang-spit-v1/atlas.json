@@ -1,0 +1,412 @@
+{
+  "schemaVersion": 1,
+  "id": "01-hansung-nyang-mouth-spit",
+  "name": "좀비 한성냥이 입으로 침 뱉기",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 4,
+  "rows": 4,
+  "anchor": [
+    32,
+    58
+  ],
+  "loop": false,
+  "totalDurationMs": 540,
+  "releaseFrame": 2,
+  "releaseAtMs": 280,
+  "recoverFrame": 3,
+  "sheet": "attack-sheet.png",
+  "sheetPreview": "attack-sheet-4x.png",
+  "projectilesSheet": "spit-projectiles.png",
+  "palette": "../source/prompts.json#palette",
+  "animations": [
+    {
+      "direction": "front",
+      "idle": "../01-hansung-nyang.png",
+      "preview": "attack-front.gif",
+      "muzzle": [
+        32,
+        37
+      ],
+      "aim": [
+        0,
+        1
+      ],
+      "mouthOccluded": false,
+      "projectileBehindBody": false,
+      "projectile": {
+        "file": "spit-front.png",
+        "source": "source/spit-front.grid.txt",
+        "width": 16,
+        "height": 16,
+        "anchor": [
+          8,
+          8
+        ],
+        "sheetRect": {
+          "x": 0,
+          "y": 0,
+          "width": 16,
+          "height": 16
+        }
+      },
+      "frames": [
+        {
+          "index": 0,
+          "phase": "windup",
+          "file": "front-0.png",
+          "source": "source/front-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 1,
+          "phase": "open",
+          "file": "front-1.png",
+          "source": "source/front-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 160
+        },
+        {
+          "index": 2,
+          "phase": "spit",
+          "file": "front-2.png",
+          "source": "source/front-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 80
+        },
+        {
+          "index": 3,
+          "phase": "recover",
+          "file": "front-3.png",
+          "source": "source/front-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 180
+        }
+      ],
+      "fixedLowerBodyFromY": 44
+    },
+    {
+      "direction": "left",
+      "idle": "../hansung-nyang-walk-v1/idle-left.png",
+      "preview": "attack-left.gif",
+      "muzzle": [
+        18,
+        36
+      ],
+      "aim": [
+        -1,
+        0
+      ],
+      "mouthOccluded": false,
+      "projectileBehindBody": false,
+      "projectile": {
+        "file": "spit-left.png",
+        "source": "source/spit-left.grid.txt",
+        "width": 16,
+        "height": 16,
+        "anchor": [
+          8,
+          8
+        ],
+        "sheetRect": {
+          "x": 16,
+          "y": 0,
+          "width": 16,
+          "height": 16
+        }
+      },
+      "frames": [
+        {
+          "index": 0,
+          "phase": "windup",
+          "file": "left-0.png",
+          "source": "source/left-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 1,
+          "phase": "open",
+          "file": "left-1.png",
+          "source": "source/left-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 160
+        },
+        {
+          "index": 2,
+          "phase": "spit",
+          "file": "left-2.png",
+          "source": "source/left-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 80
+        },
+        {
+          "index": 3,
+          "phase": "recover",
+          "file": "left-3.png",
+          "source": "source/left-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 180
+        }
+      ],
+      "fixedLowerBodyFromY": 48
+    },
+    {
+      "direction": "right",
+      "idle": "../hansung-nyang-walk-v1/idle-right.png",
+      "preview": "attack-right.gif",
+      "muzzle": [
+        47,
+        36
+      ],
+      "aim": [
+        1,
+        0
+      ],
+      "mouthOccluded": false,
+      "projectileBehindBody": false,
+      "projectile": {
+        "file": "spit-right.png",
+        "source": "source/spit-right.grid.txt",
+        "width": 16,
+        "height": 16,
+        "anchor": [
+          8,
+          8
+        ],
+        "sheetRect": {
+          "x": 32,
+          "y": 0,
+          "width": 16,
+          "height": 16
+        }
+      },
+      "frames": [
+        {
+          "index": 0,
+          "phase": "windup",
+          "file": "right-0.png",
+          "source": "source/right-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 1,
+          "phase": "open",
+          "file": "right-1.png",
+          "source": "source/right-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 160
+        },
+        {
+          "index": 2,
+          "phase": "spit",
+          "file": "right-2.png",
+          "source": "source/right-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 80
+        },
+        {
+          "index": 3,
+          "phase": "recover",
+          "file": "right-3.png",
+          "source": "source/right-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 180
+        }
+      ],
+      "fixedLowerBodyFromY": 48
+    },
+    {
+      "direction": "up",
+      "idle": "../hansung-nyang-walk-v1/idle-up.png",
+      "preview": "attack-up.gif",
+      "muzzle": [
+        32,
+        13
+      ],
+      "aim": [
+        0,
+        -1
+      ],
+      "mouthOccluded": true,
+      "projectileBehindBody": true,
+      "projectile": {
+        "file": "spit-up.png",
+        "source": "source/spit-up.grid.txt",
+        "width": 16,
+        "height": 16,
+        "anchor": [
+          8,
+          8
+        ],
+        "sheetRect": {
+          "x": 48,
+          "y": 0,
+          "width": 16,
+          "height": 16
+        }
+      },
+      "frames": [
+        {
+          "index": 0,
+          "phase": "windup",
+          "file": "up-0.png",
+          "source": "source/up-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 1,
+          "phase": "open",
+          "file": "up-1.png",
+          "source": "source/up-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 160
+        },
+        {
+          "index": 2,
+          "phase": "spit",
+          "file": "up-2.png",
+          "source": "source/up-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 80
+        },
+        {
+          "index": 3,
+          "phase": "recover",
+          "file": "up-3.png",
+          "source": "source/up-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 180
+        }
+      ],
+      "fixedLowerBodyFromY": 48
+    }
+  ],
+  "preview": {
+    "file": "attack-preview.gif",
+    "releaseImage": "attack-release-preview.png",
+    "layout": [
+      [
+        "front",
+        "left"
+      ],
+      [
+        "right",
+        "up"
+      ]
+    ],
+    "size": [
+      600,
+      600
+    ],
+    "cellSize": [
+      96,
+      96
+    ],
+    "bodyOffset": [
+      16,
+      16
+    ],
+    "margin": 4,
+    "overviewScale": 3,
+    "directionScale": 6,
+    "durationsMs": [
+      160,
+      200,
+      120,
+      600
+    ],
+    "projectileDistances": [
+      null,
+      null,
+      8,
+      22
+    ],
+    "loop": true
+  },
+  "runtimeIntegration": "Art prototype only. Spawn one separate projectile on releaseFrame using muzzle and aim; do not spawn on every render tick. Damage, speed, range, collision and server behavior are not implemented here.",
+  "poseAuthor": "source/author-spit.ps1"
+}

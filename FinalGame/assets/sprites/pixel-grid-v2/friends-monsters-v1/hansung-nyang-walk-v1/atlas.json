@@ -1,0 +1,327 @@
+{
+  "schemaVersion": 2,
+  "id": "01-hansung-nyang-walk",
+  "name": "좀비 한성냥이 4방향 발 끌기",
+  "facing": "front",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 4,
+  "rows": 1,
+  "loop": true,
+  "totalDurationMs": 640,
+  "anchor": [
+    32,
+    58
+  ],
+  "sheet": "walk-sheet.png",
+  "preview": "walk-preview.gif",
+  "previewScale": 8,
+  "sheetPreview": "walk-sheet-8x.png",
+  "idle": "../01-hansung-nyang.png",
+  "palette": "../source/prompts.json#palette",
+  "frames": [
+    {
+      "index": 0,
+      "phase": "left-contact",
+      "file": "front-0.png",
+      "source": "source/front-0.grid.txt",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "durationMs": 180
+    },
+    {
+      "index": 1,
+      "phase": "passing-left",
+      "file": "front-1.png",
+      "source": "source/front-1.grid.txt",
+      "rect": {
+        "x": 64,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "durationMs": 140
+    },
+    {
+      "index": 2,
+      "phase": "right-contact",
+      "file": "front-2.png",
+      "source": "source/front-2.grid.txt",
+      "rect": {
+        "x": 128,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "durationMs": 180
+    },
+    {
+      "index": 3,
+      "phase": "passing-right",
+      "file": "front-3.png",
+      "source": "source/front-3.grid.txt",
+      "rect": {
+        "x": 192,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "durationMs": 140
+    }
+  ],
+  "facings": [
+    "front",
+    "left",
+    "right",
+    "up"
+  ],
+  "multiDirection": {
+    "preview": "walk-4dir-preview.gif",
+    "animations": [
+      {
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/front-0.grid.txt",
+            "file": "front-0.png",
+            "rect": {
+              "x": 0,
+              "height": 64,
+              "y": 0,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 1,
+            "source": "source/front-1.grid.txt",
+            "file": "front-1.png",
+            "rect": {
+              "x": 64,
+              "height": 64,
+              "y": 0,
+              "width": 64
+            },
+            "durationMs": 140
+          },
+          {
+            "index": 2,
+            "source": "source/front-2.grid.txt",
+            "file": "front-2.png",
+            "rect": {
+              "x": 128,
+              "height": 64,
+              "y": 0,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 3,
+            "source": "source/front-3.grid.txt",
+            "file": "front-3.png",
+            "rect": {
+              "x": 192,
+              "height": 64,
+              "y": 0,
+              "width": 64
+            },
+            "durationMs": 140
+          }
+        ],
+        "idle": "../01-hansung-nyang.png",
+        "direction": "front",
+        "preview": "walk-preview.gif"
+      },
+      {
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/left-0.grid.txt",
+            "file": "left-0.png",
+            "rect": {
+              "x": 0,
+              "height": 64,
+              "y": 64,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 1,
+            "source": "source/left-1.grid.txt",
+            "file": "left-1.png",
+            "rect": {
+              "x": 64,
+              "height": 64,
+              "y": 64,
+              "width": 64
+            },
+            "durationMs": 140
+          },
+          {
+            "index": 2,
+            "source": "source/left-2.grid.txt",
+            "file": "left-2.png",
+            "rect": {
+              "x": 128,
+              "height": 64,
+              "y": 64,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 3,
+            "source": "source/left-3.grid.txt",
+            "file": "left-3.png",
+            "rect": {
+              "x": 192,
+              "height": 64,
+              "y": 64,
+              "width": 64
+            },
+            "durationMs": 140
+          }
+        ],
+        "idle": "idle-left.png",
+        "direction": "left",
+        "preview": "walk-left.gif"
+      },
+      {
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/right-0.grid.txt",
+            "file": "right-0.png",
+            "rect": {
+              "x": 0,
+              "height": 64,
+              "y": 128,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 1,
+            "source": "source/right-1.grid.txt",
+            "file": "right-1.png",
+            "rect": {
+              "x": 64,
+              "height": 64,
+              "y": 128,
+              "width": 64
+            },
+            "durationMs": 140
+          },
+          {
+            "index": 2,
+            "source": "source/right-2.grid.txt",
+            "file": "right-2.png",
+            "rect": {
+              "x": 128,
+              "height": 64,
+              "y": 128,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 3,
+            "source": "source/right-3.grid.txt",
+            "file": "right-3.png",
+            "rect": {
+              "x": 192,
+              "height": 64,
+              "y": 128,
+              "width": 64
+            },
+            "durationMs": 140
+          }
+        ],
+        "idle": "idle-right.png",
+        "direction": "right",
+        "preview": "walk-right.gif"
+      },
+      {
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/up-0.grid.txt",
+            "file": "up-0.png",
+            "rect": {
+              "x": 0,
+              "height": 64,
+              "y": 192,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 1,
+            "source": "source/up-1.grid.txt",
+            "file": "up-1.png",
+            "rect": {
+              "x": 64,
+              "height": 64,
+              "y": 192,
+              "width": 64
+            },
+            "durationMs": 140
+          },
+          {
+            "index": 2,
+            "source": "source/up-2.grid.txt",
+            "file": "up-2.png",
+            "rect": {
+              "x": 128,
+              "height": 64,
+              "y": 192,
+              "width": 64
+            },
+            "durationMs": 180
+          },
+          {
+            "index": 3,
+            "source": "source/up-3.grid.txt",
+            "file": "up-3.png",
+            "rect": {
+              "x": 192,
+              "height": 64,
+              "y": 192,
+              "width": 64
+            },
+            "durationMs": 140
+          }
+        ],
+        "idle": "idle-up.png",
+        "direction": "up",
+        "preview": "walk-up.gif"
+      }
+    ],
+    "sheet": "walk-4dir-sheet.png",
+    "sheetPreview": "walk-4dir-sheet-4x.png",
+    "columns": 4,
+    "order": [
+      "front",
+      "left",
+      "right",
+      "up"
+    ],
+    "rows": 4,
+    "overviewLayout": [
+      [
+        "front",
+        "left"
+      ],
+      [
+        "right",
+        "up"
+      ]
+    ]
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "framesPerMonster": 1,
+  "facing": "front",
+  "columns": 3,
+  "rows": 1,
+  "sheet": "front-sheet.png",
+  "preview": "front-sheet-8x.png",
+  "previewScale": 8,
+  "anchor": [
+    32,
+    58
+  ],
+  "sprites": [
+    {
+      "id": "01-hansung-nyang",
+      "name": "좀비 한성냥이",
+      "file": "01-hansung-nyang.png",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "source": "source/01-hansung-nyang.grid.txt"
+    },
+    {
+      "id": "02-sangchi",
+      "name": "시든 상찌",
+      "file": "02-sangchi.png",
+      "rect": {
+        "x": 64,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "source": "source/02-sangchi.grid.txt"
+    },
+    {
+      "id": "03-white-chicken",
+      "name": "뒤틀린 흰 닭",
+      "file": "03-white-chicken.png",
+      "rect": {
+        "x": 128,
+        "y": 0,
+        "width": 64,
+        "height": 64
+      },
+      "source": "source/03-white-chicken.grid.txt"
+    }
+  ],
+  "variant": "hostile-zombie-enemies"
+}

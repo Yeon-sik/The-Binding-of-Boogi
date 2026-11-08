@@ -1,0 +1,88 @@
+{
+  "date": "2026-11-08",
+  "request": "한성냥이 디테일 추가좀 해줘",
+  "mode": "built-in image_gen reference plus deterministic native-grid surface edits",
+  "reference": "natural-reference.png",
+  "prompt": "Use case: precise pixel-art surface edit. The attached image is the exact current Hansung-nyang zombie cat native64x64 sprite at8x display scale. The user rejects its decorative patches as angular, pasted-on and unnatural. Preserve the exact silhouette, pose, proportions, pupil positions, two original cat forehead curves, whiskers, mouth/teeth, torn ears, red backpack and attached tail. REDRAW ONLY THE COLOR CLUSTERS AND SURFACE MARKINGS to look hand-pixelled and natural. Remove the large dark navy geometric cheek wedge, bright blue edging, large polygonal green puzzle-piece spots, and printed-looking black C forehead decals. Use cohesive low-contrast neutral gray fur: muted soft gray highlight #A4A4AE, midgray #8B8996, gray shade #737482, restrained deep gray #545265 only under jaw/neck. Small muted olive-gray weathered clusters #8A8C7B, never large lime-green patches or hard graphic stripes. Keep at most2-3 restrained organic small weathered clusters on face, fewer on torso, with varied short stepped edges following the rounded head. Make the two forehead marks short softly tapered gray fur strokes rather than ink symbols. Retain deep dark eye sockets, cloudy eye and red pupil for the horror identity. Ear folds and red straps use soft worn burgundy. The tiny ragged belly wound remains, but don't add more gore or ornaments. Organic deliberate connected native pixel clusters, naturally varying2-3pixel staircase lengths, no long right-angle color bands, no checker dithering or scattered stipple noise. Preserve native64x64 square pixels exactly and present a crisp nearest-neighbor enlargement on true transparent background. No smooth gradients, blur, fractional pixels, translucent edges, paintbrush texture, high-resolution details, text, HSU, new accessories or anatomy. This is a coherent pixel-art palette/surface reference for all walking and spit frames, one front idle pose only.",
+  "nativeWorkflow": "Fixed native 64x64 surfaces use closely spaced neutral-gray highlight/mid/shade values and small muted olive-gray weathering clusters. Ear folds are shaded using their original material mask only, so ear-region rectangles never spill onto the forehead. Tapered gray forehead strokes replace printed black marks. Walking and connected-neck attack frames share these native surfaces; attack lower-body locks remain in force.",
+  "coverage": {
+    "idles": 4,
+    "walkFrames": 16,
+    "spitFrames": 16,
+    "nativeSize": [
+      64,
+      64
+    ],
+    "totalCharacterGrids": 36
+  },
+  "detailPass": [
+    "Low-contrast neutral-gray contour-following planes.",
+    "Small muted weathering clusters instead of large saturated green polygons.",
+    "Gray tapered forehead marks; ear and face material masks kept separate.",
+    "Backpack and wound details retained without extra graphic surface patches."
+  ],
+  "preserved": [
+    "Head identity and original pose registration; torso silhouettes are revised in the native body proportion pass.",
+    "Eye sockets, pupils, whiskers and mouth phase glyphs.",
+    "640ms walking cycle and 540ms attack with release at 280ms.",
+    "All spit-projectile pixels.",
+    "Sangchi, chicken and player assets."
+  ],
+  "canonicalBefore": "base/{front,left,right,up}.grid.txt",
+  "detailAuthor": "apply-detail.ps1",
+  "previewExport": "export-preview.ps1",
+  "outputs": {
+    "idle": "../../01-hansung-nyang.png",
+    "idlePreview": "../../01-hansung-nyang-8x.png",
+    "comparison": "../../01-hansung-nyang-detail-comparison.png",
+    "walk": "../../hansung-nyang-walk-v1/",
+    "attack": "../../hansung-nyang-spit-v1/"
+  },
+  "patternAndAttackCorrection": {
+    "request": "무늬가 너무 각저있는데 공격 모션 전체적으로 하체가 짤려있어",
+    "method": "Native editable source changes.",
+    "pattern": "Two short rounded forehead strokes and curved light/shadow planes instead of long rectangular shade bands.",
+    "headBottom": {
+      "up": 42,
+      "left": 42,
+      "right": 42,
+      "front": 38
+    },
+    "fixedLowerFromY": {
+      "up": 48,
+      "left": 48,
+      "right": 48,
+      "front": 44
+    },
+    "motion": "Inverse integer row offsets taper to zero through the neck; there are no blank seam rows.",
+    "attackAuthor": "../../hansung-nyang-spit-v1/source/author-spit.ps1"
+  },
+  "neutralPalette": {
+    "d": "#737482",
+    "l": "#A4A4AE",
+    "t": "#8A8C7B"
+  },
+  "naturalSurfaceRequest": "너무 무늬가 각저있어 전체적으로 확인좀 / 자연스럽지지가 안흠",
+  "bodyProportionCorrection": {
+    "request": "한성냥이도 앞모습이랑 옆모습 몸통 비율이 조금 안맞아서 수정해주고 선도 자연스럽게 다듬어줘",
+    "method": "Edit the existing native64x64 source author; no new image generation or image resampling.",
+    "front": "Slightly narrow spread shoulders and arms, curve the belly outline and keep the original belly wound.",
+    "profiles": "Increase chest/belly depth to17 native pixels, share mirrored torso and rounded arm geometry, open the upper-arm seam into the shoulder and keep the backpack connected.",
+    "frontCoreWidth": 17,
+    "profileCoreDepth": 17,
+    "motion": "Replace the same torso band in front/left/right walking poses at their existing integer offsets. Rebuild spit poses from the corrected idles with the existing lower-body locks.",
+    "preserved": "Head/face pixels above the shoulder join, original feet registration, rear-view geometry, projectile art,640ms walk and540ms attack with release at280ms.",
+    "comparisonBefore": "body-before/{front,right}.grid.txt",
+    "comparison": "../../01-hansung-nyang-body-comparison.png"
+  },
+  "frontArmVisibilityCorrection": {
+    "request": "적면 모습이 너무 몸토이 커저서 팔도 안보이는데?",
+    "method": "Edit the native front torso and arm layers only. No image generation or resampling.",
+    "torso": "Reduce front core width from21 to17 native pixels; move the straps inward with the shoulder.",
+    "arms": "Draw the arms over the torso, open the shoulder connection, retain a1px gap below each elbow and keep gray palm interiors. Both arms share mirrored geometry.",
+    "scope": "Front idle, four front walking poses and four front spit poses. Preserve side/rear art, face, foot placement and animation timing.",
+    "before": "body-before/front-wide.grid.txt",
+    "comparison": "../../01-hansung-nyang-front-arms-comparison.png"
+  },
+  "previousReference": "reference.png"
+}
