@@ -79,7 +79,7 @@
       "rotationSign": 1,
       "startAngleDegrees": 0.0,
       "armLengthPx": 6.0,
-      "shoulderWidthPx": 7.6,
+      "shoulderWidthPx": 6.5,
       "cuffWidthPx": 6.0,
       "frames": [
         {
@@ -91,10 +91,10 @@
             44
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 0,
             "y": 0,
-            "x": 0
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/down-drop-start.png",
           "armOutline": "arm-outline/down-drop-start.png",
@@ -111,10 +111,10 @@
             48
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 64,
             "y": 0,
-            "x": 64
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/down-drop-mid.png",
           "armOutline": "arm-outline/down-drop-mid.png",
@@ -131,10 +131,10 @@
             50
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 128,
             "y": 0,
-            "x": 128
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/down-drop-end.png",
           "armOutline": "arm-outline/down-drop-end.png",
@@ -151,10 +151,10 @@
             52
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 192,
             "y": 0,
-            "x": 192
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/down-idle.png",
           "armOutline": "arm-outline/down-idle.png",
@@ -194,10 +194,10 @@
             40
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 0,
             "y": 64,
-            "x": 0
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/left-drop-start.png",
           "armOutline": "arm-outline/left-drop-start.png",
@@ -214,10 +214,10 @@
             45
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 64,
             "y": 64,
-            "x": 64
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/left-drop-mid.png",
           "armOutline": "arm-outline/left-drop-mid.png",
@@ -234,10 +234,10 @@
             46
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 128,
             "y": 64,
-            "x": 128
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/left-drop-end.png",
           "armOutline": "arm-outline/left-drop-end.png",
@@ -254,10 +254,10 @@
             49
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 192,
             "y": 64,
-            "x": 192
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/left-idle.png",
           "armOutline": "arm-outline/left-idle.png",
@@ -297,10 +297,10 @@
             40
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 0,
             "y": 128,
-            "x": 0
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/right-drop-start.png",
           "armOutline": "arm-outline/right-drop-start.png",
@@ -317,10 +317,10 @@
             45
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 64,
             "y": 128,
-            "x": 64
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/right-drop-mid.png",
           "armOutline": "arm-outline/right-drop-mid.png",
@@ -337,10 +337,10 @@
             46
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 128,
             "y": 128,
-            "x": 128
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/right-drop-end.png",
           "armOutline": "arm-outline/right-drop-end.png",
@@ -357,10 +357,10 @@
             48
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 192,
             "y": 128,
-            "x": 192
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/right-idle.png",
           "armOutline": "arm-outline/right-idle.png",
@@ -388,7 +388,7 @@
       "rotationSign": -1,
       "startAngleDegrees": 225.0,
       "armLengthPx": 6.0,
-      "shoulderWidthPx": 7.6,
+      "shoulderWidthPx": 6.5,
       "cuffWidthPx": 6.0,
       "frames": [
         {
@@ -400,10 +400,10 @@
             35
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 0,
             "y": 192,
-            "x": 0
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/up-drop-start.png",
           "armOutline": "arm-outline/up-drop-start.png",
@@ -420,10 +420,10 @@
             39
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 64,
             "y": 192,
-            "x": 64
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/up-drop-mid.png",
           "armOutline": "arm-outline/up-drop-mid.png",
@@ -440,10 +440,10 @@
             43
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 128,
             "y": 192,
-            "x": 128
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/up-drop-end.png",
           "armOutline": "arm-outline/up-drop-end.png",
@@ -456,14 +456,14 @@
           "rotationDegrees": 0,
           "axisAngleDegrees": null,
           "hand": [
-            18,
-            47
+            17,
+            46
           ],
           "rect": {
-            "height": 64,
-            "width": 64,
+            "x": 192,
             "y": 192,
-            "x": 192
+            "width": 64,
+            "height": 64
           },
           "armFill": "arm-fill/up-idle.png",
           "armOutline": "arm-outline/up-idle.png",

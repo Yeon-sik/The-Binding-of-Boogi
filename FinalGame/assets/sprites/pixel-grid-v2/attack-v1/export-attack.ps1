@@ -23,12 +23,12 @@ public static class BoogiAttackV1 {
     static readonly string[] Dirs = {"down","left","right","up"};
     static readonly string[] Phases = {"drop-start","drop-mid","drop-end","idle"};
     static readonly Point[] Anchors = {new Point(40,44),new Point(34,40),new Point(30,40),new Point(21,39)};
-    static readonly Point[] RestHands = {new Point(42,52),new Point(38,49),new Point(28,48),new Point(18,47)};
+    static readonly Point[] RestHands = {new Point(42,52),new Point(38,49),new Point(28,48),new Point(17,46)};
     static readonly int[] RotationSigns = {1,-1,1,-1};
     static readonly double[] StartAngles = {0,180,0,225};
     static readonly int[] ArcAngles = {0,45,90,0};
     static readonly double[] ArmLengths = {6,6.5,6.5,6};
-    static readonly double[] ShoulderHalfWidths = {3.8,4.3,4.3,3.8};
+    static readonly double[] ShoulderHalfWidths = {3.25,4.3,4.3,3.25};
     static readonly double[] CuffHalfWidths = {3,3.5,3.5,3};
     static readonly double[] HandHalfWidths = {3,3.4,3.4,3};
     static readonly int[] ReleaseFrames = {1,1,1,1};
@@ -269,7 +269,120 @@ public static class BoogiAttackV1 {
         // Recess only the shoulder root, keeping the approved sleeve and cuff volume.
         return Math.Min(width,1.6+Math.Max(-.5,v)*1.2);
     }
+    static Bitmap FrontSleeve(int phase) {
+        var arm=Canvas();
+        if(phase==0) {
+            using(var lowered=FrontSleeve(2))for(int y=0;y<64;y++)for(int x=0;x<64;x++) {
+                Color c=lowered.GetPixel(x,y);if(c.A==0)continue;
+                arm.SetPixel(40+y-44,44-(x-40),c);
+            }
+        } else {
+            int sx,sy;string[] rows;
+            if(phase==1) {
+                sx=39;sy=43;rows=new[]{
+                    "..KKK....",
+                    ".KSSSK...",
+                    "KNSSSK...",
+                    ".KNNSFK..",
+                    ".KNNFFFK.",
+                    "..KFFFFfK",
+                    "...KFffK.",
+                    "....KffK.",
+                    ".....KK.."
+                };
+            } else if(phase==2) {
+                sx=38;sy=44;rows=new[]{
+                    ".KKK..",
+                    "KSSKK.",
+                    "KSSSNK",
+                    "KNNNNK",
+                    "KFFFFK",
+                    "KFFFFK",
+                    "KFFFfK",
+                    ".KffK.",
+                    "..KK.."
+                };
+            } else {
+                sx=38;sy=44;rows=new[]{
+                    ".KKK....",
+                    ".KSSKK..",
+                    "KSSSNK..",
+                    ".KSSNNK.",
+                    ".KSSNNK.",
+                    ".KNNNNK.",
+                    ".KNNNNK.",
+                    "..KFFFFK",
+                    "..KFFFFK",
+                    "..KFFFfK",
+                    "...KffK.",
+                    "....KK.."
+                };
+            }
+            // Match the fixed arm's six-pixel sleeve and compact fourteen-pixel mitten.
+            for(int y=0;y<rows.Length;y++)for(int x=0;x<rows[y].Length;x++) {
+                int k=Symbols.IndexOf(rows[y][x]);if(k>=0)arm.SetPixel(sx+x,sy+y,P[k]);
+            }
+        }
+        ValidateWrist(arm,Anchors[0],HandAt(0,phase),"down-"+Phases[phase]);
+        ValidateStraight(arm,0,phase);
+        return arm;
+    }
+    static Bitmap BackSleeve(int phase) {
+        var arm=Canvas();
+        if(phase==2) {
+            using(var raised=BackSleeve(0))for(int y=0;y<64;y++)for(int x=0;x<64;x++) {
+                Color c=raised.GetPixel(x,y);if(c.A==0)continue;
+                arm.SetPixel(21+y-39,39-(x-21),c);
+            }
+        } else {
+            int sx,sy;string[] rows;
+            if(phase==0) {
+                sx=14;sy=32;rows=new[]{
+                    "..KK.....",
+                    ".KKfK....",
+                    ".KffFK...",
+                    "KfFFFFK..",
+                    ".KFFFNNK.",
+                    "..KFSNNK.",
+                    "...KSSSNK",
+                    "...KKSSK.",
+                    ".....KK.."
+                };
+            } else if(phase==1) {
+                sx=13;sy=36;rows=new[]{
+                    "..KKKKK..",
+                    ".KfFFNNK.",
+                    "KfFFFNSKK",
+                    "KfFFFNSSK",
+                    ".KFFKNSSK",
+                    "..KKKKKK."
+                };
+            } else {
+                sx=15;sy=39;rows=new[]{
+                    ".....KKK.",
+                    "....KSSK.",
+                    "...KSSSNK",
+                    "..KSSNNK.",
+                    ".KNNNNK..",
+                    "KFFKKK...",
+                    "KFFFFK...",
+                    "KFFFFK...",
+                    ".KFFfK...",
+                    "..KKK...."
+                };
+            }
+            // Match the fixed back-view hand's thirteen-pixel mask and resting height.
+            for(int y=0;y<rows.Length;y++)for(int x=0;x<rows[y].Length;x++) {
+                int k=Symbols.IndexOf(rows[y][x]);if(k>=0)arm.SetPixel(sx+x,sy+y,P[k]);
+            }
+        }
+        ValidateWrist(arm,Anchors[3],HandAt(3,phase),"up-"+Phases[phase]);
+        ValidateStraight(arm,3,phase);
+        return arm;
+    }
     static Bitmap Sleeve(int d,int phase) {
+        if(d==0)return FrontSleeve(phase);
+        if(d==3)return BackSleeve(phase);
         // Match the approved hoodie's fuller sleeve and fist on one short, straight axis.
         double dx,dy,length;ArmAxis(d,phase,out dx,out dy,out length);
         Point a=Anchors[d];var arm=Canvas();var mask=new bool[4096];
@@ -307,7 +420,8 @@ public static class BoogiAttackV1 {
         Point a=Anchors[d];
         for(int y=0;y<64;y++)for(int x=0;x<64;x++)if(arm.GetPixel(x,y).A>0) {
             double u=-(x-a.X)*dy+(y-a.Y)*dx,v=(x-a.X)*dx+(y-a.Y)*dy;
-            if(Math.Abs(u)>ShoulderHalfWidths[d]+.01||v< -.51||v>length+2.51)
+            double handTip=d==0&&IsRestAt(phase)?3.3:2.51;
+            if(Math.Abs(u)>ShoulderHalfWidths[d]+.01||v< -.51||v>length+handTip)
                 throw new InvalidDataException(Dirs[d]+"-"+Phases[phase]+" bends or stretches away from its straight arm axis");
         }
     }
@@ -532,7 +646,7 @@ for ($attackDirectionIndex=0; $attackDirectionIndex -lt 4; $attackDirectionIndex
             $attackSheetY = $attackDirectionIndex * 64
             $attackRotation = [BoogiAttackV1]::RotationAt($attackDirectionIndex,$attackPhaseIndex)
             $attackAxisAngle = if ([BoogiAttackV1]::IsRestAt($attackPhaseIndex)) { $null } else { [BoogiAttackV1]::StartAt($attackDirectionIndex)+$attackRotation }
-            [ordered]@{state=$_;rotationDegrees=$attackRotation;axisAngleDegrees=$attackAxisAngle;hand=@($attackHand.X,$attackHand.Y);rect=@{x=$attackSheetX;y=[int]$attackSheetY;width=64;height=64};armFill="arm-fill/$attackDirection-$_.png";armOutline="arm-outline/$attackDirection-$_.png";front="arms-front/$attackDirection-$_.png";back="arms-back/$attackDirection-$_.png";combined="combined/$attackDirection-$_.png"}
+            [ordered]@{state=$_;rotationDegrees=$attackRotation;axisAngleDegrees=$attackAxisAngle;hand=@($attackHand.X,$attackHand.Y);rect=[ordered]@{x=$attackSheetX;y=[int]$attackSheetY;width=64;height=64};armFill="arm-fill/$attackDirection-$_.png";armOutline="arm-outline/$attackDirection-$_.png";front="arms-front/$attackDirection-$_.png";back="arms-back/$attackDirection-$_.png";combined="combined/$attackDirection-$_.png"}
         })
     }
 }
