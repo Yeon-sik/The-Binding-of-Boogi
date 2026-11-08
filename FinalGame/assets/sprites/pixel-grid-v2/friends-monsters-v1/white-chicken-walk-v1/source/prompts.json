@@ -1,0 +1,109 @@
+{
+  "date": "2026-11-08",
+  "request": "닭 만들어보자 지금까지 부족했었던거 잘 확인해서 움직이는 모션 만들어봐",
+  "mode": "built-in image_gen model-sheet reference plus fixed native-grid part authoring",
+  "prompt": "Use case: identity-preserving pixel-art directional walking master reference. The attached native64x64 sprite is the AUTHORITATIVE existing TWISTED WHITE CHICKEN enemy from a dark campus roguelike. Make ONE coherent four-view idle turnaround sprite sheet, one row with FRONT, LEFT PROFILE, RIGHT PROFILE, REAR in that order. This is a fixed-size model sheet for later animation, not independently redesigned birds. Preserve the original very small narrow head and long crooked neck, tiny damaged red comb, one sewn-shut eye and one cloudy ivory eye with offset red pupil, short broken beak/teeth, rounded white/ash feather body, torn navy-blue bow tie, thin navy bird legs with three claw toes, and the existing cracked blue handheld ornament on a short dark shaft held in the raised wing. The blue object is the same existing accessory, not a new weapon. Keep it physically attached to wing/hand in every view. Right profile shows only the cloudy eye and short beak facing right; left profile shows only the sewn eye; rear has NO eyes or front beak and the raised accessory flips to viewer-right. Side/back proportions must match front. No huge new cartoon head, long projecting dinosaur jaw, human boots, thick human arms, extra feathers or props.\nEach view is on the SAME logical64x64 canvas, ground at y58, character maximum52 native pixels high, head roughly11x12, long neck roughly5-7 wide, round torso about23x17, two legs about8-9 visible high with identical thickness, all padded at least4 native pixels. Preserve the original front silhouette as closely as possible. Use a consistent crisp native square pixel unit enlarged nearest-neighbor. Clean intentional navy contours with natural1-to-2 pixel strength, no antialiasing, blur, smooth gradients, texture or floating fragments. Three restrained material shade steps, ash-white/soft neutral gray feathers with very small muted olive-gray weathering, dark shade only under wings/neck, natural short curved feather clusters, no large polygon patches, no rectangular lighting bands, no stipple noise. Palette ONLY #0A0F1E #273152 #404D76 #7796C1 #A7BBD7 #FFEDD8 #DCC1AB #AF8B77 #A53C51 #6F2A3E #8B8996 #545265 #7F865C #35272F #2F4839 #6F9159 #BCCD83 #737482 #A4A4AE #8A8C7B. Dark unsettling zombie mascot, not a friendly pet. Blue bow and prop stay readable, all parts stay connected, genuine transparent background, no labels, text, HSU, UI, scenery, ground shadow, dust or attack effects. A compact model reference that a pixel artist can animate without resizing any body part.",
+  "reference": "turnaround-reference.png",
+  "identity": "identity-front.grid.txt",
+  "nativeAuthoring": "Final frames are authored directly on 64x64 grids, never downsampled from separate AI animation frames. The original idle guides identity. Front face and feather forms are redrawn as native parts; side views share mirrored part geometry with sewn/milky eye variants. The rear has no face. Fixed body/head/prop shapes change only integer registration and leg joint positions.",
+  "pixelClarityRevision": {
+    "request": "도트가 너무 뭉개젔어",
+    "method": "Direct edit of the existing native-grid author and exports; no additional image generation or resampling.",
+    "face": "Remove overlapping old eye marks. Separate 5x5 sewn and cloudy eyes, short beak and mouth; front skull width15, profile skull width13 native pixels.",
+    "feathers": "Three main material values f/l/g, larger readable clusters and no scattered weathering flecks.",
+    "accessories": "Simplify the blue ornament crack and clarify the bow silhouette.",
+    "scope": "All four idles and sixteen walking frames; preserve native64x64, groundY58 and520ms timing.",
+    "before": "clarity-before.png",
+    "comparison": "../clarity-comparison.png",
+    "frontPreview": "../walk-front-6x.gif"
+  },
+  "expressionDetailRevision": {
+    "request": "너무 얼빠젔는데 ? 디테일이 너무 없어",
+    "method": "Edit the existing native-grid author directly; no new image generation, resizing or frame-by-frame part redesign.",
+    "face": "Replace the blank round stare with heavy lids, recessed sockets and red stitch marks. Draw a crooked compact beak and small asymmetric tooth, ragged comb, hanging wattle and neck tendons.",
+    "feathers": "Add broad warm-white light planes, curved folded wings and overlapping feather tips; use F/f/l/g with small m grooves rather than scattered speckles.",
+    "accessories": "Add a cool rim to the cracked blue ornament, a bow-knot highlight and pale near-foot claws.",
+    "scope": "Four idles and sixteen walking frames at native64x64; retain the same520ms gait, part registration, padding and groundY58.",
+    "before": "detail-before.png",
+    "comparison": "../detail-comparison.png"
+  },
+  "headWingRevision": {
+    "request": "머리 모양이나 팔 디테일이 너무 없어보여 너무 뭉갬",
+    "mode": "Built-in image_gen edit for a four-view shape reference; direct redraw of the existing editable native-grid source for final game assets.",
+    "prompt": "head-wing-refinement.prompt.txt",
+    "reference": "head-wing-reference.png",
+    "head": "New stepped17px front skull and16px profile skull, small multi-lobed comb, cheek/jaw/nape planes, attached short hooked profile beak extending2px and damaged wattle. Fixed head geometry in every walking frame.",
+    "raisedWing": "Replace thick line segments with one authored13x13 native wing/grip polygon. Separate shoulder seam, upper wing, folded flight-feather planes and grip around the shaft. Share construction across views using integer mirroring and registration.",
+    "scope": "All four idles and sixteen walking frames. Body size, legs, gait,520ms cycle and64x64 frame dimensions retained. No resampling of the generated reference.",
+    "before": "head-wing-before.png",
+    "comparison": "../head-wing-comparison.png"
+  },
+  "neckConnectionRevision": {
+    "request": "머리 모양과 목 부분의 연결이 너무 부자연스러워",
+    "method": "Local edit of the existing native-grid author. No additional image generation or image resampling.",
+    "silhouette": "Replace overlapping head and thick neck segments with one authored row-span silhouette from y12 to35. Gradually taper front/rear jaws into the neck, and connect profile nape and throat to the neck root with a continuous curve.",
+    "shading": "Follow the same silhouette with a continuous light edge and two shade values instead of a disconnected dark bar.",
+    "details": "Keep the wattle attached to the throat and remove the extra red fragment below the profile beak.",
+    "motion": "Fix the skull through y22 and distribute head/body offsets through the remaining neck. Keep the existing520ms gait and64x64 native frames.",
+    "before": ["neck-before-front.png", "neck-before-right.png"],
+    "comparison": "../neck-connection-comparison.png"
+  },
+  "frontBackNeckRevision": {
+    "request": "정면이랑 뒷 목만 좀 수정해줘",
+    "method": "Local edit of the existing editable native-grid author; no image generation or resampling.",
+    "scope": "Only front/up neck rows24..32, reaching row33 when the body dips. Preserve all side-view grids, PNGs and GIFs, and all other native pixels.",
+    "shape": "Slightly taper the upper neck, soften the curve and flare the base into the existing collar. Give the rear nape a slightly fuller upper outline.",
+    "material": "Shorten the bright vertical stripe, soften the continuous dark edge and replace the vertical scar with a compact attached mark.",
+    "detailPreview": "../front-back-neck-detail.png",
+    "timing": "Same64x64 frames and520ms gait."
+  },
+  "lessonsApplied": [
+    "Consistent native pixel unit, body proportions and palette across every frame.",
+    "Readable feather value groups, curved folded wings and overlapping tips without scattered weathering noise.",
+    "One foot stays on groundY58; lifted toes fold instead of splaying like a frog.",
+    "Both legs use the same three-pixel shaft silhouette with near/far value separation.",
+    "The neck blends into the body; hips attach through the body contour, with no horizontal cut or detached limb.",
+    "Blue prop, hand and wing remain connected; the short beak is attached to the face.",
+    "Head and eye features keep fixed shape, and only one eye appears in a profile; none on the rear."
+  ],
+  "spec": {
+    "frameSize": [
+      64,
+      64
+    ],
+    "directions": [
+      "front",
+      "left",
+      "right",
+      "up"
+    ],
+    "framesPerDirection": 4,
+    "durationsMs": [
+      140,
+      120,
+      140,
+      120
+    ],
+    "totalDurationMs": 520,
+    "anchor": [
+      32,
+      58
+    ],
+    "groundY": 58,
+    "bodyBobPixels": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "profileHeadThrustPixels": [
+      1,
+      0,
+      1,
+      0
+    ],
+    "alpha": "0 or255",
+    "palette": "../../source/prompts.json#palette"
+  },
+  "preserved": "Existing static chicken PNG/grid, Hansung-nyang, Sangchi, player assets and runtime code remain unchanged."
+}
