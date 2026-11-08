@@ -28,6 +28,15 @@ public final class ConnectionSettings {
                 ? System.getProperty("networkgame.listenPort", Integer.toString(GameProtocol.DEFAULT_PORT)) : port.trim());
     }
 
+    static String serverProtocolVersion() {
+        String version = System.getenv("NETWORK_GAME_PROTOCOL_VERSION");
+        if (version == null) { return GameProtocol.VERSION; }
+        if (!version.equals(GameProtocol.VERSION) && !version.equals(RoomCodec.VERSION)) {
+            throw new IllegalArgumentException("NETWORK_GAME_PROTOCOL_VERSION must be 5 or 6");
+        }
+        return version;
+    }
+
     public static boolean railwayEnvironment() {
         return System.getenv("RAILWAY_PROJECT_ID") != null || System.getenv("RAILWAY_ENVIRONMENT_ID") != null
                 || System.getenv("RAILWAY_SERVICE_ID") != null;

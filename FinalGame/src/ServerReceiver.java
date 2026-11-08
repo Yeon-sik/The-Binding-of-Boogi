@@ -12,6 +12,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import javax.net.ssl.SSLSocket;
 
 public class ServerReceiver implements Runnable { // 서버에서 클라이언트 한 명의 인증·송수신·종료 담당
+    static final int OUTBOUND_CAPACITY = 256;
     private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호
 
     private final Socket transport; // TLS 잠금과 무관하게 통신을 강제 종료할 원본 TCP 소켓
@@ -19,7 +20,7 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
     private final String playerId; // 이 연결에 서버가 배정한 플레이어 ID
     private final GameServer server; // 플레이어 상태와 요청 검증을 담당하는 공유 서버
     private final long authenticationDeadline; // TLS와 프로토콜 handshake을 모두 마쳐야 할 절대 기한
-    private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256); // 순서대로 보낼 메시지 대기열
+    private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(OUTBOUND_CAPACITY); // 순서대로 보낼 메시지 대기열
     private final AtomicBoolean closed = new AtomicBoolean(); // 중복 종료를 막는 연결 종료 여부
     private final AtomicBoolean closeRequested = new AtomicBoolean(); // 송신 과부하 종료 작업의 중복 예약 방지
     private final RateLimiter requests = new RateLimiter(60, 30); // 연결별 전체 요청 빈도 제한
@@ -60,7 +61,7 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
         }
     }
 
-    private void requestClose() { // 게임 상태 잠금 밖에서 과부하 연결의 소켓 종료 실행
+    void requestClose() { // 게임 상태 잠금 밖에서 과부하 연결의 소켓 종료 실행
         if (closeRequested.compareAndSet(false, true)) {
             Thread.ofVirtual().name("ConnectionClose-" + playerId).start(this::closeConnection);
         }
@@ -77,7 +78,7 @@ public class ServerReceiver implements Runnable { // 서버에서 클라이언�
                     socket.getOutputStream(), StandardCharsets.UTF_8));
             String hello = in.readLine(remainingAuthenticationMillis());
             if (hello == null || !NetworkSecurity.validFrame(hello)
-                    || !hello.equals("HELLO|" + GameProtocol.VERSION)) {
+                    || !hello.equals("HELLO|" + server.version())) {
                 out.write("ERROR|PROTOCOL_MISMATCH\n");
                 out.flush();
                 return;

@@ -1,0 +1,175 @@
+import java.nio.ByteBuffer;
+import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CodingErrorAction;
+import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.List;
+import java.util.stream.Collectors;
+
+/** v6 UTF-8 줄 프레임과 공통 게임 타입 사이의 경계. */
+final class RoomCodec {
+    static final String VERSION = "6";
+    static final int MAX_MONSTERS = 16;
+    static final int MAX_BULLETS = 16;
+
+    sealed interface Request permits Credentials, ListRooms, Join, Leave, Sync, Ready, Input {
+        long id();
+    }
+
+    record Credentials(long id, boolean signup, String username, String password) implements Request { }
+    record ListRooms(long id) implements Request { }
+    record Join(long id, String roomId) implements Request { }
+    record Leave(long id, String roomId) implements Request { }
+    record Sync(long id, String roomId) implements Request { }
+    record Ready(long id, String roomId, boolean ready) implements Request { }
+    record Input(long id, String roomId, String matchId, int stageId, GameInput input) implements Request { }
+
+    private RoomCodec() { }
+
+    static Request request(String frame) {
+        String[] f = fields(frame);
+        if (f.length < 2) { throw badFormat(); }
+        long id = Long.parseLong(f[1]);
+        if (id < 1) { throw badFormat(); }
+        return switch (f[0]) {
+            case "SIGNUP", "LOGIN" -> {
+                requireLength(f, 4);
+                yield new Credentials(id, f[0].equals("SIGNUP"), text(f[2]), text(f[3]));
+            }
+            case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
+            case "JOIN_ROOM" -> { requireLength(f, 3); yield new Join(id, ContractIds.room(f[2])); }
+            case "LEAVE_ROOM" -> { requireLength(f, 3); yield new Leave(id, ContractIds.room(f[2])); }
+            case "SYNC_REQUEST" -> { requireLength(f, 3); yield new Sync(id, ContractIds.room(f[2])); }
+            case "SET_READY" -> {
+                requireLength(f, 4);
+                yield new Ready(id, ContractIds.room(f[2]), flag(f[3]));
+            }
+            case "MOVE_INPUT", "ATTACK" -> {
+                requireLength(f, 7);
+                int dx = integer(f[5]);
+                int dy = integer(f[6]);
+                GameInput input = f[0].equals("ATTACK") ? new GameInput.Attack(dx, dy) : new GameInput.Move(dx, dy);
+                yield new Input(id, ContractIds.room(f[2]), ContractIds.uuid(f[3], "match ID"),
+                        ContractIds.stage(integer(f[4])), input);
+            }
+            default -> throw badFormat();
+        };
+    }
+
+    static String credentials(String command, long id, String username, String password) {
+        return command + "|" + id + "|" + base64(username.getBytes(StandardCharsets.UTF_8))
+                + "|" + base64(password.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String result(long id, String status, String value) {
+        return "RESULT|" + id + "|" + status + "|" + value;
+    }
+
+    static String lobby(LobbySnapshot lobby) {
+        return "LOBBY|" + lobby.roomId() + "|" + lobby.phase() + "|" + lobby.members().stream()
+                .map(member -> member.playerId() + "," + (member.ready() ? "1" : "0"))
+                .collect(Collectors.joining(";"));
+    }
+
+    static LobbySnapshot lobby(String frame) {
+        String[] f = fields(frame);
+        requireLength(f, 4);
+        if (!f[0].equals("LOBBY")) { throw badFormat(); }
+        List<LobbySnapshot.Member> members = Arrays.stream(rows(f[3], 2)).map(row -> {
+            String[] member = columns(row, 2);
+            return new LobbySnapshot.Member(id(member[0]), flag(member[1]));
+        }).toList();
+        return new LobbySnapshot(f[1], LobbySnapshot.Phase.valueOf(f[2]), members);
+    }
+
+    static String snapshot(VerifiedSnapshot view) {
+        GameSnapshot s = view.game();
+        checkCounts(s);
+        String players = s.players().stream().map(p -> id(p.playerId()) + "," + p.x() + "," + p.y()
+                + "," + p.hp() + "," + p.maxHp()).collect(Collectors.joining(";"));
+        String monsters = s.monsters().stream().map(m -> id(m.entityId()) + "," + m.kindId() + "," + m.x()
+                + "," + m.y() + "," + m.hp() + "," + m.maxHp()).collect(Collectors.joining(";"));
+        String bullets = s.bullets().stream().map(b -> id(b.entityId()) + "," + id(b.ownerPlayerId())
+                + "," + b.x() + "," + b.y()).collect(Collectors.joining(";"));
+        return checkedFrame("SNAPSHOT|" + view.schemaVersion() + "|" + id(view.roomId()) + "|" + view.matchId()
+                + "|" + view.rulesVersion() + "|" + view.sequence() + "|" + view.headHash() + "|" + s.tick()
+                + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets);
+    }
+
+    static VerifiedSnapshot snapshot(String frame) {
+        String[] f = fields(frame);
+        requireLength(f, 13);
+        if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
+        List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
+            String[] p = columns(row, 5);
+            return new GameSnapshot.Player(id(p[0]), integer(p[1]), integer(p[2]), integer(p[3]), integer(p[4]));
+        }).toList();
+        List<GameSnapshot.Monster> monsters = Arrays.stream(rows(f[11], MAX_MONSTERS)).map(row -> {
+            String[] m = columns(row, 6);
+            return new GameSnapshot.Monster(id(m[0]), m[1], integer(m[2]), integer(m[3]), integer(m[4]), integer(m[5]));
+        }).toList();
+        List<GameSnapshot.Bullet> bullets = Arrays.stream(rows(f[12], MAX_BULLETS)).map(row -> {
+            String[] b = columns(row, 4);
+            return new GameSnapshot.Bullet(id(b[0]), id(b[1]), integer(b[2]), integer(b[3]));
+        }).toList();
+        GameSnapshot game = new GameSnapshot(Long.parseLong(f[7]), GameSnapshot.Phase.valueOf(f[8]), integer(f[9]),
+                players, monsters, bullets);
+        return new VerifiedSnapshot(integer(f[1]), id(f[2]), f[3], f[4], Long.parseLong(f[5]), f[6], game);
+    }
+
+    private static void checkCounts(GameSnapshot snapshot) {
+        if (snapshot.players().size() > 2 || snapshot.monsters().size() > MAX_MONSTERS
+                || snapshot.bullets().size() > MAX_BULLETS) { throw badFormat(); }
+    }
+
+    static String checkedFrame(String frame) {
+        if (!NetworkSecurity.validFrame(frame)) { throw badFormat(); }
+        return frame;
+    }
+
+    static String[] fields(String frame) { return checkedFrame(frame).split("\\|", -1); }
+    static String base64(byte[] bytes) { return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
+    static byte[] bytes(String text) { return Base64.getUrlDecoder().decode(text); }
+
+    private static String text(String field) {
+        try {
+            return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
+                    .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes(field))).toString();
+        } catch (CharacterCodingException e) {
+            throw new IllegalArgumentException("Invalid UTF-8 field", e);
+        }
+    }
+
+    static void requireLength(String[] fields, int length) {
+        if (fields.length != length) { throw badFormat(); }
+    }
+
+    private static String[] rows(String rows, int max) {
+        String[] values = rows.isEmpty() ? new String[0] : rows.split(";", -1);
+        if (values.length > max) { throw badFormat(); }
+        return values;
+    }
+
+    private static String[] columns(String row, int size) {
+        String[] columns = row.split(",", -1);
+        requireLength(columns, size);
+        return columns;
+    }
+
+    private static boolean flag(String value) {
+        return switch (value) {
+            case "1" -> true;
+            case "0" -> false;
+            default -> throw badFormat();
+        };
+    }
+
+    private static String id(String value) {
+        if (value.length() > 20) { throw badFormat(); }
+        return value;
+    }
+
+    private static int integer(String value) { return Integer.parseInt(value); }
+    private static IllegalArgumentException badFormat() { return new IllegalArgumentException("Invalid v6 frame"); }
+}
