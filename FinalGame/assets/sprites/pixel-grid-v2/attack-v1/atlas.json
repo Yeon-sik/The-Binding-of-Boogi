@@ -473,5 +473,6 @@
         }
       ]
     }
-  }
+  },
+  "projectileAtlas": "paper-ball.json"
 }

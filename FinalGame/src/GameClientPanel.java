@@ -60,6 +60,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     private final transient LinkedHashSet<String> attackKeys = new LinkedHashSet<>(); // 마지막으로 누른 방향키 우선
     private final Timer inputTimer = new Timer(100, event -> pollControls()); // 입력 유지·해제와 반복 발사 처리
     private final transient WorldPresentation presentation = new WorldPresentation(); // 판정 상태와 분리된 화면 좌표
+    private final transient PlayerSpriteRenderer sprites = new PlayerSpriteRenderer(); // 이동 주기와 공격 주기를 따로 유지
     private final Timer renderTimer = new Timer(16, event -> this.board.repaint()); // 네트워크 수신과 독립적인 화면 갱신
     private transient WorldSnapshot world; // 검증된 서버 전투 상태; EDT 전용
     private boolean directionSent; // 서버에 정지 입력을 보낼 필요가 있는지 여부
@@ -274,6 +275,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                     boolean wasRunning = world != null && world.phase().equals("RUNNING"); // 전투 시작 전환 여부
                     world = WorldSnapshot.parse(message);
                     presentation.accept(world, localPlayerId, System.nanoTime());
+                    sprites.accept(world, localPlayerId, System.nanoTime());
                     players.clear();
                     for (WorldSnapshot.Player p : world.players()) {
                         players.put(p.id(), new PlayerState(p.id(), p.x(), p.y()));
@@ -362,6 +364,7 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         inputTimer.stop();
         renderTimer.stop();
         presentation.reset();
+        sprites.reset();
         clearHeldInput();
         world = null;
         directionSent = false;
@@ -452,6 +455,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
     private void clearHeldInput() { // 포커스·연결·라운드 종료 때 남아 있는 입력 해제
         heldKeys.clear(); attackKeys.clear();
         presentation.direction(0, 0);
+        sprites.direction(0, 0);
+        sprites.aim(null);
     }
 
     private void pollControls() { // 입력이 끊기면 서버에서도 자동 정지하도록 짧은 주기로 갱신
@@ -468,19 +473,26 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
         int dx = (heldKeys.contains("D") ? 1 : 0) - (heldKeys.contains("A") ? 1 : 0);
         int dy = (heldKeys.contains("S") ? 1 : 0) - (heldKeys.contains("W") ? 1 : 0);
         presentation.direction(canControl() ? dx : 0, canControl() ? dy : 0);
+        sprites.direction(canControl() ? dx : 0, canControl() ? dy : 0);
         if (dx != 0 || dy != 0 || directionSent) {
             if (client.send("INPUT|" + localPlayerId + "|" + dx + "|" + dy)) { directionSent = dx != 0 || dy != 0; }
         }
     }
 
     private void requestAttack() { // 방향만 전송: 총구 위치·탄환·명중·피해는 서버가 결정
-        if (!ready || client == null || attackKeys.isEmpty() || !canControl() || !world.phase().equals("RUNNING")) { return; }
-        long now = System.nanoTime(); // 입력 반복 제한 기준 시각
-        if (now - lastFire < 350_000_000L) { return; }
+        if (attackKeys.isEmpty()) { sprites.aim(null); }
+        if (!ready || client == null || attackKeys.isEmpty() || !canControl() || world == null || !world.phase().equals("RUNNING")) { return; }
         String key = attackKeys.getLast();
         int dx = key.equals("RIGHT") ? 1 : key.equals("LEFT") ? -1 : 0;
         int dy = key.equals("DOWN") ? 1 : key.equals("UP") ? -1 : 0;
-        if (client.send("ATTACK|" + localPlayerId + "|" + dx + "|" + dy)) { lastFire = now; }
+        PlayerAnimation.Facing facing = PlayerAnimation.Facing.of(dx, dy);
+        sprites.aim(facing);
+        long now = System.nanoTime(); // 입력 반복 제한 기준 시각
+        if (now - lastFire < 350_000_000L) { return; }
+        if (client.send("ATTACK|" + localPlayerId + "|" + dx + "|" + dy)) {
+            lastFire = now;
+            sprites.attack(localPlayerId, facing, now);
+        }
     }
 
     private void requestPickup() { // 가장 가까운 아이템 ID의 획득 요청
@@ -603,7 +615,8 @@ public final class GameClientPanel extends JPanel { // 접속·이동·채팅 �
                 double scale = Math.min((double) getWidth() / GameProtocol.WIDTH, (double) getHeight() / GameProtocol.HEIGHT); // 표시 배율
                 g.translate((getWidth() - GameProtocol.WIDTH * scale) / 2, (getHeight() - GameProtocol.HEIGHT * scale) / 2);
                 g.scale(scale, scale);
-                ArenaRenderer.paint(g, presentation.frame(localPlayerId, System.nanoTime()), localPlayerId);
+                long now = System.nanoTime();
+                ArenaRenderer.paint(g, presentation.frame(localPlayerId, now), localPlayerId, sprites, now);
             } finally { g.dispose(); }
         }
     }
