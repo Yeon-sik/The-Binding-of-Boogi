@@ -99,6 +99,12 @@ public final class GameModuleDriver<S> {
         return state == null ? Optional.empty() : Optional.of(module.snapshot(state));
     }
 
+    /** B의 로컬 확장 사본도 같은 상태에서 읽는다. 기존 GameSnapshot·전송 계약은 바꾸지 않는다. */
+    public <V> Optional<V> snapshot(java.util.function.Function<? super S, ? extends V> reader) {
+        Objects.requireNonNull(reader);
+        return state == null ? Optional.empty() : Optional.of(reader.apply(state));
+    }
+
     /** 마지막 step에서 B가 거절한 입력의 사유를 처리 순서대로 반환한다. 서버 기록·검사용이며 클라이언트에 응답하지 않는다. */
     public List<GameModule.GameError> lastRejections() {
         return lastRejections;
