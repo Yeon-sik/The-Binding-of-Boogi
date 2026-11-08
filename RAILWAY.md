@@ -22,6 +22,10 @@ Docker 시작 스크립트는 `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`가
 
 ## 외부 주소와 내부 포트
 
+v6 테스트 서버를 띄우려면 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=6`을 설정한 뒤 해당 버전을 배포한다. 시작 로그의 `PROTOCOL_VERSION=6`과 `RULES_VERSION=stub-1`로 실행 모드를 확인한다. 클라이언트는 같은 TCP Proxy와 서버 지문을 사용하고 `HELLO|6`으로 접속한다. v6 계정은 서버 메모리에 저장되므로 재시작하면 초기화된다.
+
+아래는 기본 v5 서버의 연결 흐름이다.
+
 ```text
 GameClient
   → <host>.proxy.rlwy.net:<external-port>   (Railway가 발급한 외부 endpoint)
@@ -49,7 +53,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
 
 ### 2.2 입력 보관·방향 공격: 서버와 클라이언트 동시 갱신
 
-현재 프로토콜은 **v5**다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
+기본 프로토콜은 **v5**다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
 v4 클라이언트·서버와 섞어서 사용할 수 없다. 변경 소스가 포함된 저장소 버전을 Railway에 배포한 뒤
 2.2 클라이언트로 접속한다. Windows GameServer.exe는 로컬 시험용이며 Railway에는 소스를 배포한다.
 

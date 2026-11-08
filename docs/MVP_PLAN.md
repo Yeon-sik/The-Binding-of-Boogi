@@ -84,7 +84,15 @@ flowchart LR
 
 ## 5. 실행·검사 산출물
 
-현재 존재하는 검사는 다음과 같다. `run-m0.ps1`은 공통 계약·스텁·드라이버를 검사하고, `run-mvp-game.ps1`은 B의 `Mvp*` 파일을 공통 계약과만 컴파일해 B의 검사를 실행한다. 나머지는 기존 v5 기준선이며 새 계약 전체를 검증한다고 간주하지 않는다. MVP와 관련 없는 도메인 검사는 후속 구현 범위에 맞게 조정한다.
+`feat/a-auth-room`에서는 아래 명령으로 Swing 없이 이번 주차 흐름을 검사할 수 있다. 검사는 로컬 v6 TLS 서버와 테스트 클라이언트를 실행해 메모리 계정의 가입·로그인, 방 선택·준비, 스텁 게임의 두 스테이지 클리어까지 확인한다. 실제 전투 통합에는 B의 `GameModule`과 `MatchPlan`이 필요하다.
+
+```powershell
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\test\run-weekly.ps1
+```
+
+인증과 방 실행부만 따로 검사하려면 같은 방식으로 `run-auth.ps1`과 `run-room.ps1`을 실행한다.
+
+`run-m0.ps1`은 공통 계약·스텁·드라이버를 검사하고, `run-mvp-game.ps1`은 B의 `Mvp*` 파일을 공통 계약과만 컴파일해 B의 검사를 실행한다. 아래 보안·프로토타입·표시 검사는 기존 v5 기준선이다.
 
 ```powershell
 .\FinalGame\test\run-m0.ps1

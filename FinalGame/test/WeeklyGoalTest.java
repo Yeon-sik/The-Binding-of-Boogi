@@ -1,0 +1,335 @@
+import java.io.BufferedWriter;
+import java.io.IOException;
+import java.io.OutputStreamWriter;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
+import java.util.stream.IntStream;
+import javax.net.ssl.SSLSocket;
+
+public final class WeeklyGoalTest {
+    private static final String PASSWORD = "암호|test2026";
+    private record Endpoint(int port, String fingerprint) { }
+
+    public static void main(String[] args) throws Exception {
+        codecAndLedger();
+        System.out.println("[PASS] v6 codec, canonical hash, duplicate, gap, tamper and checkpoint checks");
+        Path work = Path.of(args[0]).toAbsolutePath();
+        Path logFile = work.resolve("v6-server.log");
+        Process server = ProtocolTestSupport.launch(logFile, Map.of(
+                "NETWORK_GAME_PROTOCOL_VERSION", "6", "NETWORK_GAME_IDENTITY_DIR", work.resolve("identity").toString()),
+                List.of("-Djava.awt.headless=true"), "GameServer", "--port", "0", "--max-clients", "4");
+        try {
+            Endpoint endpoint = awaitStartup(server, logFile);
+            rejectOldVersion(endpoint);
+            flow(endpoint);
+            server.getOutputStream().write("quit\n".getBytes(StandardCharsets.UTF_8));
+            server.getOutputStream().flush();
+            check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v6 server process shuts down cleanly");
+        } finally {
+            if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
+        }
+        System.out.println("ALL WEEKLY GOAL TESTS PASSED (stub game, pinned TLS, headless clients)");
+    }
+
+    private static Endpoint awaitStartup(Process server, Path logFile) throws Exception {
+        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        String log;
+        do {
+            log = Files.readString(logFile, StandardCharsets.UTF_8);
+            if (log.lines().anyMatch("REQUIRE_PERSISTENT_IDENTITY=false"::equals)) {
+                check(log.lines().anyMatch("PROTOCOL_VERSION=6"::equals), "server process selects v6");
+                check(log.lines().anyMatch("RULES_VERSION=stub-1"::equals), "server process reports fixture rules");
+                int port = Integer.parseInt(logValue(log, "LISTEN_PORT="));
+                String fingerprint = ContractIds.sha256(logValue(log, "SERVER_FINGERPRINT="), "server fingerprint");
+                System.out.println("[PASS] GameServer main starts v6 and publishes its TLS endpoint");
+                return new Endpoint(port, fingerprint);
+            }
+            check(server.isAlive(), "v6 server exited during startup: " + log);
+            Thread.sleep(30);
+        } while (System.nanoTime() < deadline);
+        throw new AssertionError("v6 server startup timed out: " + log);
+    }
+
+    private static String logValue(String log, String prefix) {
+        return log.lines().filter(line -> line.startsWith(prefix)).findFirst().orElseThrow().substring(prefix.length());
+    }
+
+    private static void flow(Endpoint server) throws Exception {
+        try (Client one = new Client(server); Client two = new Client(server); Client other = new Client(server)) {
+            check(!one.sessionId.equals(two.sessionId), "same PC receives separate sessions");
+            one.request("LIST_ROOMS", "", "NOT_AUTHENTICATED");
+            one.credentials("SIGNUP", "first_user", "OK");
+            two.credentials("SIGNUP", "second_user", "OK");
+            String account = one.credentials("LOGIN", "first_user", "OK");
+            check(!account.equals(two.credentials("LOGIN", "second_user", "OK")), "separate account IDs");
+            other.credentials("LOGIN", "first_user", "ALREADY_LOGGED_IN");
+            other.credentials("SIGNUP", "third_user", "OK");
+            other.credentials("LOGIN", "third_user", "OK");
+            check(one.request("LIST_ROOMS", "", "OK").equals("R1,0,WAITING;R2,0,WAITING"), "room list");
+
+            one.join("R1");
+            two.join("R1");
+            other.join("R2");
+            other.request("SET_READY", "|R1|1", "NOT_MEMBER");
+            one.request("SET_READY", "|R1|1", "OK");
+            one.request("SET_READY", "|R1|0", "OK");
+            two.request("SET_READY", "|R1|1", "OK");
+            two.request("SYNC_REQUEST", "|R1", "OK");
+            check(two.view == null, "only one ready does not start a match");
+            one.request("SET_READY", "|R1|1", "OK");
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 1));
+            two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 1));
+            String match = one.view.matchId();
+            check(match.equals(two.view.matchId()), "clients agree on match ID");
+            one.request("SYNC_REQUEST", "|R1", "OK");
+            check(one.count(GameDomainEvent.MatchStarted.class) == 1, "sync does not apply duplicate events");
+            other.leave();
+            other.request("JOIN_ROOM", "|R1", "ROOM_PLAYING");
+            other.join("R2");
+
+            one.attack(1);
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.TRANSITION, 1));
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
+            check(match.equals(one.view.matchId()), "stage transition keeps match ID");
+            one.attack(1); // 이전 스테이지에 대한 요청은 처리되지 않는다.
+            two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 2));
+            two.attack(2);
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
+            two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
+            check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == 2
+                    && one.count(GameDomainEvent.MatchCleared.class) == 1, "each stage clears once on the same match");
+            other.request("LIST_ROOMS", "", "OK");
+            check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
+            System.out.println("[PASS] signup/login, room selection, two ready players and two-stage clear over TLS");
+
+            two.leave();
+            two.join("R1");
+            two.request("SYNC_REQUEST", "|R1", "OK");
+            check(two.hasPhase(GameSnapshot.Phase.CLEARED, 2) && match.equals(two.view.matchId())
+                    && two.count(GameDomainEvent.MonsterKilled.class) == 2, "rejoining replays the whole completed match");
+            one.request("SET_READY", "|R1|1", "OK");
+            two.request("SET_READY", "|R1|1", "OK");
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 1));
+            check(!one.view.matchId().equals(match), "restart creates a new match");
+            two.leave();
+            one.await(() -> one.hasPhase(GameSnapshot.Phase.ABORTED, 1));
+            check(one.count(GameDomainEvent.MatchAborted.class) == 1, "remaining player receives cancellation once");
+            System.out.println("[PASS] room isolation, restart and leave cancellation over TLS");
+        }
+    }
+
+    private static void codecAndLedger() {
+        MatchLedger.Key key = new MatchLedger.Key("R1", "00000000000000000000000000000001", "stub-1");
+        MatchLedger source = new MatchLedger(key);
+        var entries = source.append(0, List.of(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 2),
+                new GameDomainEvent.StageStarted(1, "stage-1")));
+        MatchLedger.Entry first = entries.getFirst();
+        check(first.previous().equals("3e18db5adef874f4f6b42390b91b200040d090c050224c17fddd77adabc3c8b6"), "genesis fixture");
+        check(first.hash().equals("3cba73a16f79aa9043d7a32e09460d6715bcf430a19b9d17eec40d59338b6df8"), "event hash fixture");
+        RoomMatchReplica replica = new RoomMatchReplica("R1");
+        rejects(() -> replica.accept(entries.getLast()), "gap before first event");
+        check(replica.accept(MatchLedger.decode(first.frame())), "wire event accepted");
+        check(!replica.accept(first), "duplicate ignored");
+        rejects(() -> replica.accept(new MatchLedger.Entry(key, 1, 0,
+                new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 3), first.previous(), first.hash())), "changed duplicate");
+        MatchLedger.Entry next = entries.getLast();
+        rejects(() -> replica.accept(new MatchLedger.Entry(key, 2, 0, new GameDomainEvent.StageStarted(1, "changed"),
+                next.previous(), next.hash())), "tampered payload");
+        check(replica.accept(next), "correct successor still accepted");
+
+        String longPlayer = "P1234567890123456789";
+        var players = List.of(new GameSnapshot.Player(longPlayer, Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE),
+                new GameSnapshot.Player("P2234567890123456789", Integer.MIN_VALUE, Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE));
+        var monsters = IntStream.range(0, RoomCodec.MAX_MONSTERS)
+                .mapToObj(i -> new GameSnapshot.Monster("M12345678901234567" + (10 + i), "m".repeat(32), Integer.MIN_VALUE,
+                        Integer.MIN_VALUE, Integer.MAX_VALUE, Integer.MAX_VALUE)).toList();
+        var bullets = IntStream.range(0, RoomCodec.MAX_BULLETS)
+                .mapToObj(i -> new GameSnapshot.Bullet("B12345678901234567" + (10 + i), longPlayer,
+                        Integer.MIN_VALUE, Integer.MIN_VALUE)).toList();
+        GameSnapshot game = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, players, monsters, bullets);
+        VerifiedSnapshot view = source.checkpoint(game);
+        rejects(() -> replica.accept(new VerifiedSnapshot(1, "R1", key.match(), key.rules(), 2, "0".repeat(64), game)),
+                "mismatched checkpoint");
+        check(replica.accept(RoomCodec.snapshot(RoomCodec.snapshot(view))), "max snapshot fits one frame and verifies");
+        check(!replica.accept(source.checkpoint(new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1, players, monsters, bullets))),
+                "old snapshot does not replace newer state");
+        // 무결성 검사만 수행하는 fixture다. 게임 진행 규칙은 수신 테스트의 GameModuleChecker가 확인한다.
+        while (source.entries().size() < MatchLedger.MAX_ENTRIES) {
+            source.append(1, List.of(new GameDomainEvent.StageCleared(1)));
+        }
+        List<MatchLedger.Entry> replay = source.entries();
+        check(replay.size() + 3 < ServerReceiver.OUTBOUND_CAPACITY, "ledger, lobby, snapshot and reply fit the queue");
+        for (MatchLedger.Entry entry : replay) { replica.accept(MatchLedger.decode(entry.frame())); }
+        check(replica.accept(source.checkpoint(game)), "full replay produces the same checkpoint");
+    }
+
+    private static void rejectOldVersion(Endpoint server) throws Exception {
+        try (SSLSocket socket = socket(server); var writer = writer(socket)) {
+            writer.write("HELLO|5\n");
+            writer.flush();
+            check("ERROR|PROTOCOL_MISMATCH".equals(new BoundedLineReader(socket).readLine(5000)), "v5 rejected by v6");
+        }
+    }
+
+    private static SSLSocket socket(Endpoint server) throws Exception {
+        SSLSocket socket = (SSLSocket) NetworkSecurity.clientContext(server.fingerprint()).getSocketFactory().createSocket();
+        try {
+            socket.connect(new InetSocketAddress("127.0.0.1", server.port()), 5000);
+            socket.setEnabledProtocols(new String[] {"TLSv1.3"});
+            socket.setSoTimeout(5000);
+            socket.startHandshake();
+            return socket;
+        } catch (Exception e) {
+            socket.close();
+            throw e;
+        }
+    }
+
+    private static BufferedWriter writer(SSLSocket socket) throws IOException {
+        return new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
+    }
+
+    private static final class Client implements AutoCloseable {
+        private final SSLSocket socket;
+        private final BoundedLineReader reader;
+        private final BufferedWriter writer;
+        private final String sessionId;
+        private final List<GameDomainEvent> events = new ArrayList<>();
+        private final List<GameDomainEvent> pending = new ArrayList<>();
+        private RoomMatchReplica replica;
+        private GameModuleChecker progress;
+        private VerifiedSnapshot view;
+        private String room;
+        private String[] reply;
+        private long id;
+
+        private Client(Endpoint server) throws Exception {
+            socket = socket(server);
+            try {
+                reader = new BoundedLineReader(socket);
+                writer = writer(socket);
+                send("HELLO|6");
+                String[] welcome = RoomCodec.fields(reader.readLine(5000));
+                check(welcome.length == 3 && welcome[0].equals("WELCOME") && welcome[1].equals("6"), "v6 welcome");
+                sessionId = ContractIds.uuid(welcome[2], "session ID");
+            } catch (Exception | AssertionError e) {
+                socket.close();
+                throw e;
+            }
+        }
+
+        private String credentials(String command, String username, String status) throws IOException {
+            send(RoomCodec.credentials(command, ++id, username, PASSWORD));
+            return result(status);
+        }
+
+        private String request(String command, String fields, String status) throws IOException {
+            send(command + "|" + ++id + fields);
+            return result(status);
+        }
+
+        private String result(String status) throws IOException {
+            reply = null;
+            await(() -> reply != null);
+            check(Long.parseLong(reply[1]) == id && reply[2].equals(status), "expected " + status + ", got " + reply[2]);
+            return reply[3];
+        }
+
+        private void join(String roomId) throws IOException {
+            room = roomId;
+            replica = new RoomMatchReplica(roomId);
+            view = null;
+            events.clear();
+            pending.clear();
+            progress = null;
+            ContractIds.player(request("JOIN_ROOM", "|" + roomId, "OK"));
+        }
+
+        private void leave() throws IOException {
+            request("LEAVE_ROOM", "|" + room, "OK");
+            room = null;
+            replica = null;
+        }
+
+        private void attack(int stage) throws IOException {
+            send("ATTACK|" + ++id + "|" + room + "|" + view.matchId() + "|" + stage + "|1|0");
+        }
+
+        private void send(String message) throws IOException {
+            writer.write(message);
+            writer.write('\n');
+            writer.flush();
+        }
+
+        private void await(BooleanSupplier done) throws IOException {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
+            while (!done.getAsBoolean()) {
+                check(System.nanoTime() < deadline, "timed out awaiting server message");
+                String frame = reader.readLine(5000);
+                check(frame != null, "connection closed before expected response");
+                try {
+                    String[] fields = RoomCodec.fields(frame);
+                    switch (fields[0]) {
+                        case "RESULT" -> reply = fields;
+                        case "LOBBY" -> check(RoomCodec.lobby(frame).roomId().equals(room), "foreign lobby");
+                        case "EVENT" -> {
+                            MatchLedger.Entry event = MatchLedger.decode(frame);
+                            if (replica.accept(event)) {
+                                events.add(event.event());
+                                pending.add(event.event());
+                            }
+                        }
+                        case "SNAPSHOT" -> {
+                            VerifiedSnapshot snapshot = RoomCodec.snapshot(frame);
+                            if (replica.accept(snapshot)) { applyProgress(snapshot); }
+                        }
+                        default -> throw new AssertionError("Unexpected frame type: " + fields[0]);
+                    }
+                } catch (IllegalArgumentException | GameModuleChecker.ContractViolation e) {
+                    socket.close();
+                    throw e;
+                }
+            }
+        }
+
+        private void applyProgress(VerifiedSnapshot snapshot) {
+            GameSnapshot game = snapshot.game();
+            List<GameDomainEvent> changes = pending;
+            if (!pending.isEmpty() && pending.getFirst() instanceof GameDomainEvent.MatchStarted started) {
+                progress = new GameModuleChecker(StubGameModule.PLAN.setup(room, snapshot.matchId(),
+                        started.playerIds(), game.tick()));
+                changes = pending.subList(1, pending.size());
+            }
+            // 초기 동기화에는 여러 틱의 이벤트와 마지막 스냅샷이 함께 올 수 있다.
+            progress.afterAdvance(game.tick(), StepResult.accepted(game, changes), game);
+            pending.clear();
+            view = snapshot;
+        }
+
+        private boolean hasPhase(GameSnapshot.Phase phase, int stage) {
+            return view != null && view.game().phase() == phase && view.game().stageId() == stage;
+        }
+
+        private long count(Class<? extends GameDomainEvent> type) {
+            return events.stream().filter(type::isInstance).count();
+        }
+
+        @Override public void close() throws IOException { socket.close(); }
+    }
+
+    private static void rejects(Runnable attempt, String scenario) {
+        try { attempt.run(); } catch (IllegalArgumentException expected) { return; }
+        throw new AssertionError("Expected rejection: " + scenario);
+    }
+
+    private static void check(boolean condition, String scenario) {
+        if (!condition) { throw new AssertionError(scenario); }
+    }
+}

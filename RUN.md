@@ -26,6 +26,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 | 클라이언트 외부 port | `NETWORK_GAME_PORT` | `networkgame.port` | `5000` |
 | 인증서 SHA-256 지문 | `NETWORK_GAME_SERVER_FINGERPRINT` | `networkgame.fingerprint` | 없음; 필수 |
 | 서버 내부 listen port | `PORT` | `networkgame.listenPort` | `5000` |
+| 서버 프로토콜 | `NETWORK_GAME_PROTOCOL_VERSION` | 없음 | `5` |
 | 서버 데이터 상위 폴더 | `NETWORK_GAME_DATA_DIR` | `networkgame.dataDir` | 사용자 홈의 `.network-game` |
 | 서버 identity 폴더 | `NETWORK_GAME_IDENTITY_DIR` | `networkgame.identityDir` | 데이터 폴더의 `server-identity` |
 | 운영 identity 확인값 | `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY` | 없음 | 로컬 false; Railway는 true 필수 |
@@ -41,6 +42,15 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 ```
 
 서버 종료는 `Ctrl+C` 또는 서버 콘솔의 `quit`다. JDK 탐색 실패 시 `-JdkHome '<JDK 경로>'`를 지정한다. LAN 개발 시 서버에는 실제 내부 IP의 `-BindAddress`, 클라이언트에는 같은 IP의 `-ServerHost`를 지정하고 서버 지문은 동일하게 설정한다.
+
+## v6 서버 실행
+
+```powershell
+$env:NETWORK_GAME_PROTOCOL_VERSION = '6'
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\run.ps1 -Mode server
+```
+
+서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=stub-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. v6는 `HELLO|6`을 보내는 클라이언트를 받으며 메모리 계정 저장소와 스텁 게임을 사용한다. `run-weekly.ps1`은 같은 서버 진입점을 별도 프로세스로 실행해 TLS 접속과 주차 흐름을 확인한다.
 
 ## Windows 배포본
 
