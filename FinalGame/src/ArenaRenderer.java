@@ -7,7 +7,8 @@ import java.awt.RenderingHints;
 public final class ArenaRenderer { // 서버 규칙·입력과 분리한 교체 가능한 게임 그리기 코드
     private ArenaRenderer() { } // 그리기 도우미 객체 생성 방지
 
-    public static void paint(Graphics2D g, WorldSnapshot world, String localId) { // 읽기 전용 스냅샷을 게임 좌표계로 표시
+    public static void paint(Graphics2D g, WorldSnapshot world, String localId,
+            PlayerSpriteRenderer sprites, long now) { // 읽기 전용 스냅샷과 독립된 캐릭터 애니메이션 표시
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setColor(new Color(16, 29, 48));
         g.fillRect(0, 0, GameProtocol.WIDTH, GameProtocol.HEIGHT);
@@ -37,7 +38,7 @@ public final class ArenaRenderer { // 서버 규칙·입력과 분리한 교체 
             g.fillRect(monster.x() - 14, monster.y() - 21, 28 * monster.hp() / GameRules.MONSTER_HP, 4);
         }
         for (WorldSnapshot.Bullet bullet : world.bullets()) {
-            g.setColor(new Color(253, 224, 71)); g.fillOval(bullet.x() - 3, bullet.y() - 3, 6, 6);
+            sprites.paintProjectile(g, bullet, now);
         }
         for (WorldSnapshot.Player player : world.players()) {
             boolean self = player.id().equals(localId); // 내 캐릭터 표시 여부
@@ -45,11 +46,9 @@ public final class ArenaRenderer { // 서버 규칙·입력과 분리한 교체 
             Color color = ghost ? new Color(100, 116, 139) : self ? new Color(45, 212, 191) : new Color(251, 191, 36); // 캐릭터 색
             int x = player.x(); // 화면 가로 좌표
             int y = player.y(); // 화면 세로 좌표
+            sprites.paint(g, player, localId, world.phase(), now);
             g.setColor(color);
-            g.setStroke(new BasicStroke(self ? 3 : 1));
-            if (ghost) { g.drawRoundRect(x, y, 28, 28, 8, 8); }
-            else { g.fillRoundRect(x, y, 28, 28, 8, 8); }
-            g.drawString(player.id() + (self ? " 나" : "") + (player.ready() ? " 준비" : ""), x - 2, y - 12);
+            g.drawString(player.id() + (self ? " 나" : "") + (player.ready() ? " 준비" : ""), x - 2, y - 36);
             g.setColor(new Color(51, 65, 85)); g.fillRect(x, y + 33, 28, 4);
             g.setColor(color); g.fillRect(x, y + 33, 28 * player.hp() / GameRules.PLAYER_HP, 4);
         }

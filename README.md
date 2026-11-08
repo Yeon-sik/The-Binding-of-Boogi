@@ -19,6 +19,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 | `EventLedger`, `LedgerEntry`, `LedgerReplica`, `GameSession` | 이벤트 기록·복제 검증 |
 | `GameClient`, `ClientReceiver`, `GameClientPanel` | 접속·입력·채팅·Swing 화면 |
 | `ArenaRenderer` | 캐릭터·적·총알·아이템 표현; 팀원 디자인 작업의 시작점 |
+| `BoogiSprites`, `PlayerAnimation`, `PlayerSpriteRenderer` | 상상부기 공통 후드·걷기/공격 합성·독립 재생 주기 |
 | `MovementInput`, `WorldPresentation` | 짧은 이동 입력 보관·화면 좌표 보간 |
 | `ConnectionSettings`, `NetworkSecurity`, `IdentityStorage`, `BoundedLineReader`, `RateLimiter` | 중앙 설정·영속 TLS identity·입력 제한 |
 | `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
@@ -34,6 +35,7 @@ Java 21·Swing 기반의 2인 이상 협동 생존 게임이다. 서버를 실�
 .\FinalGame\test\run-security.ps1
 .\FinalGame\test\run-prototype.ps1
 .\FinalGame\test\run-presentation.ps1
+.\FinalGame\test\run-player-animation.ps1
 ```
 
 기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 서버 identity 파일은 저장소에 포함하지 않는다.

@@ -1,0 +1,447 @@
+{
+  "schemaVersion": 1,
+  "id": "03-white-chicken-walk-v2",
+  "name": "뒤틀린 흰 닭 초기 콘셉트 4방향 걷기",
+  "status": "asset-review",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "anchor": [
+    32,
+    58
+  ],
+  "groundY": 58,
+  "columns": 4,
+  "rows": 4,
+  "loop": true,
+  "totalDurationMs": 520,
+  "sheet": "walk-sheet.png",
+  "sheetPreview": "walk-sheet-4x.png",
+  "preview": "walk-preview.gif",
+  "idlePreview": "idle-4dir-4x.png",
+  "frontPreview": "walk-front.gif",
+  "frontIdlePreview": "idle-front.png",
+  "wingContours": {
+    "exterior": "K",
+    "inset": "N",
+    "featherSeparators": "N"
+  },
+  "previewLayout": [
+    [
+      "front",
+      "left"
+    ],
+    [
+      "right",
+      "up"
+    ]
+  ],
+  "paletteSymbols": "KNSHBFfbrRgmocEeVdltpu",
+  "identitySprite": "../white-chicken-concept-v2/front-64.png",
+  "identityGrid": "source/identity-front.grid.txt",
+  "sourceAuthor": "source/author-walk.ps1",
+  "authoring": {
+    "mode": "native-grid edit",
+    "spec": "source/authoring-notes.md",
+    "imageGenerationThisRevision": false,
+    "resampling": false,
+    "headFixedThroughY": 28,
+    "neckBlendRows": [
+      29,
+      30,
+      31
+    ],
+    "bodyBobPx": [
+      0,
+      1,
+      0,
+      1
+    ],
+    "footContactY": 58
+  },
+  "aliases": {
+    "down": "front",
+    "back": "up"
+  },
+  "animations": [
+    {
+      "direction": "front",
+      "idle": "idle-front.png",
+      "preview": "walk-front.gif",
+      "headOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "bodyOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "frames": [
+        {
+          "index": 0,
+          "phase": "lead-contact",
+          "file": "front-0.png",
+          "source": "source/front-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 1,
+          "phase": "opposite-pass",
+          "file": "front-1.png",
+          "source": "source/front-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 2,
+          "phase": "opposite-contact",
+          "file": "front-2.png",
+          "source": "source/front-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 3,
+          "phase": "lead-pass",
+          "file": "front-3.png",
+          "source": "source/front-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 0,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        }
+      ]
+    },
+    {
+      "direction": "left",
+      "idle": "idle-left.png",
+      "preview": "walk-left.gif",
+      "headOffsets": [
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          -1,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "bodyOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "frames": [
+        {
+          "index": 0,
+          "phase": "lead-contact",
+          "file": "left-0.png",
+          "source": "source/left-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 1,
+          "phase": "opposite-pass",
+          "file": "left-1.png",
+          "source": "source/left-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 2,
+          "phase": "opposite-contact",
+          "file": "left-2.png",
+          "source": "source/left-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 3,
+          "phase": "lead-pass",
+          "file": "left-3.png",
+          "source": "source/left-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 64,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        }
+      ]
+    },
+    {
+      "direction": "right",
+      "idle": "idle-right.png",
+      "preview": "walk-right.gif",
+      "headOffsets": [
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          1,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "bodyOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "frames": [
+        {
+          "index": 0,
+          "phase": "lead-contact",
+          "file": "right-0.png",
+          "source": "source/right-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 1,
+          "phase": "opposite-pass",
+          "file": "right-1.png",
+          "source": "source/right-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 2,
+          "phase": "opposite-contact",
+          "file": "right-2.png",
+          "source": "source/right-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 3,
+          "phase": "lead-pass",
+          "file": "right-3.png",
+          "source": "source/right-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 128,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        }
+      ]
+    },
+    {
+      "direction": "up",
+      "idle": "idle-up.png",
+      "preview": "walk-up.gif",
+      "headOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          0
+        ]
+      ],
+      "bodyOffsets": [
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ],
+        [
+          0,
+          0
+        ],
+        [
+          0,
+          1
+        ]
+      ],
+      "frames": [
+        {
+          "index": 0,
+          "phase": "lead-contact",
+          "file": "up-0.png",
+          "source": "source/up-0.grid.txt",
+          "rect": {
+            "x": 0,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 1,
+          "phase": "opposite-pass",
+          "file": "up-1.png",
+          "source": "source/up-1.grid.txt",
+          "rect": {
+            "x": 64,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        },
+        {
+          "index": 2,
+          "phase": "opposite-contact",
+          "file": "up-2.png",
+          "source": "source/up-2.grid.txt",
+          "rect": {
+            "x": 128,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 140
+        },
+        {
+          "index": 3,
+          "phase": "lead-pass",
+          "file": "up-3.png",
+          "source": "source/up-3.grid.txt",
+          "rect": {
+            "x": 192,
+            "y": 192,
+            "width": 64,
+            "height": 64
+          },
+          "durationMs": 120
+        }
+      ]
+    }
+  ]
+}

@@ -440,27 +440,57 @@ public static class BoogiAttackV1 {
         }
         throw new InvalidDataException(name+" has a dark gap between sleeve and hand");
     }
-    static Bitmap Paper() {
-        string[] rows={"........","..KKK...",".KFFFFK.","KFFmFFK.","KFfFrFK.",".KFFmK..","..KKK...","........"};
-        var paper=Canvas(8,8);
-        for(int y=0;y<8;y++)for(int x=0;x<8;x++) {
-            char ch=rows[y][x];int k=Symbols.IndexOf(ch);if(k>=0)paper.SetPixel(x,y,P[k]);
+    static Bitmap Paper(string root,int phase=0) {
+        string[] rows=File.ReadAllLines(Path.Combine(root,"source","paper-ball-"+phase+".grid.txt"));
+        if(rows.Length!=16)throw new InvalidDataException("Expected16 paper rows");
+        var paper=Canvas(16,16);
+        for(int y=0;y<16;y++)for(int x=0;x<16;x++) {
+            if(rows[y].Length!=16)throw new InvalidDataException("Expected16 paper columns");
+            char ch=rows[y][x];if(ch=='.')continue;int k=Symbols.IndexOf(ch);
+            if(k<0)throw new InvalidDataException("Paper palette mismatch");paper.SetPixel(x,y,P[k]);
         }
+        ValidateConnected(paper,"paper-"+phase);
         return paper;
+    }
+    static void ExportPaper(string spriteRoot,string root){
+        var phases=new Bitmap[4];var previews=new Bitmap[4];
+        try{using(var sheet=Canvas(64,16))using(var size=Canvas(128,72)){
+            using(Graphics g=Graphics.FromImage(size))g.Clear(Color.FromArgb(42,46,52));
+            using(var player=new Bitmap(Path.Combine(root,"combined","right-drop-mid.png")))Place(size,player,4,4);
+            using(var old=new Bitmap(Path.Combine(root,"source","paper-ball-before.png")))Place(size,old,76,34);
+            for(int phase=0;phase<4;phase++){
+                phases[phase]=Paper(root,phase);Save(phases[phase],Path.Combine(root,"paper-ball-"+phase+".png"));Place(sheet,phases[phase],phase*16,0);
+                previews[phase]=Canvas(24,24);using(Graphics g=Graphics.FromImage(previews[phase]))g.Clear(BG);Place(previews[phase],phases[phase],4,4);
+            }
+            Save(phases[0],Path.Combine(root,"paper-ball.png"));Save(sheet,Path.Combine(root,"paper-ball-sheet.png"));
+            using(var large=Scale(sheet,8))Save(large,Path.Combine(root,"paper-ball-sheet-8x.png"));
+            Place(size,phases[0],102,30);using(var large=Scale(size,4))Save(large,Path.Combine(root,"paper-ball-size-preview.png"));
+            Gif(previews,Path.Combine(root,"paper-ball-preview.gif"),6,new[]{80,80,80,80});
+            var flight=new Bitmap[24];try{
+                for(int frame=0;frame<flight.Length;frame++){
+                    int time=frame*40,attack=time<40?0:time<100?1:time<180?2:3;
+                    flight[frame]=Canvas(240,96);using(Graphics g=Graphics.FromImage(flight[frame]))g.Clear(BG);
+                    using(var player=new Bitmap(Path.Combine(root,"combined","right-"+Phases[attack]+".png")))Place(flight[frame],player,8,16);
+                    if(time>=40){int age=time-40;Place(flight[frame],phases[age/80%4],40+age*22/50,53);}
+                }
+                var delays=new int[24];for(int i=0;i<24;i++)delays[i]=80;
+                Gif(flight,Path.Combine(root,"paper-throw-preview.gif"),3,delays);
+            }finally{foreach(var image in flight)if(image!=null)image.Dispose();}
+        }}finally{foreach(var image in phases)if(image!=null)image.Dispose();foreach(var image in previews)if(image!=null)image.Dispose();}
     }
     static bool Skin(Color c) { return c.A==255&&(c.ToArgb()==P[5].ToArgb()||c.ToArgb()==P[6].ToArgb()); }
     static int[][] Components(Bitmap b,bool skinOnly=false) {
-        var seen=new bool[4096];var parts=new int[4096][];int partCount=0;
+        var seen=new bool[b.Width*b.Height];var parts=new int[b.Width*b.Height][];int partCount=0;
         int[] dx={-1,1,0,0},dy={0,0,-1,1};
-        for(int y=0;y<64;y++)for(int x=0;x<64;x++) {
-            int start=y*64+x;Color col=b.GetPixel(x,y);
+        for(int y=0;y<b.Height;y++)for(int x=0;x<b.Width;x++) {
+            int start=y*b.Width+x;Color col=b.GetPixel(x,y);
             if(seen[start]||col.A==0||(skinOnly&&!Skin(col)))continue;
-            var q=new int[4096];int head=0,tail=1;q[0]=start;seen[start]=true;
+            var q=new int[b.Width*b.Height];int head=0,tail=1;q[0]=start;seen[start]=true;
             while(head<tail) {
-                int cell=q[head++],cx=cell%64,cy=cell/64;
+                int cell=q[head++],cx=cell%b.Width,cy=cell/b.Width;
                 for(int k=0;k<4;k++) {
-                    int xx=cx+dx[k],yy=cy+dy[k];if(xx<0||xx>=64||yy<0||yy>=64)continue;
-                    int next=yy*64+xx;Color c=b.GetPixel(xx,yy);
+                    int xx=cx+dx[k],yy=cy+dy[k];if(xx<0||xx>=b.Width||yy<0||yy>=b.Height)continue;
+                    int next=yy*b.Width+xx;Color c=b.GetPixel(xx,yy);
                     if(!seen[next]&&c.A>0&&(!skinOnly||Skin(c))){seen[next]=true;q[tail++]=next;}
                 }
             }
@@ -571,7 +601,7 @@ public static class BoogiAttackV1 {
         var previews=new Bitmap[Phases.Length];for(int i=0;i<Phases.Length;i++){previews[i]=Canvas(240,240);using(Graphics g=Graphics.FromImage(previews[i]))g.Clear(BG);}
         var releasePreview=Canvas(240,240);using(Graphics g=Graphics.FromImage(releasePreview))g.Clear(BG);
         int[] durations={90,90,120,700};
-        using(var paper=Paper()) {
+        using(var paper=Paper(root)) {
             Save(paper,Path.Combine(root,"paper-ball.png"));
             for(int d=0;d<4;d++)
             using(var bodyFill=ReadGrid(Path.Combine(root,"source","body-fill-"+Dirs[d]+".grid.txt")))
@@ -617,6 +647,7 @@ public static class BoogiAttackV1 {
         if(detailedPreviews)using(var s=Scale(armSheet,4))Save(s,Path.Combine(root,"arm-sheet-4x.png"));
         using(var s=Scale(board,4))Save(s,Path.Combine(root,"layers-preview.png"));
         Gif(previews,Path.Combine(root,"attack-preview.gif"),3,durations);
+        ExportPaper(spriteRoot,root);
         if(detailedPreviews)using(var s=Scale(releasePreview,3))Save(s,Path.Combine(root,"attack-release-preview.png"));
         foreach(var b in previews)b.Dispose();releasePreview.Dispose();sheet.Dispose();armSheet.Dispose();bodies.Dispose();bodyLines.Dispose();armLines.Dispose();board.Dispose();
     }
@@ -650,4 +681,4 @@ for ($attackDirectionIndex=0; $attackDirectionIndex -lt 4; $attackDirectionIndex
         })
     }
 }
-[ordered]@{schemaVersion=7;motion='four-frame-downstroke';frameWidth=64;frameHeight=64;columns=4;rows=4;framesPerDirection=4;rowsPerDirection=1;idleFrame=3;rotationDegrees=90;forwardStepDegrees=45;frameSequence=@(0,1,2,3);renderOrder=@('bodyFill','bodyOutline','armFill','armOutline','projectile');compatibilityRenderOrder=@('backArm','body','frontArm','projectile');linework='independent-fill-and-outline';shoulderOwnership='body';bodyOutlineSheet='body-outline-sheet.png';armOutlineSheet='arm-outline-sheet.png';phases=$attackStates;attackDurationsMs=@(40,60,80,100);loop=$false;previewFrameSequence=@(0,1,2,3);previewDurationsMs=@(90,90,120,700);previewShowsProjectile=$false;projectile='paper-ball.png';animations=$attackAnimations} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'atlas.json') -Encoding utf8
+[ordered]@{schemaVersion=7;motion='four-frame-downstroke';frameWidth=64;frameHeight=64;columns=4;rows=4;framesPerDirection=4;rowsPerDirection=1;idleFrame=3;rotationDegrees=90;forwardStepDegrees=45;frameSequence=@(0,1,2,3);renderOrder=@('bodyFill','bodyOutline','armFill','armOutline','projectile');compatibilityRenderOrder=@('backArm','body','frontArm','projectile');linework='independent-fill-and-outline';shoulderOwnership='body';bodyOutlineSheet='body-outline-sheet.png';armOutlineSheet='arm-outline-sheet.png';phases=$attackStates;attackDurationsMs=@(40,60,80,100);loop=$false;previewFrameSequence=@(0,1,2,3);previewDurationsMs=@(90,90,120,700);previewShowsProjectile=$false;projectile='paper-ball.png';projectileAtlas='paper-ball.json';animations=$attackAnimations} | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath (Join-Path $PSScriptRoot 'atlas.json') -Encoding utf8

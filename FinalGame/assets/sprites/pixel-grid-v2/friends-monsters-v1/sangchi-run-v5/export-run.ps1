@@ -92,19 +92,6 @@ public static class QuadrupedSangchiRunV5 {
             sheet.Save(Path.Combine(root,"run-sheet.png"),ImageFormat.Png);
             using(var large=Scale(sheet,4))large.Save(Path.Combine(root,"run-sheet-4x.png"),ImageFormat.Png);
             Gif(preview,Path.Combine(root,"run-preview.gif"),4);
-            // A neutral-background comparison makes dark contour changes readable.
-            using(var before=Read(Path.Combine(root,"..","sangchi-run-v4","source","run-right-1.grid.txt")))
-            using(var plate=Canvas(118,40)){
-                for(int y=0;y<40;y++)for(int x=0;x<118;x++)plate.SetPixel(x,y,Color.FromArgb(42,46,52));
-                for(int column=0;column<2;column++){
-                    Bitmap pose=column==0?before:frames[9];
-                    for(int y=0;y<36;y++)for(int x=0;x<56;x++){
-                        Color pixel=pose.GetPixel(4+x,24+y);
-                        if(pixel.A!=0)plate.SetPixel(2+column*58+x,2+y,pixel);
-                    }
-                }
-                using(var enlarged=Scale(plate,8))enlarged.Save(Path.Combine(root,"detail-comparison.png"),ImageFormat.Png);
-            }
         }}finally{foreach(var frame in frames)if(frame!=null)frame.Dispose();foreach(var frame in preview)if(frame!=null)frame.Dispose();}
         Console.WriteLine("Exported Sangchi movement only: 4 directions x 4 native 64x64 frames, 320ms quadruped cycle.");
     }

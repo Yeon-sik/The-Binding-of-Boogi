@@ -54,4 +54,16 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     $sources += $ExtraSources
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
+    # Only runtime player PNGs are copied; authoring sources and unrelated concepts stay outside the JAR.
+    $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
+    foreach ($spriteFolder in @('movement', 'attack-v1/bodies', 'attack-v1/arms-front')) {
+        $resourceTarget = Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/' + $spriteFolder)
+        New-Item -ItemType Directory -Force -Path $resourceTarget | Out-Null
+        Get-ChildItem -LiteralPath (Join-Path $spriteRoot $spriteFolder) -Filter '*.png' -File |
+            Where-Object {$_.BaseName -match '^(idle-)?(down|left|right|up)(-(0|1|2|3|drop-start|drop-mid|drop-end|idle))?$'} |
+            ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resourceTarget $_.Name)}
+    }
+    foreach ($projectilePng in @('paper-ball.png', 'paper-ball-sheet.png')) {
+        Copy-Item -LiteralPath (Join-Path $spriteRoot ('attack-v1/' + $projectilePng)) -Destination (Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/attack-v1/' + $projectilePng))
+    }
 }
