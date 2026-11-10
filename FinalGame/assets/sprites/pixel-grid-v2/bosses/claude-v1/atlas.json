@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-friendly-advisor-v1",
+  "status": "front-design-review",
+  "frameWidth": 128,
+  "frameHeight": 128,
+  "frames": 1,
+  "facing": "front",
+  "anchor": [
+    64,
+    124
+  ],
+  "image": "idle-front-128.png",
+  "preview": "idle-front-128-8x.png",
+  "sizePreview": "size-preview.png",
+  "source": "source/idle-front.grid.txt",
+  "reference": "source/concept-reference.png",
+  "author": "source/author-front.ps1",
+  "exporter": "export-boss.ps1",
+  "nativeAuthoring": "128x128 editable grid. Initialize the layout from the approved concept with area sampling and a21-color palette, then regroup cloth/terracotta clusters and manually author seven clean conversation panels, pupil, lid, knuckles and highlights. Final PNGs read the grid directly; no resizing or filtering is used during normal export.",
+  "palette": [
+    {
+      "symbol": "K",
+      "hex": "#0A0F1E",
+      "role": "outer contour and hollow eye"
+    },
+    {
+      "symbol": "N",
+      "hex": "#273152",
+      "role": "cool recessed cloth"
+    },
+    {
+      "symbol": "c",
+      "hex": "#35272F",
+      "role": "plum cloak shadow"
+    },
+    {
+      "symbol": "m",
+      "hex": "#545265",
+      "role": "cloth folds"
+    },
+    {
+      "symbol": "g",
+      "hex": "#8B8996",
+      "role": "worn cloth edges"
+    },
+    {
+      "symbol": "F",
+      "hex": "#FFEDD8",
+      "role": "pupil and short card marks"
+    },
+    {
+      "symbol": "f",
+      "hex": "#DCC1AB",
+      "role": "dim card marks"
+    },
+    {
+      "symbol": "b",
+      "hex": "#AF8B77",
+      "role": "frayed parchment"
+    },
+    {
+      "symbol": "r",
+      "hex": "#6F2A3E",
+      "role": "dark diagnostic marks"
+    },
+    {
+      "symbol": "R",
+      "hex": "#A53C51",
+      "role": "muted diagnostic accents"
+    },
+    {
+      "symbol": "o",
+      "hex": "#BF704C",
+      "role": "terracotta head"
+    },
+    {
+      "symbol": "t",
+      "hex": "#DC9367",
+      "role": "head light plane"
+    },
+    {
+      "symbol": "a",
+      "hex": "#8E4E3B",
+      "role": "head shadow plane"
+    },
+    {
+      "symbol": "v",
+      "hex": "#64392F",
+      "role": "deep eye rim and creases"
+    },
+    {
+      "symbol": "u",
+      "hex": "#E4B58F",
+      "role": "small worn ray tips"
+    },
+    {
+      "symbol": "p",
+      "hex": "#8F7C83",
+      "role": "conversation card surface"
+    },
+    {
+      "symbol": "q",
+      "hex": "#615565",
+      "role": "conversation card shadow"
+    },
+    {
+      "symbol": "h",
+      "hex": "#6E606E",
+      "role": "soft cloth ridge"
+    },
+    {
+      "symbol": "i",
+      "hex": "#B4A09A",
+      "role": "worn card edge"
+    },
+    {
+      "symbol": "j",
+      "hex": "#A55B40",
+      "role": "terracotta transition"
+    },
+    {
+      "symbol": "s",
+      "hex": "#4A3948",
+      "role": "plum cloth plane"
+    }
+  ],
+  "layoutSource": "source/layout-128.grid.txt",
+  "revision": 2,
+  "paletteColorsUsed": 20
+}

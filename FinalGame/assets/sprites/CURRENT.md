@@ -14,6 +14,8 @@
 - 좀비 한성냥이 입 공격: `pixel-grid-v2/friends-monsters-v1/hansung-nyang-spit-v1/` (4방향×4프레임, 침 덩어리 투사체·PNG 시트·GIF)
 - 뒤틀린 흰 닭 4방향 걷기: `pixel-grid-v2/friends-monsters-v1/white-chicken-walk-v2/` (초기 콘셉트의 좁은 머리·긴 목·봉합 눈과 흐린 눈, 깃털 보강·날개 윤곽 다듬기, 64×64×4방향×4프레임, 520ms·PNG 시트·GIF)
 - 시든 상찌 네 발 질주: `pixel-grid-v2/friends-monsters-v1/sangchi-run-v5/` (64×64×4방향×4프레임, 쥐처럼 웅크린 등·낮은 머리·접힌 짧은 다리, 320ms·PNG 시트·GIF)
+- 클로드 보스 정면 대기 시안: `pixel-grid-v2/bosses/claude-v1/` (128×128·20색 투명 PNG, 원본 픽셀 격자·8배 확대·플레이어와 같은 배율 비교)
+- VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - 메인 화면 시안: `../ui/concepts/main-menu-v4.png` (실제 갈무리11 Bold 적용, 재출력 스크립트와 폰트·OFL 라이선스 포함)
 - 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (게시된 이미지·모션과 간단 설명)
 - 팀 문서: [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit?usp=drivesdk)
