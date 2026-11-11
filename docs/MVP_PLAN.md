@@ -1,6 +1,6 @@
 # 병렬 개발 인계를 위한 MVP 완성 단계
 
-상태: M0 구현·로컬 검사 완료, M1~M4는 계획. 계약은 [CONTRACT.md](CONTRACT.md)의 v0.4를 따른다. M0는 현재 v5 게임 실행 경로와 분리되어 있다. 구현 파일·소유권·검사 범위는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
+현재 A의 v6 인증·방 서버와 실제 로그인·방 찾기·생성·대기실 클라이언트는 구현했다. 최신 실행·검증 범위는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md)를 따른다. 아래 M0~M4 표는 초기 인계 계획이며 B의 실제 전투·게임 화면 통합은 아직 미완료다. 공통 계약은 [CONTRACT.md](CONTRACT.md), M0 당시 구현·검사 범위는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
 
 M0 공통 기준 커밋과 A/B 작업 시작·기능별 모듈 검사 방법은 [M0_HANDOFF.md](M0_HANDOFF.md)를 따른다. 인증·방의 전용 모듈과 검사 진입점은 A의 후속 구현이며, M0에서 이미 제공되는 것으로 간주하지 않는다.
 

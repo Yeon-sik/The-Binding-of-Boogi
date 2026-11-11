@@ -5,6 +5,8 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port,
     [string]$ServerFingerprint,
+    [ValidateSet('5', '6')]
+    [string]$ProtocolVersion = '6',
     [switch]$Zip
 )
 $ErrorActionPreference = 'Stop'
@@ -44,12 +46,13 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         '--input', $inputPath, '--main-jar', 'network-game.jar', '--main-class', $application,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
-        '--app-version', '2.2.0', '--vendor', 'Network Game Project',
+        '--app-version', '2.3.0', '--vendor', 'Network Game Project',
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Xmx256m'
     ) # 프로그램별 진입점과 공통 런타임 옵션이다.
-    if ($application -eq 'GameServer') { $packageArgs += '--win-console' }
+    if ($application -eq 'GameServer') { $packageArgs += @('--win-console', '--java-options', "-Dnetworkgame.protocolVersion=$ProtocolVersion") }
     if ($application -eq 'GameClient') {
+        if ($ProtocolVersion -eq '5') { $packageArgs += @('--arguments', '--legacy') }
         if ($PSBoundParameters.ContainsKey('ServerHost')) { $packageArgs += @('--java-options', "-Dnetworkgame.host=$ServerHost") }
         if ($PSBoundParameters.ContainsKey('Port')) { $packageArgs += @('--java-options', "-Dnetworkgame.port=$Port") }
         if ($PSBoundParameters.ContainsKey('ServerFingerprint')) {

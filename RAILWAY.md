@@ -22,9 +22,9 @@ Docker 시작 스크립트는 `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`가
 
 ## 외부 주소와 내부 포트
 
-v6 테스트 서버를 띄우려면 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=6`을 설정한 뒤 해당 버전을 배포한다. 시작 로그의 `PROTOCOL_VERSION=6`과 `RULES_VERSION=stub-1`로 실행 모드를 확인한다. 클라이언트는 같은 TCP Proxy와 서버 지문을 사용하고 `HELLO|6`으로 접속한다. v6 계정은 서버 메모리에 저장되므로 재시작하면 초기화된다.
+현재 소스의 기본 서버·GUI는 v6다. 서비스 Variables에도 `NETWORK_GAME_PROTOCOL_VERSION=6`을 명시하고 같은 버전의 서버·클라이언트를 배포한다. 기존 Variables의 `5`가 남아 있으면 서버는 v5로 실행된다. 시작 로그의 `PROTOCOL_VERSION=6`과 `RULES_VERSION=stub-1`로 실행 모드를 확인한다. 클라이언트는 같은 TCP Proxy와 서버 지문을 사용하고 `HELLO|6`으로 접속한다. v6 계정은 서버 메모리에 저장되므로 재시작하면 초기화된다. 실제 전투는 아직 스텁이다. 로컬 클라이언트 구현·검사는 Railway 배포 완료의 증거가 아니다.
 
-아래는 기본 v5 서버의 연결 흐름이다.
+아래는 `NETWORK_GAME_PROTOCOL_VERSION=5`로 명시한 기존 v5 서버의 연결 흐름이다.
 
 ```text
 GameClient
@@ -53,7 +53,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
 
 ### 2.2 입력 보관·방향 공격: 서버와 클라이언트 동시 갱신
 
-기본 프로토콜은 **v5**다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
+2.2의 프로토콜은 **v5**다. 현재 기본 v6와 별개인 기존 게임 경로다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
 v4 클라이언트·서버와 섞어서 사용할 수 없다. 변경 소스가 포함된 저장소 버전을 Railway에 배포한 뒤
 2.2 클라이언트로 접속한다. Windows GameServer.exe는 로컬 시험용이며 Railway에는 소스를 배포한다.
 

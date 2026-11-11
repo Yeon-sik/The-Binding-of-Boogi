@@ -65,6 +65,7 @@ public final class WeeklyGoalTest {
         try (Client one = new Client(server); Client two = new Client(server); Client other = new Client(server)) {
             check(!one.sessionId.equals(two.sessionId), "same PC receives separate sessions");
             one.request("LIST_ROOMS", "", "NOT_AUTHENTICATED");
+            one.request("CREATE_ROOM", "|" + RoomCodec.base64("로그인 전 방".getBytes(StandardCharsets.UTF_8)), "NOT_AUTHENTICATED");
             one.credentials("SIGNUP", "first_user", "OK");
             two.credentials("SIGNUP", "second_user", "OK");
             String account = one.credentials("LOGIN", "first_user", "OK");
@@ -72,7 +73,9 @@ public final class WeeklyGoalTest {
             other.credentials("LOGIN", "first_user", "ALREADY_LOGGED_IN");
             other.credentials("SIGNUP", "third_user", "OK");
             other.credentials("LOGIN", "third_user", "OK");
-            check(one.request("LIST_ROOMS", "", "OK").equals("R1,0,WAITING;R2,0,WAITING"), "room list");
+            check(RoomCodec.roomList(one.request("LIST_ROOMS", "", "OK")).equals(List.of(
+                    new RoomCodec.RoomInfo("R1", "기본 방 1", 0, LobbySnapshot.Phase.WAITING),
+                    new RoomCodec.RoomInfo("R2", "기본 방 2", 0, LobbySnapshot.Phase.WAITING))), "room list");
 
             one.join("R1");
             two.join("R1");
@@ -278,6 +281,7 @@ public final class WeeklyGoalTest {
                     String[] fields = RoomCodec.fields(frame);
                     switch (fields[0]) {
                         case "RESULT" -> reply = fields;
+                        case "ROOMS" -> RoomCodec.roomList(fields[1]);
                         case "LOBBY" -> check(RoomCodec.lobby(frame).roomId().equals(room), "foreign lobby");
                         case "EVENT" -> {
                             MatchLedger.Entry event = MatchLedger.decode(frame);

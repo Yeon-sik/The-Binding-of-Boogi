@@ -18,7 +18,9 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 # 같은 환경에서 한 번 더 실행하면 독립적인 두 번째 플레이어로 접속한다.
 ```
 
-기본 주소는 `127.0.0.1:5000`이다. GUI에는 서버 주소·포트와 접속 버튼만 있다. **접속 → 준비 / 다시 시작 → 게임** 순서로 사용한다. 기기 파일이나 접속 코드는 필요 없다. 지문 설정이 없거나 틀리면 접속을 거부한다. 서버가 제시하는 인증서를 자동 신뢰하지 않는다.
+기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v6**다. **연결 → 회원가입·로그인 → 방 찾기·만들기 → 입장·대기실 → 준비** 순서로 사용한다. 같은 계정의 중복 로그인은 거절하므로 두 창에서 서로 다른 계정을 사용한다. 방 이름이나 ID로 검색하고, 방을 만들면 생성자가 자동 입장한다. 두 명 모두 준비하면 서버가 경기를 시작한다. 생성 방은 마지막 참가자가 나가면 제거된다.
+
+계정은 서버 메모리에만 유지된다. 현재 v6 게임은 스텁이며 실제 전투 화면은 아직 연결되지 않았다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
 
 | 값 | 환경변수 | JVM property | 기본값 |
 |---|---|---|---|
@@ -26,12 +28,12 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 | 클라이언트 외부 port | `NETWORK_GAME_PORT` | `networkgame.port` | `5000` |
 | 인증서 SHA-256 지문 | `NETWORK_GAME_SERVER_FINGERPRINT` | `networkgame.fingerprint` | 없음; 필수 |
 | 서버 내부 listen port | `PORT` | `networkgame.listenPort` | `5000` |
-| 서버 프로토콜 | `NETWORK_GAME_PROTOCOL_VERSION` | 없음 | `5` |
+| 서버 프로토콜 | `NETWORK_GAME_PROTOCOL_VERSION` | `networkgame.protocolVersion` | `6` |
 | 서버 데이터 상위 폴더 | `NETWORK_GAME_DATA_DIR` | `networkgame.dataDir` | 사용자 홈의 `.network-game` |
 | 서버 identity 폴더 | `NETWORK_GAME_IDENTITY_DIR` | `networkgame.identityDir` | 데이터 폴더의 `server-identity` |
 | 운영 identity 확인값 | `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY` | 없음 | 로컬 false; Railway는 true 필수 |
 
-중앙 기본값은 `ConnectionSettings`에서 관리한다. 클라이언트는 JVM property가 환경변수보다 우선하며 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때만 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`은 명시한 매개변수만 JVM property로 전달한다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
+중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 클라이언트의 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때만 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`의 GUI·서버는 기본 v6이며 `-ProtocolVersion 5`로 기존 v5를 명시할 수 있다. 콘솔 모드는 v5 전용이다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
 
 로컬 개발에서는 운영 확인값을 설정할 필요가 없으며 사용자 홈이나 테스트용 디렉터리를 사용할 수 있다. `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`를 지정하면 identity는 `/data/server-identity`만 허용하고 서버는 `0.0.0.0`으로 실행한다. Railway 환경에서는 이 값이 필수이며 오타·누락·잘못된 경로는 시작 실패로 처리한다. 이 값은 Volume 자동 탐지가 아니므로 `/data`의 실제 Persistent Volume 연결은 사람이 확인해야 한다. 자세한 운영 절차는 [RAILWAY.md](RAILWAY.md)를 따른다.
 
@@ -43,14 +45,17 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 
 서버 종료는 `Ctrl+C` 또는 서버 콘솔의 `quit`다. JDK 탐색 실패 시 `-JdkHome '<JDK 경로>'`를 지정한다. LAN 개발 시 서버에는 실제 내부 IP의 `-BindAddress`, 클라이언트에는 같은 IP의 `-ServerHost`를 지정하고 서버 지문은 동일하게 설정한다.
 
-## v6 서버 실행
+## v6와 기존 v5 실행
 
 ```powershell
-$env:NETWORK_GAME_PROTOCOL_VERSION = '6'
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\run.ps1 -Mode server
+.\FinalGame\run.ps1 -Mode server -ProtocolVersion 6
+.\FinalGame\run.ps1 -Mode client -ProtocolVersion 6 -ServerFingerprint '<서버의 64자리 지문>'
+# 기존 3웨이브 게임은 양쪽 모두 v5로 실행한다.
+.\FinalGame\run.ps1 -Mode server -ProtocolVersion 5
+.\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=stub-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. v6는 `HELLO|6`을 보내는 클라이언트를 받으며 메모리 계정 저장소와 스텁 게임을 사용한다. `run-weekly.ps1`은 같은 서버 진입점을 별도 프로세스로 실행해 TLS 접속과 주차 흐름을 확인한다.
+v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=stub-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. Eclipse에서 `GameServer`와 `GameClient`의 main을 직접 실행해도 기본 v6다. v5 GUI의 직접 실행 옵션은 `GameClient --legacy`이며, 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다. v6 개발 중에는 같은 버전의 서버와 클라이언트를 함께 사용한다.
 
 ## Windows 배포본
 
@@ -58,19 +63,19 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\run.ps1 -Mod
 .\FinalGame\package.ps1 -Zip -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
 ```
 
-이 값들은 생성한 클라이언트 런처의 JVM 옵션에 들어간다. 따라서 참가자는 `GameClient.exe 실행 → 접속 → 게임`으로 사용할 수 있다. 환경변수로 운영하려면 위 세 옵션을 생략하고 배포한다. 이미 런처에 넣은 JVM 설정은 환경변수보다 우선한다. host와 port는 GUI에서 변경할 수 있지만 지문은 GUI에서 편집하지 않는다.
+이 값들은 생성한 클라이언트 런처의 JVM 옵션에 들어간다. 기본 생성물은 v6이며 참가자는 `GameClient.exe 실행 → 연결 → 로그인 → 방 선택`으로 사용할 수 있다. 환경변수로 운영하려면 위 세 옵션을 생략하고 배포한다. 이미 런처에 넣은 JVM 설정은 환경변수보다 우선한다. host와 port는 GUI에서 변경할 수 있지만 지문은 GUI에서 편집하지 않는다. 기존 v5 배포본은 `package.ps1 -ProtocolVersion 5`로 생성한다.
 
 출력은 `FinalGame/dist/`의 새 폴더다. 각 앱의 폴더 전체를 전달하고 `app/`, `runtime/`, 라이선스 파일을 유지한다. 수신 PC에는 Java 설치가 필요 없다. 기본 로컬 서버 identity는 배포 폴더와 독립적인 사용자 홈에 남으므로 앱을 교체해도 유지된다. 서버의 identity 폴더를 클라이언트 배포본에 포함하지 않는다.
 
 ## 인증서와 프로토콜
 
-접속 흐름은 TCP → TLS 1.3 및 클라이언트의 서버 인증서 pin 검증 → `HELLO|5` → `WELCOME|5|P<n>` → 기존 초기 상태·원장·`READY`다. 잘못된 첫 프레임/버전은 `ERROR|PROTOCOL_MISMATCH` 후 종료한다. 구 버전 클라이언트와 호환되지 않으므로 함께 업데이트한다.
+기본 접속 흐름은 TCP → TLS 1.3 및 서버 인증서 pin 검증 → `HELLO|6` → `WELCOME|6|<sessionId>` → 회원가입·로그인 → 방 선택 → 대기실이다. 잘못된 첫 프레임/버전은 `ERROR|PROTOCOL_MISMATCH` 후 종료한다. v5와 호환되지 않으므로 서버와 클라이언트를 함께 업데이트한다.
 
 인증서는 최초 한 번 생성하며 같은 identity 폴더에서는 재시작 후에도 지문이 같다. `server.p12`와 `server.password`를 함께 보호·백업한다. POSIX에서는 디렉터리 0700/파일 0600, Windows에서는 실행 사용자 전용 ACL을 적용한다. 로그에는 공개 지문과 경로만 출력한다. 파일 손상·일부 누락·만료 시 자동 교체하지 않고 시작을 실패시킨다. 최초 생성 실패 시 운영자가 원인을 해결한 후 백업 복구 또는 명시적인 새 identity 초기화를 선택한다.
 
 새 인증서 유효기간은 3650일이다. 만료 전에 인증서를 계획적으로 교체하고 새 지문을 신뢰할 경로로 다시 배포한다. 볼륨 또는 두 파일을 잃으면 기존 identity를 복원할 수 없다. 지문은 비밀은 아니지만 신뢰 기준이므로 서버 로그 등 인증된 운영 경로로 확인해야 한다.
 
-사용자·기기 인증은 없다. 공개 endpoint에 도달한 누구나 정상 프로토콜로 참가할 수 있다. TLS 서버 인증은 서버 신원을 검증하며 참가자 접근 통제를 제공하지 않는다. 연결·요청·채팅 rate limit, 4096바이트 프레임 제한, 형식·문자 검증, 5초 handshake 기한, heartbeat, 최대 접속 제한은 유지한다.
+v6는 회원가입·로그인과 중복 로그인 거절을 적용한다. 가입 자체는 공개되어 있으며 초대·관리자 승인 기능은 없다. v5에는 계정 인증이 없다. TLS 서버 인증은 서버 신원을 검증한다. 연결·요청 rate limit, 4096바이트 프레임 제한, 형식·문자 검증, 5초 handshake 기한, heartbeat, 최대 접속 제한은 유지한다.
 
 | 조작 | 기능 |
 |---|---|
@@ -82,12 +87,18 @@ powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\run.ps1 -Mod
 ## 검증
 
 ```powershell
+.\FinalGame\test\run-lobby.ps1
+.\FinalGame\test\run-auth.ps1
+.\FinalGame\test\run-room.ps1
+.\FinalGame\test\run-weekly.ps1
 .\FinalGame\test\run-security.ps1
 .\FinalGame\test\run-prototype.ps1
 .\FinalGame\test\run-presentation.ps1
 ```
 
-보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 `PORT` 우선순위와 실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패, 공개 시작 로그도 검증한다. 게임 테스트는 전투·아이템 경합·3웨이브 승패·원장·재접속·GUI를 검사한다. 패키징 후에는 `test/smoke-packaged.py <배포 폴더>`로 실제 런처를 검사할 수 있다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
+`run-lobby.ps1`은 실제 Swing 창·컨트롤과 로컬 TLS를 사용해 v6 로그인·방 생성·검색·입장·준비·퇴장·재접속·유휴 연결을 검사한다. `-Headless`는 창 없이 같은 컨트롤을 검사한다. `-Preview`는 검사 후 최소 크기 대기실과 로그인·목록 창을 유지하며 출력 폴더에 `close-preview` 파일을 만들면 종료한다. 자세한 결과와 범위는 [v6 클라이언트 문서](docs/V6_CLIENT_LOBBY.md)를 따른다.
+
+보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 기본 v6 서버와 `PORT` 우선순위·실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패도 검증한다. 기존 게임 테스트는 v5 전투·아이템·3웨이브 승패·원장·재접속·GUI를 검사한다. `test/smoke-packaged.py`는 `-ProtocolVersion 5`로 생성한 기존 v5 배포본 전용이다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
 
 ## 현재 입력 규칙과 호환성
 

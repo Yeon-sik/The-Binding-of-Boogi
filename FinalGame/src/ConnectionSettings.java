@@ -29,8 +29,7 @@ public final class ConnectionSettings {
     }
 
     static String serverProtocolVersion() {
-        String version = System.getenv("NETWORK_GAME_PROTOCOL_VERSION");
-        if (version == null) { return GameProtocol.VERSION; }
+        String version = value("networkgame.protocolVersion", "NETWORK_GAME_PROTOCOL_VERSION", RoomCodec.VERSION);
         if (!version.equals(GameProtocol.VERSION) && !version.equals(RoomCodec.VERSION)) {
             throw new IllegalArgumentException("NETWORK_GAME_PROTOCOL_VERSION must be 5 or 6");
         }
