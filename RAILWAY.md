@@ -22,7 +22,7 @@ Docker 시작 스크립트는 `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`가
 
 ## 외부 주소와 내부 포트
 
-현재 소스의 기본 서버·GUI는 v6다. 서비스 Variables에도 `NETWORK_GAME_PROTOCOL_VERSION=6`을 명시하고 같은 버전의 서버·클라이언트를 배포한다. 기존 Variables의 `5`가 남아 있으면 서버는 v5로 실행된다. 시작 로그의 `PROTOCOL_VERSION=6`과 `RULES_VERSION=stub-1`로 실행 모드를 확인한다. 클라이언트는 같은 TCP Proxy와 서버 지문을 사용하고 `HELLO|6`으로 접속한다. v6 계정은 서버 메모리에 저장되므로 재시작하면 초기화된다. 실제 전투는 아직 스텁이다. 로컬 클라이언트 구현·검사는 Railway 배포 완료의 증거가 아니다.
+기본 서버·GUI는 v6다. 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=6`을 명시하고 같은 커밋의 서버·클라이언트를 배포한다. 시작 로그의 `PROTOCOL_VERSION=6`과 `RULES_VERSION=mvp-1`로 기본 2스테이지 게임의 적용을 확인한다. 클라이언트에는 TCP Proxy의 외부 주소·포트와 서버 지문을 설정한다. v6 계정은 서버 메모리에 저장되므로 재시작하면 초기화된다. 배포 후 실제 TCP Proxy에서 두 계정의 가입·로그인부터 게임 시작과 조작까지 검사한다.
 
 아래는 `NETWORK_GAME_PROTOCOL_VERSION=5`로 명시한 기존 v5 서버의 연결 흐름이다.
 

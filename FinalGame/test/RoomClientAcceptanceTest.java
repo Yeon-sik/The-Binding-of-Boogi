@@ -155,7 +155,7 @@ public final class RoomClientAcceptanceTest {
         check(match.equals(a.view().game().matchId()), "stage transition preserves match identity");
         a.click("ready"); b.click("ready");
         await("restart", () -> running(a, 1) && running(b, 1) && !match.equals(a.view().game().matchId()));
-        b.click("leaveRoom");
+        b.click("leaveGame");
         await("leave cancels only current room", () -> browser(b) && lobby(a, 1) && terminal(a, GameSnapshot.Phase.ABORTED));
         check(a.screen.entered == 1, "match restart does not re-enter screen");
         System.out.println("[PASS] ready/cancel, two-player start, verified snapshots/input boundary, stub clear/restart and leave cancellation");

@@ -35,7 +35,7 @@ public final class WeeklyGoalTest {
         } finally {
             if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
         }
-        System.out.println("ALL WEEKLY GOAL TESTS PASSED (stub game, pinned TLS, headless clients)");
+        System.out.println("ALL WEEKLY GOAL TESTS PASSED (MVP game, pinned TLS, headless clients)");
     }
 
     private static Endpoint awaitStartup(Process server, Path logFile) throws Exception {
@@ -45,7 +45,8 @@ public final class WeeklyGoalTest {
             log = Files.readString(logFile, StandardCharsets.UTF_8);
             if (log.lines().anyMatch("REQUIRE_PERSISTENT_IDENTITY=false"::equals)) {
                 check(log.lines().anyMatch("PROTOCOL_VERSION=6"::equals), "server process selects v6");
-                check(log.lines().anyMatch("RULES_VERSION=stub-1"::equals), "server process reports fixture rules");
+                check(log.lines().anyMatch(("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion())::equals),
+                        "server process reports the integrated MVP rules");
                 int port = Integer.parseInt(logValue(log, "LISTEN_PORT="));
                 String fingerprint = ContractIds.sha256(logValue(log, "SERVER_FINGERPRINT="), "server fingerprint");
                 System.out.println("[PASS] GameServer main starts v6 and publishes its TLS endpoint");
@@ -97,13 +98,13 @@ public final class WeeklyGoalTest {
             other.request("JOIN_ROOM", "|R1", "ROOM_PLAYING");
             other.join("R2");
 
-            one.attack(1);
+            one.finishStage();
             one.await(() -> one.hasPhase(GameSnapshot.Phase.TRANSITION, 1));
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
             check(match.equals(one.view.matchId()), "stage transition keeps match ID");
-            one.attack(1); // 이전 스테이지에 대한 요청은 처리되지 않는다.
+            one.input("ATTACK", 1, 1, 0); // 이전 스테이지에 대한 요청은 처리되지 않는다.
             two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 2));
-            two.attack(2);
+            two.finishStage();
             one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == 2
@@ -210,6 +211,7 @@ public final class WeeklyGoalTest {
         private GameModuleChecker progress;
         private VerifiedSnapshot view;
         private String room;
+        private String player;
         private String[] reply;
         private long id;
 
@@ -252,7 +254,7 @@ public final class WeeklyGoalTest {
             events.clear();
             pending.clear();
             progress = null;
-            ContractIds.player(request("JOIN_ROOM", "|" + roomId, "OK"));
+            player = ContractIds.player(request("JOIN_ROOM", "|" + roomId, "OK"));
         }
 
         private void leave() throws IOException {
@@ -261,8 +263,31 @@ public final class WeeklyGoalTest {
             replica = null;
         }
 
-        private void attack(int stage) throws IOException {
-            send("ATTACK|" + ++id + "|" + room + "|" + view.matchId() + "|" + stage + "|1|0");
+        private void input(String command, int stage, int dx, int dy) throws IOException {
+            send(command + "|" + ++id + "|" + room + "|" + view.matchId() + "|" + stage + "|" + dx + "|" + dy);
+        }
+
+        private void finishStage() throws IOException {
+            int stage = view.game().stageId();
+            long start = view.game().tick();
+            long nextShot = start;
+            while (hasPhase(GameSnapshot.Phase.RUNNING, stage) && view.game().tick() - start < 240) {
+                GameSnapshot game = view.game();
+                GameSnapshot.Player self = game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
+                GameSnapshot.Monster monster = game.monsters().getFirst();
+                int dx = monster.x() - (self.x() + MvpGameRules.PLAYER_SIZE / 2);
+                int dy = monster.y() - (self.y() + MvpGameRules.PLAYER_SIZE / 2);
+                boolean horizontal = Math.abs(dx) >= Math.abs(dy);
+                input("MOVE_INPUT", stage, !horizontal && Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                        horizontal && Math.abs(dy) > 8 ? Integer.signum(dy) : 0);
+                if (game.tick() >= nextShot) {
+                    input("ATTACK", stage, horizontal ? (dx >= 0 ? 1 : -1) : 0, horizontal ? 0 : (dy >= 0 ? 1 : -1));
+                    nextShot = game.tick() + MvpGameRules.SHOT_COOLDOWN;
+                }
+                await(() -> !hasPhase(GameSnapshot.Phase.RUNNING, stage) || view.game().tick() > game.tick());
+            }
+            check(hasPhase(GameSnapshot.Phase.TRANSITION, stage) || hasPhase(GameSnapshot.Phase.CLEARED, stage),
+                    "real projectiles clear stage " + stage);
         }
 
         private void send(String message) throws IOException {
@@ -307,7 +332,7 @@ public final class WeeklyGoalTest {
             GameSnapshot game = snapshot.game();
             List<GameDomainEvent> changes = pending;
             if (!pending.isEmpty() && pending.getFirst() instanceof GameDomainEvent.MatchStarted started) {
-                progress = new GameModuleChecker(StubGameModule.PLAN.setup(room, snapshot.matchId(),
+                progress = new GameModuleChecker(MvpGameModule.PLAN.setup(room, snapshot.matchId(),
                         started.playerIds(), game.tick()));
                 changes = pending.subList(1, pending.size());
             }

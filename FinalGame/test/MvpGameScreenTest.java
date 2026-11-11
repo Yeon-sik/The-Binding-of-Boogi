@@ -78,7 +78,13 @@ public final class MvpGameScreenTest {
         h.time.set(49_000_000L); h.screen.pulse();
         check(h.sent.isEmpty(), "No input flooding between fifty-ms refreshes");
         h.time.set(50_000_000L); h.screen.pulse();
-        check(h.sent.equals(List.of(new GameInput.Move(0, 1), new GameInput.Attack(-1, 0))), "Held keys refresh movement and straight fire");
+        check(h.sent.equals(List.of(new GameInput.Move(0, 1))), "Movement refreshes before the attack interval");
+        h.time.set(100_000_000L); h.screen.pulse();
+        h.time.set(149_000_000L); h.screen.pulse();
+        check(h.sent.equals(List.of(new GameInput.Move(0, 1), new GameInput.Move(0, 1))), "Held attack waits for its own interval");
+        h.time.set(150_000_000L); h.screen.pulse();
+        check(h.sent.equals(List.of(new GameInput.Move(0, 1), new GameInput.Move(0, 1),
+                new GameInput.Move(0, 1), new GameInput.Attack(-1, 0))), "Held fire refreshes every third movement interval");
         h.screen.leaveRoom();
         pass("actual Swing key bindings and bounded held-input refresh");
     }

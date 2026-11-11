@@ -2,13 +2,14 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
-/** 저장소의 로컬 에셋만 읽는다. 에셋이 없으면 렌더러의 기본 도형을 사용한다. */
+/** 소스 또는 패키지에 포함된 게임 에셋을 읽는다. */
 final class MvpSprites {
     private final Map<String, BufferedImage> images = new HashMap<>();
     private final Font font;
@@ -17,7 +18,7 @@ final class MvpSprites {
     MvpSprites() {
         Path assets = Path.of(System.getProperty("mvp.assets",
                 Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
-        Path sprites = assets.resolve("sprites/pixel-grid-v2");
+        String monsters = "sprites/pixel-grid-v2/friends-monsters-v1/";
         MvpBoogiSprites composed;
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
@@ -25,15 +26,15 @@ final class MvpSprites {
         for (String direction : new String[] {"down", "left", "right", "up"}) {
             for (int i = 0; i < 4; i++) {
                 String assetDirection = direction.equals("down") ? "front" : direction;
-                load("cat-" + direction + i, sprites.resolve("friends-monsters-v1/hansung-nyang-walk-v1/"
-                        + assetDirection + "-" + i + ".png"));
-                load("chicken-" + direction + i, sprites.resolve("friends-monsters-v1/white-chicken-walk-v2/"
-                        + assetDirection + "-" + i + ".png"));
-                load("sangchi-" + direction + i, sprites.resolve("friends-monsters-v1/sangchi-run-v5/run-"
-                        + assetDirection + "-" + i + ".png"));
+                load("cat-" + direction + i, assets, monsters + "hansung-nyang-walk-v1/"
+                        + assetDirection + "-" + i + ".png");
+                load("chicken-" + direction + i, assets, monsters + "white-chicken-walk-v2/"
+                        + assetDirection + "-" + i + ".png");
+                load("sangchi-" + direction + i, assets, monsters + "sangchi-run-v5/run-"
+                        + assetDirection + "-" + i + ".png");
             }
         }
-        font = loadFont(assets.resolve("fonts/galmuri/Galmuri11-Bold.ttf"));
+        font = loadFont(assets);
     }
 
     Font font(float size) { return font.deriveFont(size); }
@@ -55,16 +56,25 @@ final class MvpSprites {
         return switch (dungeon.currentRoomId()) { case "FIGHT_2" -> "chicken"; case "FIGHT_3" -> "sangchi"; default -> "cat"; };
     }
 
-    private void load(String key, Path path) {
-        if (!Files.isRegularFile(path)) { return; }
-        try {
-            BufferedImage image = ImageIO.read(path.toFile());
-            if (image != null) { images.put(key, image); }
+    private void load(String key, Path assets, String relativePath) {
+        try (InputStream stream = openAsset(assets, relativePath)) {
+            if (stream != null) {
+                BufferedImage image = ImageIO.read(stream);
+                if (image != null) { images.put(key, image); }
+            }
         } catch (IOException ignored) { /* 기본 도형으로도 화면과 조작을 확인할 수 있다. */ }
     }
 
-    private static Font loadFont(Path path) {
-        try { return Font.createFont(Font.TRUETYPE_FONT, path.toFile()); }
-        catch (IOException | FontFormatException ignored) { return new Font("Malgun Gothic", Font.PLAIN, 12); }
+    private static Font loadFont(Path assets) {
+        try (InputStream stream = openAsset(assets, "fonts/galmuri/Galmuri11-Bold.ttf")) {
+            if (stream != null) { return Font.createFont(Font.TRUETYPE_FONT, stream); }
+        } catch (IOException | FontFormatException ignored) { /* 시스템 글꼴로 표시한다. */ }
+        return new Font("Malgun Gothic", Font.PLAIN, 12);
+    }
+
+    private static InputStream openAsset(Path assets, String relativePath) throws IOException {
+        Path file = assets.resolve(relativePath);
+        if (Files.isRegularFile(file)) { return Files.newInputStream(file); }
+        return MvpSprites.class.getResourceAsStream("/assets/" + relativePath);
     }
 }

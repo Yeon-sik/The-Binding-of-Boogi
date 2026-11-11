@@ -48,6 +48,7 @@ public final class RoomClientPanel extends JPanel {
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
+    private final JPanel gamePage = transparent(new BorderLayout(0, 12));
     private final JLabel heading = label("서버 연결", 27, TEXT);
     private final JLabel connectionLabel = label("", 13, MUTED);
     private final JTextArea status = description("", TEXT);
@@ -76,6 +77,7 @@ public final class RoomClientPanel extends JPanel {
     private final JTextArea lobbyHint = description("", MUTED);
     private final JButton readyButton = button("준비", "ready", true);
     private final JButton leaveButton = button("방 나가기", "leaveRoom", false);
+    private final JButton leaveGameButton = button("방 나가기", "leaveGame", false);
     private transient RoomClientSession.View current;
     private String screenRoom;
     private transient LobbySnapshot screenLobby;
@@ -117,6 +119,11 @@ public final class RoomClientPanel extends JPanel {
         content.add(authPage(), "auth");
         content.add(roomsPage(), "rooms");
         content.add(lobbyPage(), "lobby");
+        if (gameScreen != null) {
+            gamePage.add(gameScreen.component(), BorderLayout.CENTER);
+            gamePage.add(actions(leaveGameButton), BorderLayout.SOUTH);
+            content.add(gamePage, "game");
+        }
         add(content, BorderLayout.CENTER);
         status.setRows(2);
         add(status, BorderLayout.SOUTH);
@@ -135,6 +142,7 @@ public final class RoomClientPanel extends JPanel {
         joinButton.addActionListener(event -> joinSelected());
         readyButton.addActionListener(event -> session.toggleReady());
         leaveButton.addActionListener(event -> session.leaveRoom());
+        leaveGameButton.addActionListener(event -> session.leaveRoom());
         roomTable.getSelectionModel().addListSelectionListener(event -> updateJoinButton());
         roomTable.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent event) { if (event.getClickCount() == 2) { joinSelected(); } }
@@ -265,7 +273,6 @@ public final class RoomClientPanel extends JPanel {
         center.add(gameStatus);
         center.add(Box.createVerticalStrut(12));
         center.add(lobbyHint);
-        if (gameScreen != null) { center.add(Box.createVerticalStrut(16)); center.add(gameScreen.component()); }
         center.add(Box.createVerticalGlue());
         page.add(center, BorderLayout.CENTER);
         page.add(actions(readyButton, leaveButton), BorderLayout.SOUTH);
@@ -297,13 +304,17 @@ public final class RoomClientPanel extends JPanel {
         current = view;
         boolean idle = !view.busy();
         boolean disconnected = view.stage() == RoomClientSession.Stage.DISCONNECTED;
-        heading.setText(switch (view.stage()) {
+        boolean wasPlaying = gameScreen != null && gamePage.isVisible();
+        boolean playing = gameScreen != null && view.stage() == RoomClientSession.Stage.LOBBY
+                && view.lobby() != null && view.lobby().phase() == LobbySnapshot.Phase.PLAYING
+                && view.game() != null && !view.game().game().phase().terminal();
+        heading.setText(playing ? "게임" : switch (view.stage()) {
             case DISCONNECTED, CONNECTING -> "서버 연결";
             case AUTH -> "로그인";
             case ROOMS -> "방 찾기";
             case LOBBY -> "대기실";
         });
-        String page = switch (view.stage()) {
+        String page = playing ? "game" : switch (view.stage()) {
             case DISCONNECTED, CONNECTING -> "connection";
             case AUTH -> "auth";
             case ROOMS -> "rooms";
@@ -325,12 +336,17 @@ public final class RoomClientPanel extends JPanel {
         createButton.setEnabled(idle);
         roomNameField.setEnabled(idle);
         leaveButton.setEnabled(idle);
+        leaveGameButton.setEnabled(idle);
         status.setForeground(view.error() ? ERROR : TEXT);
-        status.setText(view.message());
+        status.setText(playing && !view.busy() && !view.error() ? "" : view.message());
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
         if (view.lobby() != null) { renderLobby(view); }
         updateGameScreen(view);
+        if (playing && !wasPlaying) { SwingUtilities.invokeLater(this::focusActiveGame); }
+        if (!playing && wasPlaying && view.stage() == RoomClientSession.Stage.LOBBY) {
+            SwingUtilities.invokeLater(readyButton::requestFocusInWindow);
+        }
         if (previous != view.stage()) {
             if (view.stage() != RoomClientSession.Stage.AUTH) { passwordField.setText(""); }
             SwingUtilities.invokeLater(() -> {
@@ -342,6 +358,12 @@ public final class RoomClientPanel extends JPanel {
                     default -> { }
                 }
             });
+        }
+    }
+
+    void focusActiveGame() {
+        if (gameScreen != null && gameScreen.component().isShowing()) {
+            gameScreen.component().requestFocusInWindow();
         }
     }
 

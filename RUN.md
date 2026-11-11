@@ -18,9 +18,9 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 # 같은 환경에서 한 번 더 실행하면 독립적인 두 번째 플레이어로 접속한다.
 ```
 
-기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v6**다. **연결 → 회원가입·로그인 → 방 찾기·만들기 → 입장·대기실 → 준비** 순서로 사용한다. 같은 계정의 중복 로그인은 거절하므로 두 창에서 서로 다른 계정을 사용한다. 방 이름이나 ID로 검색하고, 방을 만들면 생성자가 자동 입장한다. 두 명 모두 준비하면 서버가 경기를 시작한다. 생성 방은 마지막 참가자가 나가면 제거된다.
+기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v6**다. **연결 → 회원가입·로그인 → 방 찾기·만들기 → 입장·대기실 → 준비 → 게임 화면** 순서로 사용한다. 두 창에서 서로 다른 계정으로 같은 방에 들어간다. 방을 만들면 생성자가 자동 입장한다. 두 명 모두 준비하면 각자 배정된 캐릭터가 표시된다. WASD로 이동하고 방향키로 공격한다. 생성 방은 마지막 참가자가 나가면 제거된다.
 
-계정은 서버 메모리에만 유지된다. 현재 v6 게임은 스텁이며 실제 전투 화면은 아직 연결되지 않았다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
+계정은 서버 실행 중 메모리에 유지된다. v6는 기본 2스테이지 전투를 실행한다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
 
 | 값 | 환경변수 | JVM property | 기본값 |
 |---|---|---|---|
@@ -55,7 +55,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 .\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=stub-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. Eclipse에서 `GameServer`와 `GameClient`의 main을 직접 실행해도 기본 v6다. v5 GUI의 직접 실행 옵션은 `GameClient --legacy`이며, 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다. v6 개발 중에는 같은 버전의 서버와 클라이언트를 함께 사용한다.
+v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=mvp-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. Eclipse에서 `GameServer`와 `GameClient`의 main을 직접 실행해도 기본 v6다. v5 GUI의 직접 실행 옵션은 `GameClient --legacy`이며, 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다. v6 개발 중에는 같은 버전의 서버와 클라이언트를 함께 사용한다.
 
 ## Windows 배포본
 

@@ -257,11 +257,12 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     }
 
     static JFrame createRoomWindow(String host, int port, String fingerprint) {
-        RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint);
+        RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen());
         JFrame window = new JFrame("Network Game · 로그인과 대기실");
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.add(panel);
         window.addWindowListener(new WindowAdapter() {
+            @Override public void windowActivated(WindowEvent event) { panel.focusActiveGame(); }
             @Override public void windowClosing(WindowEvent event) { panel.disconnect(); }
         });
         window.pack();
