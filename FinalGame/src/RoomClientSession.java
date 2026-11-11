@@ -69,7 +69,11 @@ final class RoomClientSession {
         });
     }
 
-    void disconnect() { disconnect("연결을 종료했습니다."); }
+    void disconnect() {
+        requireEdt();
+        error = false;
+        disconnect("연결을 종료했습니다.");
+    }
 
     private void disconnect(String reason) {
         requireEdt();

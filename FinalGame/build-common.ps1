@@ -64,7 +64,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     $sources += $ExtraSources
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
-    # Copy the runtime sprite frames and font into the classpath for source and packaged runs.
+    # Copy the runtime art and font into the classpath for source and packaged runs.
     $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
     $spriteFolders = @('movement', 'attack-v1/bodies', 'attack-v1/arms-front',
         'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/white-chicken-walk-v2',
@@ -86,5 +86,26 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     New-Item -ItemType Directory -Path $fontTarget -Force | Out-Null
     foreach ($fontFile in @('Galmuri11-Bold.ttf', 'OFL.md')) {
         Copy-Item -LiteralPath (Join-Path $ProjectRoot "assets/fonts/galmuri/$fontFile") -Destination $fontTarget
+    }
+    $menuArt = @(
+        'scene-layers-v1/dungeon-background.png',
+        'scene-layers-v1/memo-board.png',
+        'scene-layers-v1/notes/lower-note.png',
+        'scene-layers-v1/notes/menu-paper.png',
+        'scene-layers-v1/notes/school-note.png',
+        'scene-layers-v1/notes/side-note.png',
+        'scene-layers-v1/title/title-sheet.png',
+        'buttons-v1/button-sheet.png',
+        'buttons-v1/icon-motion/button-base-sheet.png',
+        'buttons-v1/icon-motion/icon-sheet.png',
+        'drawing-motion-v1/drawing-sheet.png',
+        'rooms-v1/popup-parts.png',
+        'rooms-v1/drawings/paper-drawing-sheet.png'
+    )
+    foreach ($relativePath in $menuArt) {
+        $asset = "assets/ui/concepts/$relativePath"
+        $destination = Join-Path $OutputPath $asset
+        New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $ProjectRoot $asset) -Destination $destination
     }
 }
