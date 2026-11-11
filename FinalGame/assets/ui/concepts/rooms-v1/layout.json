@@ -1,0 +1,247 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-room-select-lobby-v1",
+  "status": "design-review",
+  "reference": "../main-menu-v4-background.png",
+  "paperLayout": "../login-v1/layout.json",
+  "backgroundDrawings": "drawings/atlas.json",
+  "scale": 3,
+  "avatar": {
+    "file": "../../../sprites/pixel-grid-v2/boogi-idle-64.png",
+    "crop": [11, 5, 41, 35]
+  },
+  "popupParts": {
+    "file": "popup-parts.png",
+    "cell": [144, 70],
+    "origin": [2, 2],
+    "rows": [
+      {
+        "id": "room-row",
+        "size": [140, 22],
+        "states": ["normal", "selected", "locked"]
+      },
+      {
+        "id": "player-slot",
+        "size": [67, 66],
+        "states": ["waiting", "ready", "empty"]
+      },
+      {
+        "id": "back",
+        "label": "뒤로",
+        "tone": "paper",
+        "size": [52, 20],
+        "states": ["normal", "focus", "pressed"]
+      },
+      {
+        "id": "join",
+        "label": "입장",
+        "tone": "wine",
+        "size": [82, 20],
+        "states": ["normal", "focus", "pressed"]
+      },
+      {
+        "id": "leave",
+        "label": "나가기",
+        "tone": "paper",
+        "size": [52, 20],
+        "states": ["normal", "focus", "pressed"]
+      },
+      {
+        "id": "ready",
+        "label": "준비",
+        "tone": "wine",
+        "size": [82, 20],
+        "states": ["normal", "focus", "pressed"]
+      },
+      {
+        "id": "cancel-ready",
+        "label": "준비 취소",
+        "tone": "paper",
+        "size": [82, 20],
+        "states": ["normal", "focus", "pressed"]
+      },
+      {
+        "id": "portrait",
+        "size": [41, 35],
+        "states": ["normal"]
+      }
+    ]
+  },
+  "flow": {
+    "list": "LIST_ROOMS",
+    "join": "JOIN_ROOM",
+    "leave": "LEAVE_ROOM",
+    "ready": {
+      "command": "SET_READY",
+      "value": true
+    },
+    "cancelReady": {
+      "command": "SET_READY",
+      "value": false
+    }
+  },
+  "screens": [
+    {
+      "id": "room-select",
+      "output": "room-select-v1.png",
+      "rules": [
+        {
+          "rect": [387, 408, 102, 3],
+          "ink": "#783D49"
+        },
+        {
+          "rect": [228, 654, 420, 3],
+          "ink": "#AC886E"
+        }
+      ],
+      "parts": [
+        {
+          "id": "room-row",
+          "state": "selected",
+          "position": [228, 438]
+        },
+        {
+          "id": "room-row",
+          "state": "locked",
+          "position": [228, 519]
+        },
+        {
+          "id": "back",
+          "state": "normal",
+          "position": [228, 675]
+        },
+        {
+          "id": "join",
+          "state": "normal",
+          "position": [402, 675]
+        }
+      ],
+      "labels": [
+        {
+          "text": "방 참가",
+          "at": [438, 360],
+          "align": "center",
+          "ink": "#222739"
+        },
+        {
+          "text": "R1",
+          "at": [282, 453],
+          "align": "left",
+          "ink": "#222739"
+        },
+        {
+          "text": "1/2",
+          "at": [414, 453],
+          "align": "center",
+          "ink": "#222739"
+        },
+        {
+          "text": "대기 중",
+          "at": [552, 453],
+          "align": "center",
+          "ink": "#354E41"
+        },
+        {
+          "text": "R2",
+          "at": [282, 534],
+          "align": "left",
+          "ink": "#5F4D49"
+        },
+        {
+          "text": "2/2",
+          "at": [414, 534],
+          "align": "center",
+          "ink": "#5F4D49"
+        },
+        {
+          "text": "진행 중",
+          "at": [552, 534],
+          "align": "center",
+          "ink": "#5F4D49"
+        }
+      ],
+      "feedbackBounds": [228, 594, 420, 48]
+    },
+    {
+      "id": "lobby",
+      "output": "lobby-v1.png",
+      "rules": [
+        {
+          "rect": [387, 408, 102, 3],
+          "ink": "#783D49"
+        }
+      ],
+      "parts": [
+        {
+          "id": "player-slot",
+          "state": "waiting",
+          "position": [228, 426]
+        },
+        {
+          "id": "player-slot",
+          "state": "ready",
+          "position": [447, 426]
+        },
+        {
+          "id": "portrait",
+          "state": "normal",
+          "position": [267, 474]
+        },
+        {
+          "id": "portrait",
+          "state": "normal",
+          "position": [486, 474]
+        },
+        {
+          "id": "leave",
+          "state": "normal",
+          "position": [228, 675]
+        },
+        {
+          "id": "ready",
+          "state": "normal",
+          "position": [402, 675]
+        }
+      ],
+      "labels": [
+        {
+          "text": "R1 대기실",
+          "at": [438, 360],
+          "align": "center",
+          "ink": "#222739"
+        },
+        {
+          "text": "나",
+          "at": [327, 438],
+          "align": "center",
+          "ink": "#222739"
+        },
+        {
+          "text": "팀원",
+          "at": [546, 438],
+          "align": "center",
+          "ink": "#222739"
+        },
+        {
+          "text": "준비 전",
+          "at": [327, 582],
+          "align": "center",
+          "ink": "#665044"
+        },
+        {
+          "text": "준비 완료",
+          "at": [546, 582],
+          "align": "center",
+          "ink": "#354E41"
+        },
+        {
+          "text": "둘 다 준비하면 시작",
+          "at": [438, 630],
+          "align": "center",
+          "ink": "#665044"
+        }
+      ]
+    }
+  ],
+  "exporter": "render-rooms.ps1"
+}

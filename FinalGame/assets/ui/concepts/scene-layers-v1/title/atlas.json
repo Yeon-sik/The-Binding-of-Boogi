@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-title-motion",
+  "status": "design-review",
+  "nativeBounds": [32, 5, 236, 98],
+  "columns": 3,
+  "rows": 1,
+  "frames": 3,
+  "frameDurationsMs": [290, 190, 250],
+  "loopDurationMs": 730,
+  "previewScale": 3,
+  "image": "title-idle.png",
+  "sheet": "title-sheet.png",
+  "preview": "title-preview.gif",
+  "layers": [
+    {
+      "id": "heading",
+      "tone": "cream",
+      "regions": [
+        [52, 8, 178, 19]
+      ],
+      "strength": 0,
+      "phase": 0.32
+    },
+    {
+      "id": "wordmark",
+      "tone": "cream",
+      "regions": [
+        [34, 27, 222, 63]
+      ],
+      "strength": 1,
+      "phase": 0
+    },
+    {
+      "id": "burst",
+      "tone": "red",
+      "regions": [
+        [237, 10, 30, 30]
+      ],
+      "strength": 0.9,
+      "phase": -0.8
+    },
+    {
+      "id": "underline",
+      "tone": "red",
+      "regions": [
+        [86, 77, 135, 17],
+        [186, 94, 8, 5]
+      ],
+      "strength": 0.83,
+      "phase": -1.15
+    }
+  ],
+  "contourPhases": [0, 0.9, 3.65]
+}

@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-room-paper-drawings",
+  "frameSize": [44, 22],
+  "frameCount": 3,
+  "sequence": [0, 1, 2],
+  "frameDurationMs": 300,
+  "loopDurationMs": 900,
+  "layer": "paper",
+  "sheet": "paper-drawing-sheet.png",
+  "preview": "paper-drawing-preview.gif",
+  "previewCrop": [165, 309, 550, 486],
+  "rows": [
+    {
+      "id": "room-map",
+      "screen": "room-select",
+      "position": [510, 588],
+      "phase": 0,
+      "source": "room-map.grid.txt",
+      "palette": {
+        "#": "#A47E6C",
+        "+": "#B9927E"
+      }
+    },
+    {
+      "id": "hourglass",
+      "screen": "lobby",
+      "position": [534, 351],
+      "phase": 2,
+      "source": "hourglass.grid.txt",
+      "palette": {
+        "#": "#9D7969",
+        "+": "#B9927E"
+      }
+    }
+  ]
+}
