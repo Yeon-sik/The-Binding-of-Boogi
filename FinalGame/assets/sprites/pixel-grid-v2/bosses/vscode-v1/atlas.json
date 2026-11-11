@@ -1,0 +1,144 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-unresponsive-editor-v1",
+  "status": "front-design-review",
+  "frameWidth": 128,
+  "frameHeight": 128,
+  "frames": 1,
+  "facing": "front",
+  "anchor": [
+    64,
+    124
+  ],
+  "image": "idle-front-128.png",
+  "preview": "idle-front-128-8x.png",
+  "sizePreview": "size-preview.png",
+  "source": "source/idle-front.grid.txt",
+  "layoutSource": "source/layout-128.grid.txt",
+  "reference": "source/concept-reference.png",
+  "author": "source/author-front.ps1",
+  "exporter": "export-boss.ps1",
+  "animations": {
+    "walk": "walk/atlas.json"
+  },
+  "nativeAuthoring": "Initialize128x128 layout from the approved concept, then edit native pixel clusters for the folded blue ribbon, cursor, tabs, code marks, diagnostic line, screen fractures and bundled cable hands. Normal export reads the editable grid without reference resampling.",
+  "palette": [
+    {
+      "symbol": "K",
+      "hex": "#0A0F1E",
+      "role": "outline and screen cavity"
+    },
+    {
+      "symbol": "N",
+      "hex": "#1B2237",
+      "role": "screen and deepest cable recess"
+    },
+    {
+      "symbol": "S",
+      "hex": "#273152",
+      "role": "shared navy shadow"
+    },
+    {
+      "symbol": "d",
+      "hex": "#40465E",
+      "role": "dark steel plane"
+    },
+    {
+      "symbol": "m",
+      "hex": "#545265",
+      "role": "shared cable middle tone"
+    },
+    {
+      "symbol": "g",
+      "hex": "#8B8996",
+      "role": "shared gray wear"
+    },
+    {
+      "symbol": "e",
+      "hex": "#65738E",
+      "role": "steel edge and cable ridge"
+    },
+    {
+      "symbol": "B",
+      "hex": "#A7BBD7",
+      "role": "shared cold chip highlight"
+    },
+    {
+      "symbol": "H",
+      "hex": "#7796C1",
+      "role": "shared pale blue plane"
+    },
+    {
+      "symbol": "w",
+      "hex": "#C7C7BC",
+      "role": "bare metal and sidebar marks"
+    },
+    {
+      "symbol": "F",
+      "hex": "#FFEDD8",
+      "role": "ivory cursor"
+    },
+    {
+      "symbol": "f",
+      "hex": "#DCC1AB",
+      "role": "dim ivory edge"
+    },
+    {
+      "symbol": "r",
+      "hex": "#6F2A3E",
+      "role": "muted diagnostic shadow"
+    },
+    {
+      "symbol": "R",
+      "hex": "#A53C51",
+      "role": "red diagnostic accent"
+    },
+    {
+      "symbol": "t",
+      "hex": "#C67670",
+      "role": "diagnostic light plane"
+    },
+    {
+      "symbol": "a",
+      "hex": "#0F2D52",
+      "role": "deep blue folded edge"
+    },
+    {
+      "symbol": "b",
+      "hex": "#174A80",
+      "role": "blue logo shadow"
+    },
+    {
+      "symbol": "o",
+      "hex": "#245F9F",
+      "role": "blue logo recessed plane"
+    },
+    {
+      "symbol": "p",
+      "hex": "#2E7FC1",
+      "role": "blue logo face"
+    },
+    {
+      "symbol": "q",
+      "hex": "#579DDB",
+      "role": "blue logo light plane"
+    },
+    {
+      "symbol": "u",
+      "hex": "#8CBDED",
+      "role": "small blue edge highlight"
+    },
+    {
+      "symbol": "i",
+      "hex": "#4B5F80",
+      "role": "dim code marks"
+    }
+  ],
+  "paletteColorsUsed": 21,
+  "cursor": {
+    "x": 64,
+    "y": 67,
+    "width": 1,
+    "height": 6
+  }
+}
