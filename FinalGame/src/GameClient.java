@@ -26,6 +26,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     private final String host; // 접속할 서버 주소
     private final int port; // 접속할 서버 포트
     private final String expectedFingerprint; // 신뢰 경로로 배포한 서버 지문
+    private final String protocolVersion;
     private final Consumer<String> onMessage; // 수신 메시지를 화면·콘솔에 전달하는 콜백
     private final Consumer<String> onClosed; // 연결 종료 사유를 전달하는 콜백
     private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256); // 순서대로 보낼 메시지 대기열
@@ -39,11 +40,20 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
 
     public GameClient(String host, int port, String expectedFingerprint,
             Consumer<String> onMessage, Consumer<String> onClosed) {
+        this(host, port, expectedFingerprint, GameProtocol.VERSION, onMessage, onClosed);
+    }
+
+    public GameClient(String host, int port, String expectedFingerprint, String protocolVersion,
+            Consumer<String> onMessage, Consumer<String> onClosed) {
+        if (!protocolVersion.equals(GameProtocol.VERSION) && !protocolVersion.equals(RoomCodec.VERSION)) {
+            throw new IllegalArgumentException("Unsupported protocol version");
+        }
         this.host = host;
         this.port = port;
         this.expectedFingerprint = expectedFingerprint == null ? "" : expectedFingerprint.trim();
         this.onMessage = onMessage;
         this.onClosed = onClosed;
+        this.protocolVersion = protocolVersion;
     }
 
     // GUI에서는 Connection Thread가 호출한다. EDT에서 연결을 기다리지 않는다.
@@ -115,11 +125,12 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         try {
             secured.setSoTimeout(GameProtocol.HANDSHAKE_TIMEOUT_MS);
             secured.startHandshake();
-            out.write("HELLO|" + GameProtocol.VERSION + "\n");
+            out.write("HELLO|" + protocolVersion + "\n");
             out.flush();
             String welcome = in.readLine((int) Math.max(1,
                     TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
-            if (welcome == null || !welcome.matches("WELCOME\\|" + GameProtocol.VERSION + "\\|P[1-9][0-9]{0,18}")) {
+            String identityPattern = protocolVersion.equals(RoomCodec.VERSION) ? "[0-9a-f]{32}" : "P[1-9][0-9]{0,18}";
+            if (welcome == null || !welcome.matches("WELCOME\\|" + protocolVersion + "\\|" + identityPattern)) {
                 throw new IOException("서버 프로토콜 버전 또는 WELCOME 응답이 올바르지 않습니다.");
             }
             if (expired.get() || System.nanoTime() >= deadline) {
@@ -161,7 +172,8 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
 
     void receive(String message) { // 무결성 검증을 통과한 메시지만 화면·콘솔에 전달
         try {
-            session.receive(message);
+            if (protocolVersion.equals(GameProtocol.VERSION)) { session.receive(message); }
+            else { RoomCodec.checkedFrame(message); } // v6의 타입·원장 검증은 RoomClientSession이 담당한다.
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             stopRunning("게임 상태·원장 무결성 검증 실패: 재접속이 필요합니다.");
             return;
@@ -222,16 +234,41 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     }
 
     private static void runApplication(String[] args) throws Exception { // 중앙 설정과 명시한 실행 인수로 GUI·콘솔 분기
-        boolean console = args.length > 0 && args[0].equals("--console"); // 콘솔 모드 선택 여부
-        int offset = console ? 1 : 0; // 서버 주소 인수가 시작되는 위치
+        boolean console = false;
+        boolean legacy = false;
+        int offset = 0;
+        while (offset < args.length && args[offset].startsWith("--")) {
+            switch (args[offset++]) {
+                case "--console" -> console = true;
+                case "--legacy" -> legacy = true;
+                default -> throw new IllegalArgumentException("지원하지 않는 클라이언트 옵션");
+            }
+        }
         String host = args.length > offset ? args[offset] : ConnectionSettings.clientHost(); // 실행 시 지정한 서버 주소
         int port = args.length > offset + 1 ? Integer.parseInt(args[offset + 1]) : ConnectionSettings.clientPort(); // 실행 시 사용할 포트
         String fingerprint = args.length > offset + 2 ? args[offset + 2] : ConnectionSettings.fingerprint();
         if (console) {
             runConsole(host, port, fingerprint);
         } else {
-            SwingUtilities.invokeLater(() -> createWindow(host, port, fingerprint).setVisible(true));
+            boolean useLegacy = legacy;
+            SwingUtilities.invokeLater(() -> (useLegacy ? createWindow(host, port, fingerprint)
+                    : createRoomWindow(host, port, fingerprint)).setVisible(true));
         }
+    }
+
+    static JFrame createRoomWindow(String host, int port, String fingerprint) {
+        RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen());
+        JFrame window = new JFrame("Network Game · 로그인과 대기실");
+        window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        window.add(panel);
+        window.addWindowListener(new WindowAdapter() {
+            @Override public void windowActivated(WindowEvent event) { panel.focusActiveGame(); }
+            @Override public void windowClosing(WindowEvent event) { panel.disconnect(); }
+        });
+        window.pack();
+        window.setMinimumSize(new java.awt.Dimension(840, 640));
+        window.setLocationByPlatform(true);
+        return window;
     }
 
     static JFrame createWindow(String host, int port, String fingerprint) { // 설정한 서버 지문을 사용하는 게임 창 생성

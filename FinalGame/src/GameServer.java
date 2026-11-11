@@ -82,7 +82,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
         boolean v6 = ConnectionSettings.serverProtocolVersion().equals(RoomCodec.VERSION);
         RoomService<?> rooms = v6 ? new RoomService<>(new AuthService(new MemoryUserStore()),
-                new StubGameModule(), StubGameModule.PLAN) : null;
+                new MvpGameModule(), MvpGameModule.PLAN) : null;
         try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients(),
                 ConnectionSettings.identityDirectory(), rooms)) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
@@ -92,7 +92,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 System.out.println("LISTENING=" + options.bind() + ":" + game.port());
                 System.out.println("LISTEN_PORT=" + game.port());
                 System.out.println("PROTOCOL_VERSION=" + game.version());
-                if (v6) { System.out.println("RULES_VERSION=" + StubGameModule.PLAN.rulesVersion()); }
+                if (v6) { System.out.println("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion()); }
                 System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
                 System.out.println("IDENTITY_DIR=" + game.identityDirectory);
                 System.out.println("REQUIRE_PERSISTENT_IDENTITY=" + ConnectionSettings.requirePersistentIdentity());

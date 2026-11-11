@@ -9,6 +9,8 @@ param(
     [int]$MaxClients = 8,
     [string]$ServerFingerprint,
     [string]$IdentityDirectory,
+    [ValidateSet('5', '6')]
+    [string]$ProtocolVersion,
     [string]$JdkHome
 )
 $ErrorActionPreference = 'Stop'
@@ -18,6 +20,7 @@ $buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'run'
 $classesPath = Join-Path $buildPath 'classes'
 Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
 $runArgs = @('-Dfile.encoding=UTF-8', '-cp', $classesPath)
+$selectedProtocol = if ($PSBoundParameters.ContainsKey('ProtocolVersion')) { $ProtocolVersion } elseif ($Mode -eq 'console') { '5' } else { '6' }
 if ($PSBoundParameters.ContainsKey('ServerHost')) { $runArgs += "-Dnetworkgame.host=$ServerHost" }
 if ($PSBoundParameters.ContainsKey('ServerFingerprint')) { $runArgs += "-Dnetworkgame.fingerprint=$ServerFingerprint" }
 if ($PSBoundParameters.ContainsKey('IdentityDirectory')) { $runArgs += "-Dnetworkgame.identityDir=$IdentityDirectory" }
@@ -26,9 +29,15 @@ if ($PSBoundParameters.ContainsKey('Port')) {
     $runArgs += "-Dnetworkgame.$property=$Port"
 }
 switch ($Mode) {
-    'server' { $runArgs += @('GameServer', '--bind', $BindAddress, '--max-clients', "$MaxClients") }
-    'client' { $runArgs += 'GameClient' }
-    'console' { $runArgs += @('GameClient', '--console') }
+    'server' { $runArgs += @("-Dnetworkgame.protocolVersion=$selectedProtocol", 'GameServer', '--bind', $BindAddress, '--max-clients', "$MaxClients") }
+    'client' {
+        $runArgs += 'GameClient'
+        if ($selectedProtocol -eq '5') { $runArgs += '--legacy' }
+    }
+    'console' {
+        if ($selectedProtocol -ne '5') { throw 'The legacy console requires -ProtocolVersion 5. Use -Mode client for v6.' }
+        $runArgs += @('GameClient', '--console')
+    }
 }
 & (Join-Path $resolvedJdk 'bin/java.exe') @runArgs
 if ($LASTEXITCODE -ne 0) { throw "Game process exited with code $LASTEXITCODE" }

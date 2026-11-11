@@ -26,7 +26,9 @@ import javax.swing.text.JTextComponent;
 
 /** A가 검증한 상태를 표시하고 GameInputSink로만 입력을 전달하는 B의 게임 화면. */
 public final class MvpGameScreen implements GameScreen {
-    private static final long INPUT_INTERVAL = 50_000_000L;
+    private static final long MOVE_INTERVAL = 50_000_000L;
+    private static final long ATTACK_INTERVAL = 150_000_000L;
+    private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
     private final JPanel root = new JPanel(new BorderLayout(0, 12));
@@ -38,6 +40,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel lobbyLabel = label("lobbyLabel", "");
     private final JLabel inputLabel = label("inputLabel", "");
     private final JLabel dungeonLabel = label("dungeonLabel", "");
+    private final JLabel controls = label("controls", CONTROL_HINT);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
     private final MvpArenaRenderer renderer;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
@@ -50,7 +53,8 @@ public final class MvpGameScreen implements GameScreen {
     private LobbySnapshot lobby;
     private VerifiedSnapshot latest;
     private MvpDungeonView dungeon;
-    private long lastInput;
+    private long lastMove;
+    private long lastAttack;
 
     public MvpGameScreen() { this(System::nanoTime, true); }
 
@@ -87,7 +91,6 @@ public final class MvpGameScreen implements GameScreen {
         root.add(canvas, BorderLayout.CENTER);
         JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
-        JLabel controls = label("controls", "W A S D  이동     ↑ ↓ ← →  공격     열린 문으로 이동");
         controls.setFont(sprites.font(12));
         inputLabel.setFont(sprites.font(11));
         inputLabel.setForeground(new Color(247, 188, 81));
@@ -117,7 +120,7 @@ public final class MvpGameScreen implements GameScreen {
         self = selfPlayerId;
         input = sink;
         selfLabel.setText("내 플레이어 " + self);
-        lastInput = clock.getAsLong();
+        lastMove = lastAttack = clock.getAsLong();
         if (animate && root.isShowing()) { timer.start(); }
     }
 
@@ -166,6 +169,7 @@ public final class MvpGameScreen implements GameScreen {
         if (boundary) { clearInput(false); presentation.reset(); renderer.reset(); }
         latest = next;
         dungeon = nextDungeon;
+        controls.setText(dungeon == null ? CONTROL_HINT : CONTROL_HINT + "     열린 문으로 이동");
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
         long now = clock.getAsLong();
@@ -213,27 +217,35 @@ public final class MvpGameScreen implements GameScreen {
         if (!canPlay() || textEntryFocused()) { clearInput(true); return; }
         boolean changed = release ? held.remove(key) : held.add(key);
         if (!changed) { return; } // OS의 키 반복 속도로 입력이 늘지 않는다.
-        if (movementKey(key)) { send(movement()); }
-        else {
+        long now = clock.getAsLong();
+        if (movementKey(key)) {
+            send(movement());
+            lastMove = now;
+        } else {
             GameInput.Attack attack = attack();
-            if (attack != null) { send(attack); }
+            if (attack != null) {
+                send(attack);
+                lastAttack = now;
+            }
         }
-        lastInput = clock.getAsLong();
         updateInputPose();
     }
 
-    /** 16ms 표시 타이머가 부르지만 입력 갱신은 50ms에 한 번이다. 검사에서도 직접 호출한다. */
+    /** 표시 타이머와 별개로 이동과 공격 요청의 최대 갱신 빈도를 제한한다. */
     void pulse() {
         requireEdt();
         if (!canPlay() || textEntryFocused()) { clearInput(true); }
         else {
             long now = clock.getAsLong();
-            if (now - lastInput >= INPUT_INTERVAL) {
-                lastInput = now;
-                GameInput.Move move = movement();
-                if (move.dx() != 0 || move.dy() != 0) { send(move); }
-                GameInput.Attack attack = attack();
-                if (attack != null) { send(attack); }
+            GameInput.Move move = movement();
+            if ((move.dx() != 0 || move.dy() != 0) && now - lastMove >= MOVE_INTERVAL) {
+                send(move);
+                lastMove = now;
+            }
+            GameInput.Attack attack = attack();
+            if (attack != null && now - lastAttack >= ATTACK_INTERVAL) {
+                send(attack);
+                lastAttack = now;
             }
         }
         root.repaint();

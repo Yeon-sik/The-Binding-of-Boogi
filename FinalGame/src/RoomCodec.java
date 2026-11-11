@@ -12,18 +12,28 @@ final class RoomCodec {
     static final String VERSION = "6";
     static final int MAX_MONSTERS = 16;
     static final int MAX_BULLETS = 16;
+    static final int MAX_ROOMS = 16;
 
-    sealed interface Request permits Credentials, ListRooms, Join, Leave, Sync, Ready, Input {
+    sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input {
         long id();
     }
 
     record Credentials(long id, boolean signup, String username, String password) implements Request { }
     record ListRooms(long id) implements Request { }
+    record Create(long id, String name) implements Request { }
     record Join(long id, String roomId) implements Request { }
     record Leave(long id, String roomId) implements Request { }
     record Sync(long id, String roomId) implements Request { }
     record Ready(long id, String roomId, boolean ready) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId, GameInput input) implements Request { }
+
+    record RoomInfo(String roomId, String name, int members, LobbySnapshot.Phase phase) {
+        RoomInfo {
+            ContractIds.room(roomId);
+            roomName(name);
+            if (members < 0 || members > 2 || phase == null) { throw badFormat(); }
+        }
+    }
 
     private RoomCodec() { }
 
@@ -38,6 +48,7 @@ final class RoomCodec {
                 yield new Credentials(id, f[0].equals("SIGNUP"), text(f[2]), text(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
+            case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
             case "JOIN_ROOM" -> { requireLength(f, 3); yield new Join(id, ContractIds.room(f[2])); }
             case "LEAVE_ROOM" -> { requireLength(f, 3); yield new Leave(id, ContractIds.room(f[2])); }
             case "SYNC_REQUEST" -> { requireLength(f, 3); yield new Sync(id, ContractIds.room(f[2])); }
@@ -64,6 +75,31 @@ final class RoomCodec {
 
     static String result(long id, String status, String value) {
         return "RESULT|" + id + "|" + status + "|" + value;
+    }
+
+    static String roomName(String name) {
+        if (name == null || name.isBlank() || !name.equals(name.strip())
+                || name.codePointCount(0, name.length()) > 32
+                || name.getBytes(StandardCharsets.UTF_8).length > 96
+                || name.codePoints().anyMatch(Character::isISOControl)) { throw badFormat(); }
+        return name;
+    }
+
+    static String roomList(List<RoomInfo> rooms) {
+        if (rooms.size() > MAX_ROOMS) { throw badFormat(); }
+        String value = rooms.stream().map(room -> room.roomId() + "," + room.members() + "," + room.phase()
+                + "," + base64(room.name().getBytes(StandardCharsets.UTF_8))).collect(Collectors.joining(";"));
+        checkedFrame(result(Long.MAX_VALUE, "OK", value));
+        return value;
+    }
+
+    static List<RoomInfo> roomList(String value) {
+        List<RoomInfo> rooms = Arrays.stream(rows(value, MAX_ROOMS)).map(row -> {
+            String[] f = columns(row, 4);
+            return new RoomInfo(id(f[0]), text(f[3]), integer(f[1]), LobbySnapshot.Phase.valueOf(f[2]));
+        }).toList();
+        ContractIds.distinct(rooms.stream().map(RoomInfo::roomId).toList(), "room IDs");
+        return rooms;
     }
 
     static String lobby(LobbySnapshot lobby) {

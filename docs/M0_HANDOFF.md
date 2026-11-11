@@ -1,5 +1,7 @@
 # M0 확정과 A/B 작업 시작 안내
 
+> 이 문서는 M0 확정 당시의 인계 기록이다. A의 인증·방·실제 클라이언트 후속 구현 상태는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md)를 따른다. 아래의 “추가 예정” 표기는 M0 당시 상태다.
+
 확정일: 2026-11-06. **이 문서를 처음 추가한 커밋을 A/B의 M0 공통 기준 커밋으로 사용한다.** 공통 계약은 [CONTRACT.md](CONTRACT.md) v0.4, 구현·검사 증거는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md), 전체 진행 순서는 [MVP_PLAN.md](MVP_PLAN.md)를 따른다.
 
 이 문서는 M0 확정 당시의 시작 안내다. 후속 B 구현·로컬 연습과 여러 방 스테이지의 계획은 [개발 문서 안내](README.md)에서 확인한다. 탐험 방·문·방문 회차의 공통 계약 확장 초안은 [DUNGEON_PLAN.md](DUNGEON_PLAN.md)에 있으며 아직 현재 v0.4의 실행 규칙이 아니다.

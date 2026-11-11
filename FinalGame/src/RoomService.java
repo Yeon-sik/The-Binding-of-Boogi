@@ -5,7 +5,6 @@ import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.stream.Collectors;
 
 /** 연결을 계정과 방에 연결한다. 인증 계산은 수신 Thread, 방 명령은 게임 Thread에서 실행한다. */
 public final class RoomService<S> {
@@ -17,12 +16,14 @@ public final class RoomService<S> {
     private final Map<String, HostedRoom> rooms = new LinkedHashMap<>();
     private final Map<String, Session> activeAccounts = new LinkedHashMap<>();
     private final ArrayBlockingQueue<Runnable> commands = new ArrayBlockingQueue<>(256);
+    private long nextRoomNumber = 3;
+    private String lastDirectory;
 
     public RoomService(AuthService auth, GameModule<S> module, MatchPlan plan) {
         this.auth = Objects.requireNonNull(auth);
         this.module = Objects.requireNonNull(module);
         this.plan = Objects.requireNonNull(plan);
-        for (String id : List.of("R1", "R2")) { rooms.put(id, new HostedRoom(id)); }
+        for (String id : List.of("R1", "R2")) { rooms.put(id, new HostedRoom(id, "기본 방 " + id.substring(1), true)); }
     }
 
     boolean connect(ServerReceiver connection) {
@@ -67,6 +68,18 @@ public final class RoomService<S> {
         int pending = commands.size();
         for (int i = 0; i < pending; i++) { commands.remove().run(); }
         rooms.values().forEach(HostedRoom::step);
+        rooms.values().removeIf(room -> !room.permanent && room.lobby.members().isEmpty());
+        String directory = directory();
+        if (!directory.equals(lastDirectory)) {
+            lastDirectory = directory;
+            sessions.values().stream().filter(session -> session.account != null && session.room == null)
+                    .forEach(session -> session.connection.send("ROOMS|" + directory));
+        }
+    }
+
+    private String directory() {
+        return RoomCodec.roomList(rooms.values().stream().map(room -> new RoomCodec.RoomInfo(
+                room.id, room.name, room.lobby.members().size(), room.lobby.phase())).toList());
     }
 
     private void authenticate(Session session, RoomCodec.Credentials request) {
@@ -103,9 +116,8 @@ public final class RoomService<S> {
     private void dispatch(Session session, RoomCodec.Request request) {
         if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
         switch (request) {
-            case RoomCodec.ListRooms list -> session.result(list.id(), "OK", rooms.values().stream()
-                    .map(room -> room.id + "," + room.lobby.members().size() + "," + room.lobby.phase())
-                    .collect(Collectors.joining(";")));
+            case RoomCodec.ListRooms list -> session.result(list.id(), "OK", directory());
+            case RoomCodec.Create create -> create(session, create);
             case RoomCodec.Join join -> join(session, join);
             case RoomCodec.Leave leave -> {
                 HostedRoom room = membership(session, leave.id(), leave.roomId());
@@ -154,6 +166,18 @@ public final class RoomService<S> {
         session.result(request.id(), joined.status().name(), Objects.toString(joined.playerId(), ""));
     }
 
+    private void create(Session session, RoomCodec.Create request) {
+        if (session.room != null) { session.result(request.id(), "ALREADY_IN_ROOM"); return; }
+        if (rooms.size() >= RoomCodec.MAX_ROOMS) { session.result(request.id(), "ROOM_LIMIT"); return; }
+        String id = "R" + nextRoomNumber++;
+        HostedRoom room = new HostedRoom(id, request.name(), false);
+        rooms.put(id, room);
+        RoomRuntime.JoinResult joined = room.runtime.join(session.id);
+        session.room = room;
+        session.synced = false;
+        session.result(request.id(), "OK", id + "," + joined.playerId());
+    }
+
     private HostedRoom membership(Session session, long requestId, String roomId) {
         if (session.room != null && session.room.id.equals(roomId)) { return session.room; }
         session.result(requestId, "NOT_MEMBER");
@@ -162,14 +186,18 @@ public final class RoomService<S> {
 
     private final class HostedRoom {
         private final String id;
+        private final String name;
+        private final boolean permanent;
         private RoomRuntime<S> runtime;
         private LobbySnapshot lobby;
         private MatchLedger ledger;
         private String latestSnapshot;
         private boolean failed;
 
-        private HostedRoom(String id) {
+        private HostedRoom(String id, String name, boolean permanent) {
             this.id = id;
+            this.name = RoomCodec.roomName(name);
+            this.permanent = permanent;
             reset();
         }
 

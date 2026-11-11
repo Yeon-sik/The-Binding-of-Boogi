@@ -1,8 +1,8 @@
 # 병렬 개발 인계를 위한 MVP 완성 단계
 
-상태: M0 구현·로컬 검사 완료, M1~M4는 계획. 계약은 [CONTRACT.md](CONTRACT.md)의 v0.4를 따른다. M0는 현재 v5 게임 실행 경로와 분리되어 있다. 구현 파일·소유권·검사 범위는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
+v6의 로그인·방·대기실에 기본 2스테이지 게임과 실제 화면을 연결했다. 최신 실행·검증 범위는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md)를 따른다. 아래 M0~M4 표는 초기 인계 계획이다. 공통 계약은 [CONTRACT.md](CONTRACT.md), M0 당시 구현·검사 범위는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
 
-후속 진척(2026-11-08): A의 v6 인증·방 서버 코드와 B의 [전투 모듈](B1_IMPLEMENTATION.md)·[게임 화면 및 로컬 연습](B3_IMPLEMENTATION.md)이 추가됐다. 실제 v6 클라이언트와 B 게임의 통합 완료는 아직 확인하지 않았다. 아래 단계표는 M0 당시 인계 계획이며, 각 단계의 전체 완료를 뜻하지 않는다.
+후속 진척(2026-11-08): A의 v6 인증·방 서버 코드와 B의 [전투 모듈](B1_IMPLEMENTATION.md)·[게임 화면 및 로컬 연습](B3_IMPLEMENTATION.md)이 추가됐다.
 
 여러 방을 문으로 연결하는 확장, 상점방·황금방·재방문 상태와 미니맵의 계획은 [DUNGEON_PLAN.md](DUNGEON_PLAN.md)에 둔다. 먼저 아래 최소 통합 기준을 확인한 뒤 공통 계약을 함께 확장한다.
 
@@ -90,7 +90,7 @@ flowchart LR
 
 ## 5. 실행·검사 산출물
 
-`feat/a-auth-room`에서는 아래 명령으로 Swing 없이 이번 주차 흐름을 검사할 수 있다. 검사는 로컬 v6 TLS 서버와 테스트 클라이언트를 실행해 메모리 계정의 가입·로그인, 방 선택·준비, 스텁 게임의 두 스테이지 클리어까지 확인한다. 실제 전투 통합에는 B의 `GameModule`과 `MatchPlan`이 필요하다.
+아래 검사는 로컬 v6 TLS 서버와 테스트 클라이언트를 실행해 가입·로그인, 방 선택·준비, 실제 투사체로 두 스테이지 클리어까지 확인한다.
 
 ```powershell
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\FinalGame\test\run-weekly.ps1
