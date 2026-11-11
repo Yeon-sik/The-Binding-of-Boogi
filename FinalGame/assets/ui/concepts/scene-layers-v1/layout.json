@@ -5,14 +5,19 @@
   "reference": "../main-menu-v4-background.png",
   "paperLayout": "../login-v1/layout.json",
   "nativeCanvas": [558, 314],
-  "previewCanvas": [1672, 941],
+  "previewCanvas": [1674, 942],
   "scale": 3,
   "paletteLimit": 96,
+  "backgroundPaletteLimit": 64,
   "background": "dungeon-background.png",
   "title": "title/atlas.json",
+  "notes": "notes/atlas.json",
   "board": {
     "image": "memo-board.png",
+    "source": "board.grid.txt",
     "nativeBounds": [13, 83, 244, 194],
+    "controlsBounds": [76, 116, 143, 125],
+    "palette": {"a":"#181724","b":"#231C2D","c":"#322638","d":"#48313C","e":"#5C3D43","f":"#6E4947","g":"#885D50","j":"#9B8070","k":"#554653","l":"#3D333F"},
     "contour": [
       [16, 91],
       [16, 87],
@@ -70,8 +75,7 @@
       [15, 161],
       [15, 135],
       [16, 135]
-    ],
-    "previewPaperBounds": [205, 350, 475, 410]
+    ]
   },
   "wallRepair": {
     "source": "left-wall.grid.txt",
