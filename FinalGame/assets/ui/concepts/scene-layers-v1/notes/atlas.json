@@ -1,0 +1,88 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-menu-note-layers",
+  "palette": {
+    "a": "#42303C",
+    "b": "#785A53",
+    "c": "#A2816B",
+    "d": "#BC9B81",
+    "e": "#C9A989",
+    "f": "#D6B596",
+    "g": "#E5C7A3",
+    "h": "#EACFA9",
+    "i": "#91756B",
+    "j": "#685762",
+    "k": "#524958",
+    "m": "#633340",
+    "n": "#93464D",
+    "o": "#BA685B",
+    "p": "#E09A77",
+    "q": "#CEAE91",
+    "r": "#694A49",
+    "s": "#CFAD8E",
+    "t": "#DDBD9D",
+    "u": "#B49379"
+  },
+  "layers": [
+    {
+      "id": "lower-note",
+      "source": "lower-note.grid.txt",
+      "image": "lower-note.png",
+      "nativeBounds": [
+        29,
+        203,
+        38,
+        40
+      ],
+      "anchor": [
+        11,
+        9
+      ]
+    },
+    {
+      "id": "menu-paper",
+      "source": "menu-paper.grid.txt",
+      "image": "menu-paper.png",
+      "nativeBounds": [
+        57,
+        103,
+        178,
+        166
+      ],
+      "anchor": [
+        16,
+        10
+      ]
+    },
+    {
+      "id": "school-note",
+      "source": "school-note.grid.txt",
+      "image": "school-note.png",
+      "nativeBounds": [
+        16,
+        123,
+        52,
+        65
+      ],
+      "anchor": [
+        12,
+        10
+      ]
+    },
+    {
+      "id": "side-note",
+      "source": "side-note.grid.txt",
+      "image": "side-note.png",
+      "nativeBounds": [
+        228,
+        151,
+        24,
+        41
+      ],
+      "anchor": [
+        11,
+        8
+      ]
+    }
+  ]
+}

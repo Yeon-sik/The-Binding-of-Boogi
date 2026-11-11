@@ -12,6 +12,7 @@ foreach ($drawingDependency in [System.Drawing.Bitmap].Assembly.GetReferencedAss
 }
 
 $atlas = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'atlas.json') -Raw | ConvertFrom-Json
+$notes = Get-Content -LiteralPath (Join-Path $PSScriptRoot $atlas.noteAtlas) -Raw | ConvertFrom-Json
 if ($atlas.loopDurationMs -ne $atlas.sequence.Count * $atlas.frameDurationMs) {
     throw 'Drawing loop duration does not match the frame sequence.'
 }
@@ -29,16 +30,13 @@ public static class ExportBoardDrawings
     {
         public readonly string Source;
         public readonly Point Position;
-        public readonly Rectangle InkBounds;
-        public readonly int Cutoff, Phase;
+        public readonly int Phase;
         public readonly Color Dark, Light;
 
-        public Drawing(string source, int[] position, int[] inkBounds, int cutoff, int phase, int dark, int light)
+        public Drawing(string source, int[] position, int phase, int dark, int light)
         {
             Source = source;
             Position = new Point(position[0], position[1]);
-            InkBounds = new Rectangle(inkBounds[0], inkBounds[1], inkBounds[2], inkBounds[3]);
-            Cutoff = cutoff;
             Phase = phase;
             Dark = Opaque(dark);
             Light = Opaque(light);
@@ -79,66 +77,16 @@ public static class ExportBoardDrawings
         return frames;
     }
 
-    private static bool NearStroke(byte[] trace, Size size, int x, int y)
-    {
-        for (int dy = Math.Max(0, y - 1); dy <= Math.Min(size.Height - 1, y + 1); dy++)
-            for (int dx = Math.Max(0, x - 1); dx <= Math.Min(size.Width - 1, x + 1); dx++)
-                if (trace[dy * size.Width + dx] != 0) return true;
-        return false;
-    }
-
-    private static Color SamplePaper(Color[] source, bool[] ink, Size tile, int x, int y, int cutoff)
-    {
-        const int radius = 13;
-        double red = 0, green = 0, blue = 0, weight = 0;
-        for (int sy = Math.Max(0, y - radius); sy < Math.Min(tile.Height, y + radius + 1); sy++)
-        {
-            for (int sx = Math.Max(0, x - radius); sx < Math.Min(tile.Width, x + radius + 1); sx++)
-            {
-                int p = sy * tile.Width + sx;
-                Color pixel = source[p];
-                int distance = (sy - y) * (sy - y) + (sx - x) * (sx - x);
-                if (distance > radius * radius || ink[p] || pixel.R <= cutoff) continue;
-                double amount = 1.0 / (distance + 1);
-                red += pixel.R * amount;
-                green += pixel.G * amount;
-                blue += pixel.B * amount;
-                weight += amount;
-            }
-        }
-        if (weight == 0) throw new InvalidDataException("Missing paper beside an original ink stroke.");
-        return Color.FromArgb((int)Math.Round(red / weight), (int)Math.Round(green / weight),
-            (int)Math.Round(blue / weight));
-    }
-
-    private static Color[] CleanPaper(Bitmap reference, Drawing drawing, byte[] trace, Size frame, Size tile, int scale)
+    private static Color[] ReadPaper(Bitmap reference, Drawing drawing, Size tile)
     {
         var bounds = new Rectangle(drawing.Position, tile);
-        if (!new Rectangle(Point.Empty, reference.Size).Contains(bounds) || !bounds.Contains(drawing.InkBounds))
+        if (!new Rectangle(Point.Empty, reference.Size).Contains(bounds))
             throw new InvalidDataException("Drawing patch leaves the reference.");
-        var source = new Color[tile.Width * tile.Height];
-        var ink = new bool[source.Length];
-        for (int y = 0; y < tile.Height; y++)
-        {
-            for (int x = 0; x < tile.Width; x++)
-            {
-                int xx = bounds.X + x, yy = bounds.Y + y;
-                int p = y * tile.Width + x;
-                source[p] = reference.GetPixel(xx, yy);
-                if (!drawing.InkBounds.Contains(xx, yy) || source[p].R > drawing.Cutoff ||
-                    !NearStroke(trace, frame, x / scale, y / scale)) continue;
-                // Include the soft edge of the old stroke when restoring the paper beneath it.
-                for (int dy = Math.Max(0, y - 2); dy <= Math.Min(tile.Height - 1, y + 2); dy++)
-                    for (int dx = Math.Max(0, x - 2); dx <= Math.Min(tile.Width - 1, x + 2); dx++)
-                        ink[dy * tile.Width + dx] = true;
-            }
-        }
-        var paper = (Color[])source.Clone();
+        var pixels = new Color[tile.Width * tile.Height];
         for (int y = 0; y < tile.Height; y++)
             for (int x = 0; x < tile.Width; x++)
-                if (ink[y * tile.Width + x])
-                    paper[y * tile.Width + x] = SamplePaper(source, ink, tile, x, y, drawing.Cutoff);
-        return paper;
+                pixels[y * tile.Width + x] = reference.GetPixel(bounds.X + x, bounds.Y + y);
+        return pixels;
     }
 
     private static readonly int[] PreviewPaperColors =
@@ -234,7 +182,7 @@ public static class ExportBoardDrawings
             {
                 Drawing drawing = drawings[row];
                 poses[row] = ReadFrames(drawing.Source, frame, count);
-                paper[row] = CleanPaper(reference, drawing, poses[row][0], frame, tile, scale);
+                paper[row] = ReadPaper(reference, drawing, tile);
                 for (int y = 0; y < tile.Height; y++)
                     for (int x = 0; x < tile.Width; x++)
                         patches.SetPixel(x, y + row * tile.Height, paper[row][y * tile.Width + x]);
@@ -258,7 +206,7 @@ public static class ExportBoardDrawings
         }
         WritePreview(previewPath, drawings, paper, poses, frame, tile, scale, sequence, duration);
         Console.WriteLine("PASS: " + drawings.Length + " drawings × " + count +
-            " native poses, original note placements and " + (sequence.Length * duration) + " ms GIF loop.");
+            " native poses, note-relative placement and " + (sequence.Length * duration) + " ms GIF loop.");
     }
 }
 '@
@@ -266,9 +214,14 @@ $drawingGifSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../animat
 Add-Type -ReferencedAssemblies $drawingReferences -TypeDefinition ($drawingSource + [Environment]::NewLine + $drawingGifSource)
 
 $drawings = foreach ($drawing in $atlas.drawings) {
+    $note = $notes.layers | Where-Object { $_.id -eq $drawing.note }
+    if ($null -eq $note) { throw "Missing note layer for $($drawing.id)." }
+    $position = [int[]]@(
+        ($note.nativeBounds[0] + $drawing.noteOffset[0]) * $atlas.scale
+        ($note.nativeBounds[1] + $drawing.noteOffset[1]) * $atlas.scale
+    )
     [ExportBoardDrawings+Drawing]::new(
-        (Join-Path $PSScriptRoot $drawing.source), [int[]]$drawing.position, [int[]]$drawing.sourceInkBounds,
-        $drawing.paperInkCutoff, $drawing.phase,
+        (Join-Path $PSScriptRoot $drawing.source), $position, $drawing.phase,
         [Convert]::ToInt32($drawing.palette.'#'.TrimStart('#'), 16),
         [Convert]::ToInt32($drawing.palette.'+'.TrimStart('#'), 16)
     )

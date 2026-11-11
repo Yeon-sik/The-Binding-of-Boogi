@@ -18,6 +18,8 @@ internal static class BoogiButtonArt
 
     private static readonly Palette Paper = new Palette(
         0x51403D, 0x977461, 0xCFB398, 0xEED2AC, 0xBE9B81, 0xA58670, 0x252B3F);
+    private static readonly Palette Parchment = new Palette(
+        0x785A53, 0xA2816B, 0xC9A989, 0xE5C7A3, 0xBC9B81, 0xA2816B, 0x252B3F);
     private static readonly Palette Wine = new Palette(
         0x3B2431, 0x8E6959, 0x743347, 0xB36970, 0x8C4656, 0x522638, 0xFFEDD8);
     private static readonly Palette Focus = new Palette(
@@ -65,6 +67,63 @@ internal static class BoogiButtonArt
         }
     }
 
+    private static Color PaperTone(Color face, Color accent, int amount)
+    {
+        return Color.FromArgb(
+            face.R + (accent.R - face.R) / amount,
+            face.G + (accent.G - face.G) / amount,
+            face.B + (accent.B - face.B) / amount);
+    }
+
+    private static void PaintPaperTexture(Bitmap sprite, Palette palette, int yOffset, int variation,
+        Rectangle label, Rectangle icon)
+    {
+        int width = sprite.Width - 1;
+        int height = sprite.Height - 2;
+        int face = palette.Face.ToArgb();
+        var bounds = new Rectangle(Point.Empty, sprite.Size);
+        label.Inflate(2, 1);
+
+        Rectangle Mark(int x, int y, int length, int depth = 1) => new Rectangle(x, y + yOffset, length, depth);
+
+        void Paint(Color color, Rectangle[] marks)
+        {
+            foreach (Rectangle mark in marks)
+            {
+                Rectangle area = Rectangle.Intersect(mark, bounds);
+                for (int y = area.Top; y < area.Bottom; y++)
+                    for (int x = area.Left; x < area.Right; x++)
+                    {
+                        if (label.Contains(x, y) || icon.Contains(x, y) || sprite.GetPixel(x, y).ToArgb() != face)
+                            continue;
+                        sprite.SetPixel(x, y, color);
+                    }
+            }
+        }
+
+        // Short fibers and stepped stains stay on the paper face, clear of its printed ink.
+        Paint(PaperTone(palette.Face, palette.Outline, 7), new[]
+        {
+            Mark(4, 3, 10), Mark(4, 4, 7), Mark(5, 5, 3),
+            Mark(22 + variation, 3, 7), Mark(width / 2 + variation, 2, 9),
+            Mark(width - 19 - variation, 3, 12), Mark(width - 15 - variation, 4, 8),
+            Mark(width - 10 - variation, 5, 4),
+            Mark(5, height - 6, 5, 2), Mark(7, height - 4, 9),
+            Mark(width / 3 + variation, height - 5, 7), Mark(width / 2 + 5, height - 4, 9),
+            Mark(width - 24 + variation, height - 5, 14), Mark(width - 17, height - 4, 10),
+            Mark(width - 8, height / 2, 3, 2)
+        });
+        Paint(PaperTone(palette.Face, palette.Highlight, 5), new[]
+        {
+            Mark(11, 4, 5), Mark(19 + variation, 2, 6),
+            Mark(width / 3 + variation, 4, 8), Mark(width * 2 / 3 - variation, 3, 7),
+            Mark(width - 24 - variation, 5, 7), Mark(width - 10, height / 2 - 1, 5),
+            Mark(9, height - 7, 6), Mark(23 + variation, height - 4, 7),
+            Mark(width / 2 - variation, height - 6, 8),
+            Mark(width - 28 + variation, height - 6, 9), Mark(width - 12, height - 7, 4)
+        });
+    }
+
     internal static Bitmap ReadGlyph(string label, Font face, StringFormat format)
     {
         using (var buffer = new Bitmap(160, 24, PixelFormat.Format32bppArgb))
@@ -95,10 +154,10 @@ internal static class BoogiButtonArt
     }
 
     internal static Bitmap MakeButton(string label, int width, int height, string tone, string state,
-        string[] icon, Bitmap glyph)
+        string[] icon, Bitmap glyph, bool showIcon = true, bool paperTexture = false)
     {
         Palette palette = state == "pressed" ? Pressed : state == "focus" ? Focus :
-            tone == "wine" ? Wine : Paper;
+            tone == "wine" ? Wine : tone == "parchment" ? Parchment : Paper;
         int faceWidth = width - 1;
         int faceHeight = height - 2;
         int yOffset = state == "pressed" ? 1 : 0;
@@ -112,7 +171,13 @@ internal static class BoogiButtonArt
             throw new InvalidDataException("Label does not fit the button: " + label);
 
         var sprite = MakePlate(width, height, palette, yOffset);
-        DrawIcon(sprite, icon, new Point(iconX, iconY), palette.Ink);
+        if (paperTexture)
+        {
+            var labelBounds = new Rectangle(labelX, labelY, glyph.Width, glyph.Height);
+            var iconBounds = icon.Length == 0 ? Rectangle.Empty : new Rectangle(iconX - 1, iconY - 1, 13, icon.Length + 2);
+            PaintPaperTexture(sprite, palette, yOffset, label[label.Length - 1] % 6, labelBounds, iconBounds);
+        }
+        if (showIcon) DrawIcon(sprite, icon, new Point(iconX, iconY), palette.Ink);
         DrawGlyph(sprite, glyph, labelX, labelY, 1, palette.Ink);
 
         if (state == "focus")

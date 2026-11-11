@@ -15,6 +15,37 @@ $buttonAtlas = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'atlas.json') -
 $paperLayoutPath = Join-Path $PSScriptRoot $buttonAtlas.paperLayout
 $paperLayout = Get-Content -LiteralPath $paperLayoutPath -Raw | ConvertFrom-Json
 $paperPath = Join-Path (Split-Path -Parent $paperLayoutPath) $paperLayout.paperPatch.file
+$sceneLayoutPath = Join-Path $PSScriptRoot $buttonAtlas.sceneLayout
+$sceneFolder = Split-Path -Parent $sceneLayoutPath
+$sceneLayout = Get-Content -LiteralPath $sceneLayoutPath -Raw | ConvertFrom-Json
+$notes = Get-Content -LiteralPath (Join-Path $sceneFolder $sceneLayout.notes) -Raw | ConvertFrom-Json
+$scale = $buttonAtlas.previewScale
+if ($scale -ne $sceneLayout.scale) { throw 'The menu and its buttons must use the same pixel scale.' }
+
+$drawingAtlasPath = Join-Path $PSScriptRoot $buttonAtlas.illustrationMotion
+$drawingAtlas = Get-Content -LiteralPath $drawingAtlasPath -Raw | ConvertFrom-Json
+$drawingSheet = Join-Path (Split-Path -Parent $drawingAtlasPath) $drawingAtlas.sheet
+$drawingCells = [int[][]]@(for ($row = 0; $row -lt $drawingAtlas.drawings.Count; $row++) {
+    $drawing = $drawingAtlas.drawings[$row]
+    $note = $notes.layers | Where-Object { $_.id -eq $drawing.note }
+    if ($null -eq $note) { throw "Missing note layer for $($drawing.id)." }
+    ,([int[]]@(
+        $drawingAtlas.sequence[$drawing.phase] * $drawingAtlas.frameSize[0]
+        $row * $drawingAtlas.frameSize[1]
+        $drawingAtlas.frameSize[0]
+        $drawingAtlas.frameSize[1]
+        ($note.nativeBounds[0] + $drawing.noteOffset[0]) * $scale
+        ($note.nativeBounds[1] + $drawing.noteOffset[1]) * $scale
+    ))
+})
+$iconAtlasPath = Join-Path $PSScriptRoot $buttonAtlas.iconMotion
+$iconAtlas = Get-Content -LiteralPath $iconAtlasPath -Raw | ConvertFrom-Json
+$iconBase = Join-Path (Split-Path -Parent $iconAtlasPath) $iconAtlas.baseSheet
+$iconRows = [int[]]@(foreach ($icon in $iconAtlas.rows) {
+    $row = [Array]::IndexOf($buttonAtlas.buttons.id, $icon.id)
+    if ($row -lt 0) { throw "Missing button for $($icon.id)." }
+    $row
+})
 
 $buttonSource = @'
 using System;
@@ -46,27 +77,13 @@ public static class RenderBoogiButtons
         }
     }
 
-    private static void RestorePaper(Bitmap screen, Bitmap patch, Rectangle patchBounds, Rectangle area, int feather = 0)
+    private static void RestorePaper(Bitmap screen, Bitmap patch, Rectangle patchBounds, Rectangle area)
     {
         if (!patchBounds.Contains(area)) throw new InvalidDataException("Paper restoration exceeds the blank patch.");
         for (int y = area.Top; y < area.Bottom; y++)
         {
             for (int x = area.Left; x < area.Right; x++)
-            {
-                Color paper = patch.GetPixel(x - patchBounds.X, y - patchBounds.Y);
-                int edge = Math.Min(Math.Min(x - area.Left, area.Right - 1 - x),
-                    Math.Min(y - area.Top, area.Bottom - 1 - y));
-                if (edge < feather)
-                {
-                    Color original = screen.GetPixel(x, y);
-                    int keep = feather - edge;
-                    paper = Color.FromArgb(
-                        (paper.R * edge + original.R * keep) / feather,
-                        (paper.G * edge + original.G * keep) / feather,
-                        (paper.B * edge + original.B * keep) / feather);
-                }
-                screen.SetPixel(x, y, paper);
-            }
+                screen.SetPixel(x, y, patch.GetPixel(x - patchBounds.X, y - patchBounds.Y));
         }
     }
 
@@ -82,66 +99,110 @@ public static class RenderBoogiButtons
         }
     }
 
+    private static void PaintDrawings(Bitmap menu, string sheetPath, int[][] cells, int scale)
+    {
+        using (var sheet = new Bitmap(sheetPath))
+            foreach (int[] cell in cells)
+            {
+                var bounds = new Rectangle(cell[0], cell[1], cell[2], cell[3]);
+                using (var drawing = sheet.Clone(bounds, PixelFormat.Format32bppArgb))
+                    BoogiButtonArt.Blit(drawing, menu, cell[4], cell[5], scale);
+            }
+    }
+
+    private static void PaintSettingsTitle(Bitmap settings, string title, int[] position, int scale,
+        Font font, StringFormat format)
+    {
+        using (var glyph = BoogiButtonArt.ReadGlyph(title, font, format))
+        {
+            int left = (position[0] / scale - glyph.Width / 2) * scale;
+            BoogiButtonArt.DrawGlyph(settings, glyph, left, position[1], scale, BoogiButtonArt.Opaque(0x252B3F));
+        }
+    }
+
     public static void Render(string fontPath, string fontFamily, int fontSize, string mainPath,
-        string loginPath, string paperPath, int[] paperRect, string sheetPath, string mainOutput,
-        string loginOutput, int[] cell, int[] origin, int scale, string[] states, Button[] buttons)
+        string loginPath, string paperPath, int[] paperRect, int[] menuRect, int[] previewSize,
+        string drawingSheet, int[][] drawingCells, string sheetPath, string iconBasePath, int[] iconRows,
+        string mainOutput, string loginOutput, string settingsOutput, string settingsTitle, int[] titlePosition,
+        int[] cell, int[] origin, int scale, string[] states, Button[] buttons)
     {
         if (scale < 1 || string.Join(",", states) != "normal,focus,pressed")
             throw new InvalidDataException("Expected a three-state pixel button sheet.");
         var paperBounds = new Rectangle(paperRect[0], paperRect[1], paperRect[2], paperRect[3]);
+        var menuBounds = new Rectangle(menuRect[0], menuRect[1], menuRect[2], menuRect[3]);
         using (var fontCollection = new PrivateFontCollection())
         using (var patch = new Bitmap(paperPath))
         using (var mainBase = new Bitmap(mainPath))
         using (var loginBase = new Bitmap(loginPath))
-        using (var main = (Bitmap)mainBase.Clone())
         using (var login = (Bitmap)loginBase.Clone())
         using (var sheet = new Bitmap(cell[0] * states.Length, cell[1] * buttons.Length, PixelFormat.Format32bppArgb))
+        using (var iconBase = new Bitmap(cell[0] * states.Length, cell[1] * iconRows.Length, PixelFormat.Format32bppArgb))
         using (var format = (StringFormat)StringFormat.GenericTypographic.Clone())
         {
-            if (patch.Size != paperBounds.Size || main.Size != login.Size)
+            if (patch.Size != paperBounds.Size || mainBase.Size != new Size(previewSize[0], previewSize[1]))
                 throw new InvalidDataException("Unexpected paper or screen size.");
             fontCollection.AddFontFile(fontPath);
             if (fontCollection.Families.Length != 1 || fontCollection.Families[0].Name != fontFamily)
                 throw new InvalidDataException("Expected Galmuri11 Bold.");
             format.FormatFlags = StringFormatFlags.NoClip | StringFormatFlags.MeasureTrailingSpaces;
 
-            // Clear the previous selection mark before laying out the buttons.
-            RestorePaper(main, patch, paperBounds, new Rectangle(211, 365, 420, 121), 10);
             RestorePaper(login, patch, paperBounds, new Rectangle(233, 634, 415, 125));
+            PaintDrawings(mainBase, drawingSheet, drawingCells, scale);
 
+            using (var main = (Bitmap)mainBase.Clone())
+            using (var settings = (Bitmap)mainBase.Clone())
             using (var font = new Font(fontCollection.Families[0], fontSize, FontStyle.Regular, GraphicsUnit.Pixel))
             {
+                PaintSettingsTitle(settings, settingsTitle, titlePosition, scale, font, format);
                 for (int row = 0; row < buttons.Length; row++)
                 {
                     Button button = buttons[row];
+                    Bitmap preview = button.Screen switch
+                    {
+                        "main" => main,
+                        "login" => login,
+                        "settings" => settings,
+                        _ => throw new InvalidDataException("Unknown button screen: " + button.Screen)
+                    };
+                    Rectangle bounds = button.Screen == "login" ? paperBounds : menuBounds;
+                    bool paperTexture = button.Screen != "login";
                     if (button.Icon.Length != 11 || Array.Exists(button.Icon, line =>
                             line.Length != 11 || Array.Exists(line.ToCharArray(), ch => ch != '.' && ch != '#')) ||
                         origin[0] + button.Width >= cell[0] || origin[1] + button.Height >= cell[1] ||
                         button.X % scale != 0 || button.Y % scale != 0 ||
-                        !paperBounds.Contains(new Rectangle(button.X, button.Y, button.Width * scale, button.Height * scale)))
+                        !bounds.Contains(new Rectangle(button.X, button.Y, button.Width * scale, button.Height * scale)))
                         throw new InvalidDataException("Invalid icon, sheet cell or preview position for " + button.Label);
 
                     using (var glyph = BoogiButtonArt.ReadGlyph(button.Label, font, format))
                     {
+                        int iconRow = Array.IndexOf(iconRows, row);
                         for (int col = 0; col < states.Length; col++)
                         {
                             string state = states[col];
+                            int left = col * cell[0] + origin[0];
                             using (var sprite = BoogiButtonArt.MakeButton(button.Label, button.Width, button.Height,
-                                button.Tone, state, button.Icon, glyph))
+                                button.Tone, state, button.Icon, glyph, paperTexture: paperTexture))
                             {
-                                BoogiButtonArt.Blit(sprite, sheet, col * cell[0] + origin[0], row * cell[1] + origin[1], 1);
+                                BoogiButtonArt.Blit(sprite, sheet, left, row * cell[1] + origin[1], 1);
                                 if (state == button.PreviewState)
-                                    BoogiButtonArt.Blit(sprite, button.Screen == "main" ? main : login, button.X, button.Y, scale);
+                                    BoogiButtonArt.Blit(sprite, preview, button.X, button.Y, scale);
                             }
+                            if (iconRow >= 0)
+                                using (var plate = BoogiButtonArt.MakeButton(button.Label, button.Width, button.Height,
+                                    button.Tone, state, button.Icon, glyph, showIcon: false, paperTexture: paperTexture))
+                                    BoogiButtonArt.Blit(plate, iconBase, left, iconRow * cell[1] + origin[1], 1);
                         }
                     }
                 }
+                CheckBackdrop(mainBase, main, menuBounds);
+                CheckBackdrop(mainBase, settings, menuBounds);
+                CheckBackdrop(loginBase, login, paperBounds);
+                sheet.Save(sheetPath, ImageFormat.Png);
+                iconBase.Save(iconBasePath, ImageFormat.Png);
+                main.Save(mainOutput, ImageFormat.Png);
+                login.Save(loginOutput, ImageFormat.Png);
+                settings.Save(settingsOutput, ImageFormat.Png);
             }
-            CheckBackdrop(mainBase, main, paperBounds);
-            CheckBackdrop(loginBase, login, paperBounds);
-            sheet.Save(sheetPath, ImageFormat.Png);
-            main.Save(mainOutput, ImageFormat.Png);
-            login.Save(loginOutput, ImageFormat.Png);
             Console.WriteLine("PASS: " + buttons.Length + " buttons × " + states.Length +
                 " states, binary-alpha Galmuri glyphs, exact " + scale + "× preview grid and preserved backdrops.");
         }
@@ -160,12 +221,15 @@ $buttonControls = foreach ($entry in $buttonAtlas.buttons) {
 
 [RenderBoogiButtons]::Render(
     (Join-Path $PSScriptRoot $buttonAtlas.font.file), $buttonAtlas.font.family, $buttonAtlas.font.sizePx,
-    (Join-Path $PSScriptRoot $buttonAtlas.previews.main.template),
+    (Join-Path $sceneFolder $sceneLayout.preview),
     (Join-Path $PSScriptRoot $buttonAtlas.previews.login.template),
     $paperPath, [int[]]$paperLayout.paperPatch.rect,
-    (Join-Path $PSScriptRoot $buttonAtlas.sheet),
+    [int[]]@($sceneLayout.board.controlsBounds | ForEach-Object { $_ * $scale }), [int[]]$sceneLayout.previewCanvas,
+    $drawingSheet, $drawingCells, (Join-Path $PSScriptRoot $buttonAtlas.sheet), $iconBase, $iconRows,
     (Join-Path $PSScriptRoot $buttonAtlas.previews.main.output),
     (Join-Path $PSScriptRoot $buttonAtlas.previews.login.output),
-    [int[]]$buttonAtlas.cell, [int[]]$buttonAtlas.origin, $buttonAtlas.previewScale,
+    (Join-Path $PSScriptRoot $buttonAtlas.previews.settings.output),
+    $buttonAtlas.previews.settings.title, [int[]]$buttonAtlas.previews.settings.titlePosition,
+    [int[]]$buttonAtlas.cell, [int[]]$buttonAtlas.origin, $scale,
     [string[]]$buttonAtlas.states, [RenderBoogiButtons+Button[]]$buttonControls
 )

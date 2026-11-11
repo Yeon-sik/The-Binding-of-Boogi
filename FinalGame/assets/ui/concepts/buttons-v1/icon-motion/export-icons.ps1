@@ -5,9 +5,8 @@ $atlas = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'atlas.json') -Raw | 
 $buttonAtlasPath = Join-Path $PSScriptRoot $atlas.buttonAtlas
 $buttonAtlas = Get-Content -LiteralPath $buttonAtlasPath -Raw | ConvertFrom-Json
 $scale = $buttonAtlas.previewScale
-if ($atlas.rows.Count -ne $buttonAtlas.buttons.Count -or
-    $atlas.loopDurationMs -ne $atlas.sequence.Count * $atlas.frameDurationMs) {
-    throw 'Icon rows or loop timing do not match the atlas.'
+if ($atlas.loopDurationMs -ne $atlas.sequence.Count * $atlas.frameDurationMs) {
+    throw 'Icon loop timing does not match the atlas.'
 }
 
 Add-Type -AssemblyName System.Drawing
@@ -28,10 +27,9 @@ $source = @(
 ) -join [Environment]::NewLine
 Add-Type -ReferencedAssemblies $references -TypeDefinition $source
 
-$icons = for ($row = 0; $row -lt $atlas.rows.Count; $row++) {
-    $icon = $atlas.rows[$row]
-    $button = $buttonAtlas.buttons[$row]
-    if ($icon.id -ne $button.id -or $button.position[0] % $scale -ne 0 -or $button.position[1] % $scale -ne 0) {
+$icons = foreach ($icon in $atlas.rows) {
+    $button = $buttonAtlas.buttons | Where-Object { $_.id -eq $icon.id }
+    if ($null -eq $button -or $button.position[0] % $scale -ne 0 -or $button.position[1] % $scale -ne 0) {
         throw "Invalid base sheet row or position for $($icon.id)."
     }
     $tint = $button.previewState
