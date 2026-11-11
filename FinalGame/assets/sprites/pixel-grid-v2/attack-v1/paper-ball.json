@@ -1,0 +1,75 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-crumpled-paper",
+  "frameWidth": 16,
+  "frameHeight": 16,
+  "anchor": [
+    8,
+    8
+  ],
+  "columns": 4,
+  "rows": 1,
+  "loop": true,
+  "frameDurationMs": 80,
+  "totalDurationMs": 320,
+  "quarterTurnDegrees": 90,
+  "image": "paper-ball.png",
+  "sheet": "paper-ball-sheet.png",
+  "preview": "paper-ball-preview.gif",
+  "throwPreview": "paper-throw-preview.gif",
+  "throwPreviewPlaybackRate": 0.5,
+  "sizePreview": "paper-ball-size-preview.png",
+  "sourceMaster": "source/paper-ball-master.grid.txt",
+  "sourceAuthor": "source/author-paper.ps1",
+  "paletteSymbols": "KNSHBFfbrRgmoc",
+  "frames": [
+    {
+      "index": 0,
+      "file": "paper-ball-0.png",
+      "source": "source/paper-ball-0.grid.txt",
+      "rect": {
+        "x": 0,
+        "y": 0,
+        "width": 16,
+        "height": 16
+      },
+      "durationMs": 80
+    },
+    {
+      "index": 1,
+      "file": "paper-ball-1.png",
+      "source": "source/paper-ball-1.grid.txt",
+      "rect": {
+        "x": 16,
+        "y": 0,
+        "width": 16,
+        "height": 16
+      },
+      "durationMs": 80
+    },
+    {
+      "index": 2,
+      "file": "paper-ball-2.png",
+      "source": "source/paper-ball-2.grid.txt",
+      "rect": {
+        "x": 32,
+        "y": 0,
+        "width": 16,
+        "height": 16
+      },
+      "durationMs": 80
+    },
+    {
+      "index": 3,
+      "file": "paper-ball-3.png",
+      "source": "source/paper-ball-3.grid.txt",
+      "rect": {
+        "x": 48,
+        "y": 0,
+        "width": 16,
+        "height": 16
+      },
+      "durationMs": 80
+    }
+  ]
+}

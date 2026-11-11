@@ -305,7 +305,6 @@
   "runtimeIntegration": "In-place movement art only. World speed, acceleration, body-ram attack, damage and collision are not implemented in this asset set.",
   "authoring": "source/author-frames.ps1",
   "sourcePrompt": "source/prompts.json",
-  "comparison": "detail-comparison.png",
   "anatomyReference": "source/rodent-reference.png",
   "frontPreview": "run-front-preview.gif",
   "frontPreviewCrop": {

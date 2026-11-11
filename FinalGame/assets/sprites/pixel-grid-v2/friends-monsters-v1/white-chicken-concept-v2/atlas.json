@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "id": "white-chicken-original-concept-v2",
+  "status": "front-design-review",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "facing": "front",
+  "frames": 1,
+  "anchor": [
+    32,
+    58
+  ],
+  "image": "front-64.png",
+  "preview": "front-8x.png",
+  "source": "source/front.grid.txt",
+  "reference": "concept-reference.png",
+  "imageGeneration": {
+    "mode": "built-in image_gen edit",
+    "prompt": "source/prompt.txt",
+    "identityReference": "source/first-concept.png",
+    "nativeScaleReference": "../03-white-chicken.png"
+  },
+  "nativeAuthoring": "Author directly on one64x64 grid. Preserve narrow head/neck, sewn/cloudy eyes, open mouth/teeth, bow, baton and legs. Redraw wing silhouettes, shoulder transitions, recessed curved folds and overlapping feather clusters with explicit native-pixel rows; do not downsample reference art.",
+  "paletteSymbols": "KNSHBFfbrRgmocEeVdltpu",
+  "additionalBoneColors": [
+    {
+      "symbol": "p",
+      "hex": "#C7C7BC"
+    },
+    {
+      "symbol": "u",
+      "hex": "#D9D6C9"
+    }
+  ],
+  "detailComparison": "reference-detail-comparison.png"
+}

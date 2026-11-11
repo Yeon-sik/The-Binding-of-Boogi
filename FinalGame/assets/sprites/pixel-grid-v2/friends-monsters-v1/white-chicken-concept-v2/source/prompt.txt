@@ -1,0 +1,15 @@
+Use case: identity-preserve / pixel-art enemy concept restoration.
+Input1 is the AUTHORITATIVE FIRST zombie white-chicken concept. Input2 is its existing native64x64 adaptation, useful only for game canvas, standing baseline and overall scale. Restore the original character's identity from Input1 rather than using the later broad human-skull redesign.
+Deliver ONE full-body directly FRONT-FACING idle sprite, centred with transparent background, clean deliberate square pixel art on a logical64x64 grid presented as a nearest-neighbor enlargement. Keep 4-6 logical pixels padding, ground at y58, slender dark bird legs and three-toed feet. No turnarounds, panels or labels.
+
+Critical identity restoration:
+- The head is a SMALL, NARROW, LONG EGG/PEAR-shaped head flowing into the long upright slightly crooked neck. Not a wide round human skull, not an ordinary cute farm-chicken head.
+- Viewer-left eye is SEALED with a legible jagged burgundy X stitch, inside a recessed gray socket.
+- Viewer-right eye is a LARGE ROUND DEAD CLOUDY IVORY eye with one tiny off-centre wine-red pupil, a dark navy ring and slate-gray lower socket. Exactly TWO eyes, no extra dots or eyebrows. Do not half-close this eye or replace it with a tiny slit.
+- Keep the original startling long crooked OPEN BLACK MOUTH hanging down the narrow head/upper neck, with TWO or THREE uneven chunky broken ivory teeth and a small muted-red wattle below. No normal pointed yellow beak, closed smile, friendly grin or small pursed mouth.
+- Preserve the small chipped upright red comb, dull gray-white plumage with a few connected olive/slate worn patches, neck stitch, drooping damaged feather tips, uneven navy-blue cloth bow tie with folds, plump round ragged feather body, small burgundy seam marks on lower wing and belly.
+- Viewer-left bent wing holds the SAME small cracked BLUE ROUND-TIPPED BATON on a short shaft. Separate shoulder, folded wing and grip clearly, physically connected. Viewer-right wing hangs down. No extra props or human hands.
+- Keep the original blank unsettling zombie-mascot stare and slumped asymmetric charm, rather than making it a friendly pet or a new skull monster.
+
+Render details as readable low-resolution clusters, not scatter or fuzzy texture: consistent1-2 native pixel navy contours, continuous neck volume, layered feather tips, clear socket rims, chipped teeth, bow fabric folds and one simple crack in the blue orb. Same pixel unit everywhere. Gray-white bone body rather than flesh-pink skin. Suggested palette: #0A0F1E #273152 #404D76 #7796C1 #A7BBD7 #FFEDD8 #DCC1AB #AF8B77 #A53C51 #6F2A3E #8B8996 #545265 #7F865C #35272F plus restrained bone gray #C7C7BC and #D9D6C9. Use only3-4 readable shade groups per material.
+No blur, antialiasing, smooth gradients, translucent edges, dithering, checker noise, floating specks, tiny high-resolution linework, ground shadow, scenery, UI, HSU, writing, other characters or new equipment. Keep the character visually faithful to Input1 and readable as one native64x64 game enemy.

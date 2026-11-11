@@ -23,6 +23,7 @@ Java 21·Swing 기반의 네트워크 협동 게임이다. 기본 v6 클라이�
 | `RoomClientPanel`, `RoomClientSession` | 기본 v6 인증·방 목록·생성·대기실과 요청·수신 상태 |
 | `RoomService`, `RoomRuntime`, `RoomCodec` | 인증 세션, 방 생성·정리, 방 실행 순서와 v6 전송 |
 | `ArenaRenderer` | v5의 캐릭터·적·총알·아이템 표현. 새 화면 디자인의 참고 코드 |
+| `BoogiSprites`, `PlayerAnimation`, `PlayerSpriteRenderer` | 상상부기 공통 후드·걷기/공격 합성·독립 재생 주기 |
 | `MovementInput`, `WorldPresentation` | 짧은 이동 입력 보관·화면 좌표 보간 |
 | `ConnectionSettings`, `NetworkSecurity`, `IdentityStorage`, `BoundedLineReader`, `RateLimiter` | 중앙 설정·영속 TLS identity·입력 제한 |
 | `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
@@ -48,6 +49,7 @@ A/B는 [M0 확정·작업 시작·기능별 모듈 검사 안내](docs/M0_HANDOF
 .\FinalGame\test\run-security.ps1
 .\FinalGame\test\run-prototype.ps1
 .\FinalGame\test\run-presentation.ps1
+.\FinalGame\test\run-player-animation.ps1
 ```
 
 기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 서버 identity 파일은 저장소에 포함하지 않는다.

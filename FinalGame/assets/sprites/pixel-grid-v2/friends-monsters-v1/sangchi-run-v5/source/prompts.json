@@ -3,7 +3,7 @@
   "mode": "built-in image_gen anatomy reference; fixed native-grid parts for final animation",
   "userRequest": "너무 쥐같지 않은데",
   "inputSprites": [
-    "../../sangchi-run-v4/run-right-1.png",
+    "v4-reference.png",
     "../../02-sangchi.png"
   ],
   "reference": "rodent-reference.png",
