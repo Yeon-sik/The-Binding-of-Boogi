@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-board-drawing-motion",
+  "status": "design-review",
+  "reference": "../buttons-v1/main-buttons-v1.png",
+  "scale": 3,
+  "frameSize": [46, 48],
+  "frameCount": 3,
+  "sequence": [0, 1, 2],
+  "frameDurationMs": 300,
+  "loopDurationMs": 900,
+  "sheet": "drawing-sheet.png",
+  "paperSheet": "paper-patches.png",
+  "paperTileSize": [138, 144],
+  "preview": "drawing-preview.gif",
+  "exporter": "export-drawings.ps1",
+  "drawings": [
+    {
+      "id": "school-sketch",
+      "label": "건물 스케치",
+      "screens": ["main", "login"],
+      "position": [57, 390],
+      "sourceInkBounds": [76, 410, 101, 95],
+      "paperInkCutoff": 137,
+      "palette": {"#": "#4C465C", "+": "#776772"},
+      "phase": 0,
+      "source": "school-sketch.grid.txt"
+    },
+    {
+      "id": "shell-sketch",
+      "label": "거북이 낙서",
+      "screens": ["main"],
+      "position": [543, 564],
+      "sourceInkBounds": [559, 567, 112, 137],
+      "paperInkCutoff": 183,
+      "palette": {"#": "#927671", "+": "#AD8D82"},
+      "phase": 2,
+      "source": "shell-sketch.grid.txt"
+    }
+  ]
+}

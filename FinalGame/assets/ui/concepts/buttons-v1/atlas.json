@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-menu-login-buttons-v1",
+  "status": "design-review",
+  "sheet": "button-sheet.png",
+  "illustrationMotion": "../drawing-motion-v1/atlas.json",
+  "cell": [140, 28],
+  "origin": [2, 2],
+  "states": ["normal", "focus", "pressed"],
+  "previewScale": 3,
+  "font": {
+    "file": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+    "family": "Galmuri11 Bold",
+    "sizePx": 12
+  },
+  "previews": {
+    "main": {"template": "../main-menu-v4-background.png", "output": "main-buttons-v1.png"},
+    "login": {"template": "../login-v1/login-v1.png", "output": "login-buttons-v1.png"}
+  },
+  "paperLayout": "../login-v1/layout.json",
+  "renderer": "render-buttons.ps1",
+  "buttons": [
+    {
+      "id": "create-room",
+      "label": "방 만들기",
+      "screen": "main",
+      "position": [237,366],
+      "width": 134,
+      "height": 23,
+      "tone": "paper",
+      "previewState": "focus",
+      "icon": ["...........", ".#####.....", ".#...#.....", ".#...#..#..", ".#...#..#..", ".#..#.#####", ".#...#..#..", ".#...#..#..", ".#...#.....", ".#####.....", "..........."]
+    },
+    {
+      "id": "join-room",
+      "label": "방 참가",
+      "screen": "main",
+      "position": [237,459],
+      "width": 134,
+      "height": 23,
+      "tone": "paper",
+      "previewState": "normal",
+      "icon": ["...........", ".....######", ".....#....#", "...#.#....#", "...##.....#", "#######...#", "...##.....#", "...#.#....#", ".....#....#", ".....######", "..........."]
+    },
+    {
+      "id": "settings",
+      "label": "설정",
+      "screen": "main",
+      "position": [237,555],
+      "width": 96,
+      "height": 20,
+      "tone": "paper",
+      "previewState": "normal",
+      "icon": ["....###....", ".##.###.##.", ".#########.", "..###.###..", "####...####", "###.....###", "####...####", "..###.###..", ".#########.", ".##.###.##.", "....###...."]
+    },
+    {
+      "id": "exit",
+      "label": "나가기",
+      "screen": "main",
+      "position": [237,639],
+      "width": 96,
+      "height": 20,
+      "tone": "paper",
+      "previewState": "normal",
+      "icon": ["...........", ".#####.....", ".#...#.....", ".#...#.##..", ".#.....###.", ".#..#######", ".#.....###.", ".#...#.##..", ".#...#.....", ".#####.....", "..........."]
+    },
+    {
+      "id": "login",
+      "label": "로그인",
+      "screen": "login",
+      "position": [237,636],
+      "width": 134,
+      "height": 20,
+      "tone": "wine",
+      "previewState": "normal",
+      "icon": ["...........", "...........", "..###......", ".##.##.....", ".#...#.....", ".##.#######", "..#########", ".......#.#.", ".......#...", "...........", "..........."]
+    },
+    {
+      "id": "signup",
+      "label": "회원가입",
+      "screen": "login",
+      "position": [300,702],
+      "width": 92,
+      "height": 18,
+      "tone": "paper",
+      "previewState": "normal",
+      "icon": ["...........", "..###......", ".#####.....", ".#####.....", "..###...#..", ".......###.", "..###...#..", ".#####.....", "#######....", "#######....", "..........."]
+    }
+  ]
+}

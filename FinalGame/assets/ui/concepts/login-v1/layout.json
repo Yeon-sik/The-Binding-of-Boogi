@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "screen": "login-design-v1",
+  "status": "static-design-review",
+  "canvas": [1672, 941],
+  "background": "../main-menu-v4-background.png",
+  "paperPatch": {"file":"source/paper-clean.png", "rect":[205,350,475,410]},
+  "output": "login-v1.png",
+  "renderer": "render-login.ps1",
+  "font": {
+    "file": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+    "family": "Galmuri11 Bold",
+    "nativeSizePx": 12,
+    "textRendering": "SingleBitPerPixelGridFit",
+    "bodyScale": 3,
+    "titleScale": 4,
+    "license": "../../../fonts/galmuri/OFL.md"
+  },
+  "controls": [
+    {"id":"title", "label":"로그인", "centerX":438, "y":352, "scale":4},
+    {"id":"username", "label":"아이디", "labelPosition":[243,414], "rect":[237,459,402,51], "placeholder":"아이디 입력", "focused":true},
+    {"id":"password", "label":"비밀번호", "labelPosition":[243,528], "rect":[237,573,402,51], "placeholder":"비밀번호 입력", "masked":true},
+    {"id":"submit", "label":"로그인", "rect":[237,648,402,60], "primary":true},
+    {"id":"signup", "label":"회원가입", "centerX":438, "y":723, "scale":3}
+  ],
+  "backgroundEditing": {"mode":"built-in image_gen edit", "prompt":"source/prompt.txt", "scope":"Only the blank paper patch is composited; the title, mascot and environment retain the original main-menu pixels."},
+  "implementationNote": "Static artwork for the in-progress username/password login and signup flow. No authentication or Java screen logic is modified."
+}
