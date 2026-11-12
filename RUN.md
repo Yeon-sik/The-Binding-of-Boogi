@@ -59,13 +59,23 @@ v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=mvp-1`, `LISTEN_PORT`, `SERVER
 
 ## Windows 배포본
 
+Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클라이언트-실행)의 주소, 외부 포트, 인증서 지문으로 생성한다.
+
+```powershell
+.\FinalGame\package.ps1 -Railway -Zip
+```
+
+명령행에서 지정한 `-ServerHost`, `-Port`, `-ServerFingerprint`가 우선하며, 그다음 `FinalGame/.env.railway.ps1`, 환경변수 순으로 읽는다. `-Railway`는 세 값이 모두 있어야 빌드를 시작한다. 접속 값을 직접 지정할 수도 있다.
+
 ```powershell
 .\FinalGame\package.ps1 -Zip -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
 ```
 
-이 값들은 생성한 클라이언트 런처의 JVM 옵션에 들어간다. 기본 생성물은 v6이며 참가자는 `GameClient.exe 실행 → 로그인 → 메인 메뉴 → 방 만들기 또는 방 참가`로 사용할 수 있다. 환경변수로 운영하려면 위 세 옵션을 생략하고 배포한다. 이미 런처에 넣은 JVM 설정은 환경변수보다 우선한다. host와 port는 GUI에서 변경할 수 있지만 지문은 GUI에서 편집하지 않는다. 기존 v5 배포본은 `package.ps1 -ProtocolVersion 5`로 생성한다.
+참가자는 `FinalGame/dist/`의 새 폴더에서 `GameClient.zip`을 받아 전체 압축을 풀고 `GameClient.exe`를 더블클릭한다. Java 설치나 터미널 설정 없이 로그인한 뒤 방을 만들거나 참가할 수 있다. `app/`, `runtime/`과 라이선스 파일을 같은 폴더에 둔다.
 
-출력은 `FinalGame/dist/`의 새 폴더다. 각 앱의 폴더 전체를 전달하고 `app/`, `runtime/`, 라이선스 파일을 유지한다. 수신 PC에는 Java 설치가 필요 없다. 기본 로컬 서버 identity는 배포 폴더와 독립적인 사용자 홈에 남으므로 앱을 교체해도 유지된다. 서버의 identity 폴더를 클라이언트 배포본에 포함하지 않는다.
+접속 값은 클라이언트 런처의 JVM 옵션에 들어가며 수신 PC의 환경변수보다 우선한다. 수신 PC의 환경변수를 사용하려면 `-Railway`와 접속 옵션을 생략한다. 주소와 포트는 로그인 화면의 설정에서 변경할 수 있다. 인증서 지문이 바뀌면 확인된 새 지문으로 패키지를 다시 생성한다. 기본 생성물은 v6이며 기존 v5 배포본은 `-ProtocolVersion 5`로 생성한다.
+
+로컬 서버는 `GameServer/GameServer.exe`를 더블클릭한다. 서버 콘솔에서 포트와 지문을 확인하고 `quit`로 종료한다. 기본 로컬 서버 identity는 사용자 홈에 저장된다. Railway에 접속할 참가자에게는 `GameClient.zip`만 전달하면 된다.
 
 ## 인증서와 프로토콜
 

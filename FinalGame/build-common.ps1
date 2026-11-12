@@ -47,6 +47,45 @@ function New-GameBuildDirectory { # 기존 출력과 겹치지 않는 작업 폴
     return $buildPath
 }
 
+function Get-GameRailwayClientSettings {
+    param([string]$ProjectRoot, [hashtable]$Overrides = @{})
+
+    $variableNames = [ordered]@{
+        ServerHost = 'NETWORK_GAME_HOST'
+        Port = 'NETWORK_GAME_PORT'
+        ServerFingerprint = 'NETWORK_GAME_SERVER_FINGERPRINT'
+    }
+    $originalValues = @{}
+    foreach ($name in $variableNames.Values) {
+        $originalValues[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
+
+    $configPath = Join-Path $ProjectRoot '.env.railway.ps1'
+    try {
+        if ($Overrides.Count -lt $variableNames.Count -and (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+            & $configPath | Out-Null
+        }
+        $settings = @{}
+        foreach ($option in $variableNames.Keys) {
+            $name = $variableNames[$option]
+            $value = if ($Overrides.ContainsKey($option)) { $Overrides[$option] } else { [Environment]::GetEnvironmentVariable($name) }
+            if ([string]::IsNullOrWhiteSpace($value)) { throw "Set $name in $configPath or the environment, or pass -$option." }
+            $settings[$option] = ([string]$value).Trim()
+        }
+        $port = 0
+        if (![int]::TryParse($settings.Port, [ref]$port) -or $port -lt 1 -or $port -gt 65535) {
+            throw 'NETWORK_GAME_PORT must be a whole number from 1 to 65535.'
+        }
+        $settings.Port = $port
+        return $settings
+    } finally {
+        foreach ($name in $originalValues.Keys) {
+            if ($null -eq $originalValues[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($name, $originalValues[$name]) }
+        }
+    }
+}
+
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
     param([string]$ProjectRoot)
     $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'GameDomainEvent',
