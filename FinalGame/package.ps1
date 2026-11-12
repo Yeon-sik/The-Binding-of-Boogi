@@ -7,10 +7,23 @@ param(
     [string]$ServerFingerprint,
     [ValidateSet('5', '6')]
     [string]$ProtocolVersion = '6',
-    [switch]$Zip
+    [switch]$Zip,
+    [switch]$Railway
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-common.ps1')
+$clientSettings = @{}
+foreach ($option in @('ServerHost', 'Port', 'ServerFingerprint')) {
+    if ($PSBoundParameters.ContainsKey($option)) { $clientSettings[$option] = $PSBoundParameters[$option] }
+}
+if ($Railway) { $clientSettings = Get-GameRailwayClientSettings -ProjectRoot $PSScriptRoot -Overrides $clientSettings }
+if ($clientSettings.ContainsKey('ServerHost') -and [Uri]::CheckHostName($clientSettings.ServerHost) -eq [UriHostNameType]::Unknown) {
+    throw 'ServerHost must be a hostname or IP address.'
+}
+if ($clientSettings.ContainsKey('ServerFingerprint') -and $clientSettings.ServerFingerprint -notmatch '\A[a-fA-F0-9]{64}\z') {
+    throw 'Expected a SHA-256 certificate fingerprint (64 hex characters).'
+}
+
 $packagingJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jar', 'jpackage', 'keytool') # Windows 실행 파일을 생성할 JDK다.
 $sqliteDriver = if ($ProtocolVersion -eq '6') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
 if (!$RuntimeHome) {
@@ -60,12 +73,9 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
     if ($application -eq 'GameServer') { $packageArgs += @('--win-console', '--java-options', "-Dnetworkgame.protocolVersion=$ProtocolVersion") }
     if ($application -eq 'GameClient') {
         if ($ProtocolVersion -eq '5') { $packageArgs += @('--arguments', '--legacy') }
-        if ($PSBoundParameters.ContainsKey('ServerHost')) { $packageArgs += @('--java-options', "-Dnetworkgame.host=$ServerHost") }
-        if ($PSBoundParameters.ContainsKey('Port')) { $packageArgs += @('--java-options', "-Dnetworkgame.port=$Port") }
-        if ($PSBoundParameters.ContainsKey('ServerFingerprint')) {
-            if ($ServerFingerprint -notmatch '^[a-fA-F0-9]{64}$') { throw 'Expected a SHA-256 certificate fingerprint (64 hex characters).' }
-            $packageArgs += @('--java-options', "-Dnetworkgame.fingerprint=$ServerFingerprint")
-        }
+        if ($clientSettings.ContainsKey('ServerHost')) { $packageArgs += @('--java-options', "-Dnetworkgame.host=$($clientSettings.ServerHost)") }
+        if ($clientSettings.ContainsKey('Port')) { $packageArgs += @('--java-options', "-Dnetworkgame.port=$($clientSettings.Port)") }
+        if ($clientSettings.ContainsKey('ServerFingerprint')) { $packageArgs += @('--java-options', "-Dnetworkgame.fingerprint=$($clientSettings.ServerFingerprint)") }
     }
     & (Join-Path $packagingJdk 'bin/jpackage.exe') @packageArgs
     if ($LASTEXITCODE -ne 0) { throw "$application packaging failed. Partial output remains at $distributionPath" }
