@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "id": "01-hansung-nyang-mouth-spit",
-  "name": "좀비 한성냥이 입으로 침 뱉기",
+  "name": "좀비 한성냥이 정면·위쪽 침 뱉기",
   "frameWidth": 64,
   "frameHeight": 64,
   "columns": 4,
@@ -104,25 +104,26 @@
           "durationMs": 180
         }
       ],
-      "fixedLowerBodyFromY": 44
+      "fixedLowerBodyFromY": 44,
+      "facing": "front"
     },
     {
       "direction": "left",
       "idle": "../hansung-nyang-walk-v1/idle-left.png",
       "preview": "attack-left.gif",
       "muzzle": [
-        18,
-        36
+        32,
+        37
       ],
       "aim": [
-        -1,
-        0
+        0,
+        1
       ],
       "mouthOccluded": false,
       "projectileBehindBody": false,
       "projectile": {
-        "file": "spit-left.png",
-        "source": "source/spit-left.grid.txt",
+        "file": "spit-front.png",
+        "source": "source/spit-front.grid.txt",
         "width": 16,
         "height": 16,
         "anchor": [
@@ -130,7 +131,7 @@
           8
         ],
         "sheetRect": {
-          "x": 16,
+          "x": 0,
           "y": 0,
           "width": 16,
           "height": 16
@@ -190,25 +191,26 @@
           "durationMs": 180
         }
       ],
-      "fixedLowerBodyFromY": 48
+      "fixedLowerBodyFromY": 41,
+      "facing": "front"
     },
     {
       "direction": "right",
       "idle": "../hansung-nyang-walk-v1/idle-right.png",
       "preview": "attack-right.gif",
       "muzzle": [
-        47,
-        36
+        32,
+        37
       ],
       "aim": [
-        1,
-        0
+        0,
+        1
       ],
       "mouthOccluded": false,
       "projectileBehindBody": false,
       "projectile": {
-        "file": "spit-right.png",
-        "source": "source/spit-right.grid.txt",
+        "file": "spit-front.png",
+        "source": "source/spit-front.grid.txt",
         "width": 16,
         "height": 16,
         "anchor": [
@@ -216,7 +218,7 @@
           8
         ],
         "sheetRect": {
-          "x": 32,
+          "x": 0,
           "y": 0,
           "width": 16,
           "height": 16
@@ -276,7 +278,8 @@
           "durationMs": 180
         }
       ],
-      "fixedLowerBodyFromY": 48
+      "fixedLowerBodyFromY": 41,
+      "facing": "front"
     },
     {
       "direction": "up",
@@ -302,7 +305,7 @@
           8
         ],
         "sheetRect": {
-          "x": 48,
+          "x": 16,
           "y": 0,
           "width": 16,
           "height": 16
@@ -362,7 +365,8 @@
           "durationMs": 180
         }
       ],
-      "fixedLowerBodyFromY": 48
+      "fixedLowerBodyFromY": 48,
+      "facing": "up"
     }
   ],
   "preview": {
@@ -390,7 +394,6 @@
       16,
       16
     ],
-    "margin": 4,
     "overviewScale": 3,
     "directionScale": 6,
     "durationsMs": [
@@ -405,8 +408,9 @@
       8,
       22
     ],
-    "loop": true
+    "loop": true,
+    "margin": 4
   },
-  "runtimeIntegration": "Art prototype only. Spawn one separate projectile on releaseFrame using muzzle and aim; do not spawn on every render tick. Damage, speed, range, collision and server behavior are not implemented here.",
+  "runtimeIntegration": "Select the animation by movement direction at attack start. Left and right use the lateral body from the first frame and the front mouth poses. Up uses the rear pose. Spawn one projectile at muzzle on releaseFrame and travel along aim.",
   "poseAuthor": "source/author-spit.ps1"
 }

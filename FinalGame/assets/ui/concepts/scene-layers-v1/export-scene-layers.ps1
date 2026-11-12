@@ -24,6 +24,12 @@ $paperPath = Join-Path (Split-Path -Parent $paperLayoutPath) $paperLayout.paperP
 $noteAtlasPath = Join-Path $PSScriptRoot $layout.notes
 $noteFolder = Split-Path -Parent $noteAtlasPath
 $noteAtlas = Get-Content -LiteralPath $noteAtlasPath -Raw | ConvertFrom-Json
+$entranceAtlasPath = Join-Path $PSScriptRoot $layout.entrance
+$entranceFolder = Split-Path -Parent $entranceAtlasPath
+$entranceAtlas = Get-Content -LiteralPath $entranceAtlasPath -Raw | ConvertFrom-Json
+$backdropColors = @($layout.backgroundGrid.palette.PSObject.Properties)
+$backdropSymbols = -join @($backdropColors | ForEach-Object Name)
+$backdropRgb = @($backdropColors | ForEach-Object { [Convert]::ToInt32($_.Value.TrimStart('#'), 16) })
 $wallColors = @($layout.wallRepair.palette.PSObject.Properties)
 $wallSymbols = -join @($wallColors | ForEach-Object Name)
 $wallRgb = @($wallColors | ForEach-Object { [Convert]::ToInt32($_.Value.TrimStart('#'), 16) })
@@ -44,24 +50,97 @@ public static class ExportBoogiScene
     public sealed class PixelLayer
     {
         public readonly Rectangle Bounds;
-        public readonly string Image;
-        public readonly int[] Pixels;
+        private readonly string imagePath;
+        private readonly int[] pixels, alpha;
 
-        public PixelLayer(string source, string image, int[] bounds, int[] anchor, string symbols, int[] colors)
+        public PixelLayer(string source, string image, int[] bounds, int[] anchor, string symbols, int[] colors,
+            int[] opacities)
         {
             Bounds = Rect(bounds);
-            Image = image;
-            Pixels = ReadGrid(source, Bounds, symbols, colors, true);
-            if (Array.IndexOf(Pixels, -1) < 0 || Array.TrueForAll(Pixels, pixel => pixel < 0))
-                throw new InvalidDataException("A paper or board layer must contain ink and transparency: " + source);
+            imagePath = image;
+            pixels = ReadGrid(source, Bounds, symbols, colors, true);
+            if (Array.IndexOf(pixels, -1) < 0 || Array.TrueForAll(pixels, pixel => pixel < 0))
+                throw new InvalidDataException("A layer must contain ink and transparency: " + source);
+            if (opacities.Length != 0)
+            {
+                if (opacities.Length != colors.Length || Array.Exists(opacities, value => value < 1 || value > 255))
+                    throw new InvalidDataException("Invalid opacity palette: " + source);
+                alpha = ReadGrid(source, Bounds, symbols, opacities, true);
+            }
             if (anchor.Length == 0) return;
             if (anchor.Length != 2 || !new Rectangle(0, 0, Bounds.Width, Bounds.Height).Contains(anchor[0], anchor[1]) ||
-                Pixels[anchor[1] * Bounds.Width + anchor[0]] < 0)
-                throw new InvalidDataException("The note anchor must land on its pin: " + source);
+                pixels[anchor[1] * Bounds.Width + anchor[0]] < 0)
+                throw new InvalidDataException("The anchor must land on the sprite: " + source);
+        }
+
+        public PixelLayer(string source, int[] position, int scale)
+        {
+            if (position.Length != 2 || scale < 1)
+                throw new InvalidDataException("Expected a layer position and positive integer scale: " + source);
+            using (var sprite = new Bitmap(source))
+            {
+                Bounds = new Rectangle(position[0], position[1], sprite.Width * scale, sprite.Height * scale);
+                pixels = new int[Bounds.Width * Bounds.Height];
+                alpha = new int[pixels.Length];
+                for (int y = 0; y < Bounds.Height; y++)
+                    for (int x = 0; x < Bounds.Width; x++)
+                    {
+                        Color color = sprite.GetPixel(x / scale, y / scale);
+                        int pixel = y * Bounds.Width + x;
+                        pixels[pixel] = color.A == 0 ? -1 : Rgb(color);
+                        alpha[pixel] = color.A;
+                    }
+            }
+        }
+
+        internal void Paint(int[] scene, Size size, int opacity = 255)
+        {
+            if (!new Rectangle(Point.Empty, size).Contains(Bounds))
+                throw new InvalidDataException("A layer leaves the canvas: " + (imagePath ?? "imported sprite"));
+            if (opacity == 0) return;
+            for (int y = 0; y < Bounds.Height; y++)
+                for (int x = 0; x < Bounds.Width; x++)
+                {
+                    int pixel = y * Bounds.Width + x;
+                    int rgb = pixels[pixel];
+                    if (rgb < 0) continue;
+                    int target = (Bounds.Y + y) * size.Width + Bounds.X + x;
+                    int amount = alpha == null ? opacity : alpha[pixel] * opacity / 255;
+                    scene[target] = amount == 255 ? rgb : Blend(scene[target], rgb, amount, 255);
+                }
+        }
+
+        internal int AddOpaqueColors(int[] palette, int count, int blackoutOpacity)
+        {
+            for (int pixel = 0; pixel < pixels.Length && count < palette.Length; pixel++)
+            {
+                if (pixels[pixel] < 0 || (alpha != null && alpha[pixel] != 255)) continue;
+                int color = Blend(pixels[pixel], 0, blackoutOpacity, 255);
+                if (Array.IndexOf(palette, color, 0, count) < 0)
+                    palette[count++] = color;
+            }
+            return count;
+        }
+
+        internal void Save()
+        {
+            if (imagePath == null)
+                throw new InvalidOperationException("An imported sprite has no output path.");
+            using (var sprite = new Bitmap(Bounds.Width, Bounds.Height, PixelFormat.Format32bppArgb))
+            {
+                for (int y = 0; y < Bounds.Height; y++)
+                    for (int x = 0; x < Bounds.Width; x++)
+                    {
+                        int pixel = y * Bounds.Width + x;
+                        if (pixels[pixel] < 0) continue;
+                        sprite.SetPixel(x, y, Color.FromArgb(alpha == null ? 255 : alpha[pixel], Opaque(pixels[pixel])));
+                    }
+                sprite.Save(imagePath, ImageFormat.Png);
+            }
         }
     }
 
-    private static int Blend(int first, int second, int amount, int total)
+    internal static int Blend(int first, int second, int amount, int total)
     {
         int rest = total - amount;
         int red = ((first >> 16) * rest + (second >> 16) * amount) / total;
@@ -168,25 +247,6 @@ public static class ExportBoogiScene
         return pixels;
     }
 
-    private static void PaintLayer(int[] scene, Size size, PixelLayer layer)
-    {
-        Rectangle bounds = layer.Bounds;
-        if (!new Rectangle(Point.Empty, size).Contains(bounds))
-            throw new InvalidDataException("A layer leaves the canvas: " + layer.Image);
-        using (var sprite = new Bitmap(bounds.Width, bounds.Height, PixelFormat.Format32bppArgb))
-        {
-            for (int y = 0; y < bounds.Height; y++)
-                for (int x = 0; x < bounds.Width; x++)
-                {
-                    int rgb = layer.Pixels[y * bounds.Width + x];
-                    if (rgb < 0) continue;
-                    sprite.SetPixel(x, y, Opaque(rgb));
-                    scene[(y + bounds.Y) * size.Width + x + bounds.X] = rgb;
-                }
-            sprite.Save(layer.Image, ImageFormat.Png);
-        }
-    }
-
     private static int ColorDistance(int first, int second)
     {
         int r = (first >> 16) - (second >> 16);
@@ -205,7 +265,7 @@ public static class ExportBoogiScene
         blue[bucket] += b;
     }
 
-    private static int[] BuildPalette(int[] background, int[] board, bool[] mask, int[] wallColors, int limit)
+    internal static int[] BuildPalette(int[] background, int[] board, bool[] mask, int[] wallColors, int limit)
     {
         const int buckets = 32 * 32 * 32;
         var count = new int[buckets];
@@ -275,32 +335,12 @@ public static class ExportBoogiScene
         return palette[best];
     }
 
-    private static int[] CleanBackdrop(int[] backdrop, Size size, int[] palette)
-    {
-        var raster = Array.ConvertAll(backdrop, rgb => Quantize(rgb, palette));
-        var clean = (int[])raster.Clone();
-        // Blend isolated low-contrast specks into the neighboring pixel cluster.
-        int w = size.Width;
-        for (int y = 1; y < size.Height - 1; y++)
-            for (int x = 1; x < w - 1; x++)
-            {
-                int i = y * w + x;
-                int north = raster[i - w], south = raster[i + w];
-                int west = raster[i - 1], east = raster[i + 1];
-                int majority = north;
-                if (north != south && west == east) majority = west;
-                int count = (north == majority ? 1 : 0) + (south == majority ? 1 : 0) +
-                    (west == majority ? 1 : 0) + (east == majority ? 1 : 0);
-                if (count >= 3 && ColorDistance(majority, raster[i]) <= 950) clean[i] = majority;
-            }
-        return clean;
-    }
-
     public static void Render(string referencePath, string paperPath, int[] paperRect, int[] nativeSize,
-        int[] previewSize, int scale, int paletteLimit, int backgroundPaletteLimit,
+        int[] previewSize, int scale, int paletteLimit,
         PixelLayer boardLayer, PixelLayer[] notes, int[] contourX, int[] contourY,
         string wallPath, int[] wallRect, int feather, int rightFadeEnd, string wallSymbols, int[] wallColors,
-        string backgroundPath, string previewPath, MenuTitleMotion title)
+        string backgroundGrid, string backgroundSymbols, int[] backgroundColors,
+        string backgroundPath, string previewPath, MenuTitleMotion title, MenuEntrance entrance)
     {
         var size = new Size(nativeSize[0], nativeSize[1]);
         var boardArea = boardLayer.Bounds;
@@ -308,7 +348,7 @@ public static class ExportBoogiScene
         var repairArea = Rect(wallRect);
         var wall = ReadGrid(wallPath, repairArea, wallSymbols, wallColors);
         if (contourX.Length != contourY.Length || contourX.Length < 3 || scale < 1 || feather < 1 ||
-            paletteLimit < wallColors.Length || backgroundPaletteLimit < wallColors.Length ||
+            paletteLimit < wallColors.Length ||
             !new Rectangle(Point.Empty, size).Contains(boardArea) ||
             previewSize[0] != size.Width * scale || previewSize[1] != size.Height * scale)
             throw new InvalidDataException("The layer geometry does not fit the menu canvas.");
@@ -382,14 +422,20 @@ public static class ExportBoogiScene
                 background[i] = Quantize(background[i], palette);
 
             int[] titleFrame = title.Export(background, mask, size, palette);
-            int[] backdropPalette = BuildPalette(background, null, null, wallColors, backgroundPaletteLimit);
-            background = CleanBackdrop(background, size, backdropPalette);
+            background = ReadGrid(backgroundGrid, new Rectangle(Point.Empty, size), backgroundSymbols, backgroundColors);
             for (int y = 0; y < size.Height; y++)
                 for (int x = 0; x < size.Width; x++)
                     backgroundImage.SetPixel(x, y, Opaque(background[y * size.Width + x]));
 
-            PaintLayer(background, size, boardLayer);
-            foreach (PixelLayer note in notes) PaintLayer(background, size, note);
+            entrance.Export(background, size);
+            entrance.PaintLit(background, size);
+            boardLayer.Save();
+            boardLayer.Paint(background, size);
+            foreach (PixelLayer note in notes)
+            {
+                note.Save();
+                note.Paint(background, size);
+            }
             for (int y = 0; y < preview.Height; y++)
                 for (int x = 0; x < preview.Width; x++)
                 {
@@ -406,16 +452,17 @@ public static class ExportBoogiScene
 
             backgroundImage.Save(backgroundPath, ImageFormat.Png);
             preview.Save(previewPath, ImageFormat.Png);
-            Console.WriteLine("PASS: " + size.Width + "x" + size.Height + " background, transparent wood board and " +
+            Console.WriteLine("PASS: " + size.Width + "x" + size.Height + " unlit background, separate character, lamp, board and " +
                 notes.Length + " note layers on an exact " + scale + "x grid.");
         }
     }
 }
 '@
 $titleSource = Get-Content -LiteralPath (Join-Path $titleFolder 'title-motion.cs') -Raw
+$entranceSource = Get-Content -LiteralPath (Join-Path $entranceFolder 'menu-entrance.cs') -Raw
 $gifSource = Get-Content -LiteralPath (Join-Path $PSScriptRoot '../animation-gif.cs') -Raw
 Add-Type -ReferencedAssemblies $sceneReferences -TypeDefinition (
-    @($sceneSource, $titleSource, $gifSource) -join [Environment]::NewLine
+    @($sceneSource, $titleSource, $entranceSource, $gifSource) -join [Environment]::NewLine
 )
 
 $titleLayers = foreach ($layer in $titleAtlas.layers) {
@@ -435,23 +482,43 @@ function New-MenuPixelLayer($layer, $folder, $palette) {
     $entries = @($palette.PSObject.Properties)
     $symbols = -join @($entries | ForEach-Object Name)
     $colors = [int[]]@($entries | ForEach-Object { [Convert]::ToInt32($_.Value.TrimStart('#'), 16) })
+    $opacities = [int[]]@(if ($null -ne $layer.opacity) {
+        foreach ($entry in $entries) { $layer.opacity.PSObject.Properties[$entry.Name].Value }
+    })
     [ExportBoogiScene+PixelLayer]::new(
         (Join-Path $folder $layer.source), (Join-Path $folder $layer.image),
-        [int[]]$layer.nativeBounds, [int[]]@($layer.anchor | Where-Object { $null -ne $_ }), $symbols, $colors
+        [int[]]$layer.nativeBounds, [int[]]@($layer.anchor | Where-Object { $null -ne $_ }), $symbols, $colors, $opacities
     )
 }
 $boardLayer = New-MenuPixelLayer $layout.board $PSScriptRoot $layout.board.palette
 $notes = foreach ($note in $noteAtlas.layers) {
     New-MenuPixelLayer $note $noteFolder $noteAtlas.palette
 }
+$lamps = foreach ($lamp in $entranceAtlas.lamps) {
+    New-MenuPixelLayer $lamp $entranceFolder $entranceAtlas.lampPalette
+}
+$phases = foreach ($frame in $entranceAtlas.frames) {
+    [MenuEntrance+Phase]::new($frame.lamp, $frame.glowOpacity, $frame.shadowOpacity, $frame.blackoutOpacity, $frame.durationMs)
+}
+$boogi = $entranceAtlas.boogi
+$entrance = [MenuEntrance]::new(
+    [ExportBoogiScene+PixelLayer]::new(
+        (Join-Path $entranceFolder $boogi.image), [int[]]$boogi.nativePosition, $boogi.scale
+    ),
+    (New-MenuPixelLayer $entranceAtlas.shadow $entranceFolder $entranceAtlas.shadow.palette),
+    (New-MenuPixelLayer $entranceAtlas.glow $entranceFolder $entranceAtlas.glow.palette),
+    [ExportBoogiScene+PixelLayer[]]$lamps, [MenuEntrance+Phase[]]$phases,
+    [int[]]$entranceAtlas.previewCrop, $entranceAtlas.previewScale, (Join-Path $entranceFolder $entranceAtlas.preview)
+)
 
 [ExportBoogiScene]::Render(
     (Join-Path $PSScriptRoot $layout.reference), $paperPath, [int[]]$paperLayout.paperPatch.rect,
-    [int[]]$layout.nativeCanvas, [int[]]$layout.previewCanvas, $layout.scale, $layout.paletteLimit, $layout.backgroundPaletteLimit,
+    [int[]]$layout.nativeCanvas, [int[]]$layout.previewCanvas, $layout.scale, $layout.paletteLimit,
     $boardLayer, [ExportBoogiScene+PixelLayer[]]$notes,
     [int[]]@($layout.board.contour | ForEach-Object { $_[0] }),
     [int[]]@($layout.board.contour | ForEach-Object { $_[1] }),
     (Join-Path $PSScriptRoot $layout.wallRepair.source), [int[]]$layout.wallRepair.nativeBounds,
     $layout.wallRepair.featherPixels, $layout.wallRepair.rightFadeEnd, $wallSymbols, [int[]]$wallRgb,
-    (Join-Path $PSScriptRoot $layout.background), (Join-Path $PSScriptRoot $layout.preview), $titleMotion
+    (Join-Path $PSScriptRoot $layout.backgroundGrid.source), $backdropSymbols, [int[]]$backdropRgb,
+    (Join-Path $PSScriptRoot $layout.background), (Join-Path $PSScriptRoot $layout.preview), $titleMotion, $entrance
 )

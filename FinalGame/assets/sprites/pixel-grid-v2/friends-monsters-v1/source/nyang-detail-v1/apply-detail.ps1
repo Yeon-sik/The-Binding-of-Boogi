@@ -6,6 +6,10 @@ using System;
 using System.IO;
 public static class DetailHansungNyangV1 {
     static readonly string[] Dirs={"front","left","right","up"};
+    static readonly string[] SideShoulders={
+        "KKdgggggrRgggKK",
+        "KlggggrRgggdKK"
+    };
     static char[,] Read(string path){var rows=File.ReadAllLines(path);if(rows.Length!=64)throw new Exception("Expected 64 rows");var a=new char[64,64];for(int y=0;y<64;y++){if(rows[y].Length!=64)throw new Exception("Expected 64 columns");for(int x=0;x<64;x++)a[x,y]=rows[y][x];}return a;}
     static void Save(char[,] a,string path){var rows=new string[64];for(int y=0;y<64;y++){var r=new char[64];for(int x=0;x<64;x++)r[x]=a[x,y];rows[y]=new string(r);}File.WriteAllLines(path,rows);}
     static bool Fur(char c){return "gmBHSodlt".IndexOf(c)>=0;}
@@ -161,18 +165,52 @@ public static class DetailHansungNyangV1 {
         var before=(char[,])target.Clone();
         for(int y=51;y<63;y++)for(int x=1;x<63;x++)if(before[x,y]!='.'&&(before[x-1,y]=='.'||before[x+1,y]=='.'||before[x,y-1]=='.'||before[x,y+1]=='.'))target[x,y]='K';
     }
+    static void FaceFront(char[,] pose,char[,] front,int direction,int dx,int dy){
+        const int headRows=40;
+        int headY=dy+1;
+        int shoulderY=headY+headRows;
+        for(int y=0;y<shoulderY;y++)
+            for(int x=0;x<64;x++)pose[x,y]='.';
+        for(int y=0;y<headRows;y++)
+            for(int x=1;x<63;x++)pose[x+dx,y+headY]=front[x,y];
+
+        // Move the chin and shoulders together so the neck stays two rows tall.
+        for(int row=0;row<SideShoulders.Length;row++){
+            int y=shoulderY+row;
+            for(int x=0;x<64;x++)pose[x,y]='.';
+            string ink=SideShoulders[row];
+            for(int x=0;x<ink.Length;x++){
+                int profileX=26+2*row+x;
+                int targetX=(direction==1?profileX:64-profileX)+dx;
+                pose[targetX,y]=ink[x];
+            }
+        }
+        BodyContour(pose);
+    }
     public static void Apply(string sourceDir){
         string root=Path.GetFullPath(Path.Combine(sourceDir,"..",".."));
+        var front=Master(Read(Path.Combine(sourceDir,"base","front.grid.txt")),0);
         for(int d=0;d<4;d++){
-            string direction=Dirs[d];var old=Read(Path.Combine(sourceDir,"base",direction+".grid.txt"));var detail=Master(old,d);
-            string idle=d==0?Path.Combine(root,"source","01-hansung-nyang.grid.txt"):Path.Combine(root,"hansung-nyang-walk-v1","source","idle-"+direction+".grid.txt");Save(detail,idle);
+            string direction=Dirs[d];
+            var detail=d==0?front:Master(Read(Path.Combine(sourceDir,"base",direction+".grid.txt")),d);
+            bool lateral=d==1||d==2;
+            string idle=d==0?Path.Combine(root,"source","01-hansung-nyang.grid.txt"):Path.Combine(root,"hansung-nyang-walk-v1","source","idle-"+direction+".grid.txt");
+            var idlePose=detail;
+            if(lateral){
+                idlePose=(char[,])detail.Clone();
+                FaceFront(idlePose,front,d,0,0);
+            }
+            Save(idlePose,idle);
             int[] wx=d==0||d==3?new[]{-1,0,1,0}:d==1?new[]{0,-1,0,1}:new[]{0,1,0,-1};int[] wy={0,1,0,1};
             for(int f=0;f<4;f++){
                 string path=Path.Combine(root,"hansung-nyang-walk-v1","source",direction+"-"+f+".grid.txt");var a=Read(path);
-                StampWalk(a,detail,wx[f],wy[f],d);Feet(a,54+wy[f]);Save(a,path);
+                StampWalk(a,detail,wx[f],wy[f],d);
+                Feet(a,54+wy[f]);
+                if(lateral)FaceFront(a,front,d,wx[f],wy[f]);
+                Save(a,path);
             }
         }
-        Console.WriteLine("Updated cat surfaces; unified front/profile torso proportions and contours across idles and walking poses.");
+        Console.WriteLine("Updated cat surfaces and matched the front head to the lateral shoulder motion.");
     }
 }
 '@

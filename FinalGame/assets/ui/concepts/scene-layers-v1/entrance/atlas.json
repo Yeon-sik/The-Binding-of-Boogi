@@ -1,0 +1,177 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-menu-blackout",
+  "loop": false,
+  "blackoutColor": "#000000",
+  "layerOrder": [
+    "dungeon-background",
+    "lamp-glow",
+    "boogi-shadow",
+    "boogi",
+    "lamp",
+    "menu",
+    "blackout"
+  ],
+  "boogi": {
+    "image": "../../../../sprites/pixel-grid-v2/boogi-idle-64.png",
+    "nativePosition": [
+      364,
+      148
+    ],
+    "scale": 2
+  },
+  "shadow": {
+    "source": "boogi-shadow.grid.txt",
+    "image": "boogi-shadow.png",
+    "nativeBounds": [
+      366,
+      258,
+      120,
+      22
+    ],
+    "palette": {
+      "a": "#101223",
+      "b": "#111324",
+      "c": "#0D1020"
+    },
+    "opacity": {
+      "a": 76,
+      "b": 130,
+      "c": 180
+    }
+  },
+  "glow": {
+    "source": "lamp-glow.grid.txt",
+    "image": "lamp-glow.png",
+    "nativeBounds": [
+      334,
+      13,
+      176,
+      294
+    ],
+    "palette": {
+      "a": "#DA9660",
+      "b": "#E2A066",
+      "c": "#EAA969",
+      "d": "#EDAC68",
+      "e": "#F5B770",
+      "f": "#FFD388",
+      "g": "#BA7B55",
+      "h": "#CC875A",
+      "i": "#D68D5B",
+      "j": "#DF9864",
+      "k": "#E9A66B"
+    },
+    "opacity": {
+      "a": 17,
+      "b": 31,
+      "c": 51,
+      "d": 76,
+      "e": 108,
+      "f": 147,
+      "g": 14,
+      "h": 26,
+      "i": 44,
+      "j": 64,
+      "k": 87
+    }
+  },
+  "lamps": [
+    {
+      "source": "lamp-on.grid.txt",
+      "image": "lamp-on.png",
+      "nativeBounds": [
+        403,
+        0,
+        34,
+        96
+      ],
+      "anchor": [
+        16,
+        0
+      ]
+    },
+    {
+      "source": "lamp-dim.grid.txt",
+      "image": "lamp-dim.png",
+      "nativeBounds": [
+        403,
+        0,
+        34,
+        96
+      ],
+      "anchor": [
+        16,
+        0
+      ]
+    },
+    {
+      "source": "lamp-off.grid.txt",
+      "image": "lamp-off.png",
+      "nativeBounds": [
+        403,
+        0,
+        34,
+        96
+      ],
+      "anchor": [
+        16,
+        0
+      ]
+    }
+  ],
+  "lampPalette": {
+    "a": "#0D1020",
+    "b": "#1B2034",
+    "c": "#2B3048",
+    "d": "#41445C",
+    "e": "#575064",
+    "f": "#7D6B74",
+    "g": "#5F473F",
+    "h": "#946340",
+    "i": "#BC7946",
+    "j": "#E39E58",
+    "k": "#F3C781",
+    "l": "#FFE6AE",
+    "m": "#FFF2D6",
+    "n": "#57474E",
+    "o": "#73594F",
+    "p": "#A17B54",
+    "q": "#C39964",
+    "r": "#35394C",
+    "s": "#53566A",
+    "t": "#767285",
+    "u": "#AC9D9F"
+  },
+  "frames": [
+    {
+      "lamp": 0,
+      "glowOpacity": 255,
+      "shadowOpacity": 255,
+      "blackoutOpacity": 0,
+      "durationMs": 620
+    },
+    {
+      "lamp": 1,
+      "glowOpacity": 88,
+      "shadowOpacity": 144,
+      "blackoutOpacity": 86,
+      "durationMs": 190
+    },
+    {
+      "lamp": 2,
+      "glowOpacity": 0,
+      "shadowOpacity": 58,
+      "blackoutOpacity": 255,
+      "durationMs": 330
+    }
+  ],
+  "previewCrop": [
+    325,
+    6,
+    210,
+    291
+  ],
+  "previewScale": 2,
+  "preview": "start-preview.gif"
+}

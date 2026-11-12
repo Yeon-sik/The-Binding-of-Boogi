@@ -8,8 +8,9 @@
   "previewCanvas": [1674, 942],
   "scale": 3,
   "paletteLimit": 96,
-  "backgroundPaletteLimit": 64,
   "background": "dungeon-background.png",
+  "backgroundGrid": {"source": "dungeon.grid.txt", "palette": {"0":"#8B7068","1":"#AD8D76","2":"#0B0D18","3":"#373247","a":"#0F111E","b":"#15182A","c":"#1B1F32","d":"#20253A","e":"#272C43","f":"#30364E","g":"#383D55","h":"#44485E","i":"#50516A","j":"#5D566D","k":"#101323","l":"#28243A","m":"#403246","n":"#554154","o":"#6E4E58","p":"#815E63","q":"#947D76","r":"#B49B84","s":"#6E6473","t":"#232A48","u":"#334062","v":"#45547C","w":"#677798","x":"#814454","y":"#A9615D","z":"#C5A68A"}},
+  "entrance": "entrance/atlas.json",
   "title": "title/atlas.json",
   "notes": "notes/atlas.json",
   "board": {
