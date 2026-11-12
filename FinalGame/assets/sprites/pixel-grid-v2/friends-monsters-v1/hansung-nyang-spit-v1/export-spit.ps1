@@ -33,48 +33,70 @@ public static class ZombieCatSpitV1 {
             }writer.Write((byte)0x3B);
         }
     }
-    static Bitmap Scene(Bitmap body,Bitmap blob,int[] muzzle,int frame){
+    static Bitmap Scene(Bitmap body,Bitmap blob,int[] muzzle,int frame,bool upward){
         const int bodyOffset=16;
         var scene=Canvas(96,96);
+        int distance=(frame==2?8:22)*(upward?-1:1);
+        int x=bodyOffset+muzzle[0]-blob.Width/2;
+        int y=bodyOffset+muzzle[1]+distance-blob.Height/2;
+        if(frame>=2&&upward)Place(scene,blob,x,y);
         Place(scene,body,bodyOffset,bodyOffset);
-        if(frame>=2){
-            int distance=frame==2?8:22;
-            int x=bodyOffset+muzzle[0]-blob.Width/2;
-            int y=bodyOffset+muzzle[1]+distance-blob.Height/2;
-            Place(scene,blob,x,y);
-        }
+        if(frame>=2&&!upward)Place(scene,blob,x,y);
         return scene;
     }
 
-    public static void Export(string root,int[] muzzle){
+    static void ExportDirection(string root,string direction,int row,Bitmap sheet,Bitmap[] overview,Bitmap blob,int[] muzzle){
         var scenes=new Bitmap[4];
         try{
-            using(var sheet=Canvas(256,64))
-            using(var blob=Read(Path.Combine(root,"source","spit-front.grid.txt"),16)){
-                Validate(blob,"spit-front",2);
-                blob.Save(Path.Combine(root,"spit-front.png"),ImageFormat.Png);
-                blob.Save(Path.Combine(root,"spit-projectiles.png"),ImageFormat.Png);
-                for(int f=0;f<scenes.Length;f++){
-                    string name="front-"+f;
-                    using(var sprite=Read(Path.Combine(root,"source",name+".grid.txt"),64)){
-                        Validate(sprite,name,4);
-                        sprite.Save(Path.Combine(root,name+".png"),ImageFormat.Png);
-                        Place(sheet,sprite,f*64,0);
-                        scenes[f]=Scene(sprite,blob,muzzle,f);
-                    }
+            for(int f=0;f<scenes.Length;f++){
+                string name=direction+"-"+f;
+                using(var sprite=Read(Path.Combine(root,"source",name+".grid.txt"),64)){
+                    Validate(sprite,name,4);
+                    sprite.Save(Path.Combine(root,name+".png"),ImageFormat.Png);
+                    Place(sheet,sprite,f*64,row*64);
+                    scenes[f]=Scene(sprite,blob,muzzle,f,direction=="up");
+                    Place(overview[f],scenes[f],4+(row%2)*96,4+(row/2)*96);
                 }
-                sheet.Save(Path.Combine(root,"attack-sheet.png"),ImageFormat.Png);
-                using(var large=Scale(sheet,4))large.Save(Path.Combine(root,"attack-sheet-4x.png"),ImageFormat.Png);
-                using(var large=Scale(blob,8))large.Save(Path.Combine(root,"spit-projectiles-8x.png"),ImageFormat.Png);
-                using(var release=Scale(scenes[2],3))release.Save(Path.Combine(root,"attack-release-preview.png"),ImageFormat.Png);
-                Gif(scenes,Path.Combine(root,"attack-preview.gif"),3);
-                Gif(scenes,Path.Combine(root,"attack-front.gif"),6);
             }
+            Gif(scenes,Path.Combine(root,"attack-"+direction+".gif"),6);
         }finally{
             foreach(var scene in scenes)if(scene!=null)scene.Dispose();
         }
-        Console.WriteLine("Exported four front-facing attack frames and one forward projectile.");
+    }
+
+    public static void Export(string root,string[] directions,int[] frontMuzzle,int[] upMuzzle){
+        var overview=new Bitmap[4];
+        try{
+            using(var sheet=Canvas(256,64*directions.Length))
+            using(var projectiles=Canvas(32,16))
+            using(var frontBlob=Read(Path.Combine(root,"source","spit-front.grid.txt"),16))
+            using(var upBlob=Read(Path.Combine(root,"source","spit-up.grid.txt"),16)){
+                Validate(frontBlob,"spit-front",2);
+                Validate(upBlob,"spit-up",2);
+                frontBlob.Save(Path.Combine(root,"spit-front.png"),ImageFormat.Png);
+                upBlob.Save(Path.Combine(root,"spit-up.png"),ImageFormat.Png);
+                Place(projectiles,frontBlob,0,0);
+                Place(projectiles,upBlob,16,0);
+                for(int f=0;f<overview.Length;f++)
+                    overview[f]=Canvas(200,8+96*((directions.Length+1)/2));
+                for(int row=0;row<directions.Length;row++){
+                    bool upward=directions[row]=="up";
+                    ExportDirection(root,directions[row],row,sheet,overview,upward?upBlob:frontBlob,upward?upMuzzle:frontMuzzle);
+                }
+                sheet.Save(Path.Combine(root,"attack-sheet.png"),ImageFormat.Png);
+                projectiles.Save(Path.Combine(root,"spit-projectiles.png"),ImageFormat.Png);
+                using(var large=Scale(sheet,4))large.Save(Path.Combine(root,"attack-sheet-4x.png"),ImageFormat.Png);
+                using(var large=Scale(projectiles,8))large.Save(Path.Combine(root,"spit-projectiles-8x.png"),ImageFormat.Png);
+                using(var release=Scale(overview[2],3))release.Save(Path.Combine(root,"attack-release-preview.png"),ImageFormat.Png);
+                Gif(overview,Path.Combine(root,"attack-preview.gif"),3);
+            }
+        }finally{
+            foreach(var scene in overview)if(scene!=null)scene.Dispose();
+        }
+        Console.WriteLine("Exported four motion rows, front and upward projectiles, and native-pixel previews.");
     }
 }
 '@
-[ZombieCatSpitV1]::Export($PSScriptRoot, [int[]]$catSpitAtlas.animations[0].muzzle)
+$front = $catSpitAtlas.animations | Where-Object direction -eq 'front'
+$up = $catSpitAtlas.animations | Where-Object direction -eq 'up'
+[ZombieCatSpitV1]::Export($PSScriptRoot, [string[]]$catSpitAtlas.animations.direction, [int[]]$front.muzzle, [int[]]$up.muzzle)

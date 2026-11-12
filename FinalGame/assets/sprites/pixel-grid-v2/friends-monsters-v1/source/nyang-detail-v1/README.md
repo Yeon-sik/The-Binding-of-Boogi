@@ -21,11 +21,11 @@
 | `../../01-hansung-nyang-body-comparison.png` | 왼쪽 이전 / 오른쪽 현재, 위 정면·아래 옆면의 몸통 비교 |
 | `../../01-hansung-nyang-front-arms-comparison.png` | 왼쪽 넓어진 몸통 / 오른쪽 몸통 축소·양팔 보정 |
 | `../../hansung-nyang-walk-v1/` | 갱신된 4방향 걷기·시트·GIF |
-| `../../hansung-nyang-spit-v1/` | 정면 입 공격 4프레임·시트·GIF |
+| `../../hansung-nyang-spit-v1/` | 좌우 몸통 자세와 위쪽 발사를 포함한 입 공격 시트·GIF |
 
 ## 도트 원본과 재출력
 
-기존 `source/01-hansung-nyang.grid.txt`, 걷기·입 공격 폴더의 `source/*.grid.txt`가 최종 편집 원본입니다. `base/`는 보강 전 4방향 대기 기준이며, `apply-detail.ps1`은 이를 기준으로 명암·무늬와 몸통 비율을 적용합니다. 좌우 이동에서는 정면 머리와 어깨를 걷기 좌표에 맞춰 함께 옮기고 턱 아래를 두 픽셀 행으로 잇습니다. `hansung-nyang-spit-v1/source/author-spit.ps1`은 정면 공격 4프레임을 갱신합니다. `body-before/`는 몸통 보정 전 비교용 정면·옆면 격자입니다. 기본 내보내기는 저장된 격자를 그대로 읽습니다.
+기존 `source/01-hansung-nyang.grid.txt`, 걷기·입 공격 폴더의 `source/*.grid.txt`가 최종 편집 원본입니다. `base/`는 보강 전 4방향 대기 기준이며, `apply-detail.ps1`은 이를 기준으로 명암·무늬와 몸통 비율을 적용합니다. 좌우 이동에서는 정면 머리와 어깨를 걷기 좌표에 맞춰 함께 옮기고 턱 아래를 두 픽셀 행으로 잇습니다. `hansung-nyang-spit-v1/source/author-spit.ps1`은 이동 방향별 공격 격자를 갱신합니다. `body-before/`는 몸통 보정 전 비교용 정면·옆면 격자입니다. 기본 내보내기는 저장된 격자를 그대로 읽습니다.
 
 프렌즈 폴더에서 다음 순서로 실행합니다.
 

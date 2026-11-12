@@ -10,15 +10,15 @@ public static class AuthorCatSpitConnectedV2 {
     static bool Edge(char[,] a,int x,int y){return a[x-1,y]=='.'||a[x+1,y]=='.'||a[x,y-1]=='.'||a[x,y+1]=='.';}
     static void Contour(char[,] a){int n=a.GetLength(0);var b=(char[,])a.Clone();for(int y=1;y<n-1;y++)for(int x=1;x<n-1;x++)if(b[x,y]!='.'&&Edge(b,x,y))a[x,y]='K';}
     static void Paint(char[,] a,int x,int y,string[] pattern){for(int yy=0;yy<pattern.Length;yy++)for(int xx=0;xx<pattern[yy].Length;xx++)if(pattern[yy][xx]!='.')a[x+xx,y+yy]=pattern[yy][xx];}
-    static void Mouth(char[,] a,int f){
+    static void Mouth(char[,] a,int f,int offsetY=0){
         var original=(char[,])a.Clone();
-        for(int y=32;y<38;y++)
+        for(int y=32+offsetY;y<38+offsetY;y++)
             for(int x=26;x<39;x++)
                 if(original[x,y]!='.'&&!Edge(original,x,y)&&"gdlmt".IndexOf(original[x,y])<0)
                     a[x,y]=Skin(original,x,y);
-        if(f==0)Paint(a,29,34,new[]{".KKKKK.","KccfFfK",".KKKKK."});
-        if(f==1)Paint(a,28,32,new[]{"..KKKKK..",".KfKcfFK.","KcccccccK","KccEEcccK",".KcEeEcK.","..KKKKK.."});
-        if(f==2)Paint(a,29,33,new[]{".KKKKK.","KfcccFK","KcEeeEK",".KEVeK.","..KKK.."});
+        if(f==0)Paint(a,29,34+offsetY,new[]{".KKKKK.","KccfFfK",".KKKKK."});
+        if(f==1)Paint(a,28,32+offsetY,new[]{"..KKKKK..",".KfKcfFK.","KcccccccK","KccEEcccK",".KcEeEcK.","..KKKKK.."});
+        if(f==2)Paint(a,29,33+offsetY,new[]{".KKKKK.","KfcccFK","KcEeeEK",".KEVeK.","..KKK.."});
     }
     static char Skin(char[,] a,int x,int y){
         for(int r=1;r<=4;r++)for(int j=-r;j<=r;j++)for(int i=-r;i<=r;i++){
@@ -27,30 +27,51 @@ public static class AuthorCatSpitConnectedV2 {
         }
         return 'g';
     }
-    static char[,] Pose(char[,] idle,int f){
-        if(f==3)return (char[,])idle.Clone();
-        var local=(char[,])idle.Clone();
-        Mouth(local,f);
-        int dy=f==2?1:-1;
-        const int headBottom=38,fixedLower=44;
+    static char[,] Lean(char[,] sprite,int dy,int headBottom,int fixedLower){
         var a=Blank(64);
         // Inverse integer sampling compresses/extends the neck without leaving empty rows.
         for(int y=0;y<64;y++){
             double weight=y<=headBottom?1:y>=fixedLower-1?0:(fixedLower-1-y)/(double)(fixedLower-1-headBottom);
             int sy=y-(int)Math.Round(dy*weight,MidpointRounding.AwayFromZero);
             if(sy<0||sy>=64)continue;
-            for(int x=0;x<64;x++)a[x,y]=local[x,sy];
+            for(int x=0;x<64;x++)a[x,y]=sprite[x,sy];
         }
         Contour(a);
-        for(int y=fixedLower;y<64;y++)for(int x=0;x<64;x++)if(a[x,y]!=idle[x,y])throw new Exception("Lower body changed in front-"+f);
+        for(int y=fixedLower;y<64;y++)for(int x=0;x<64;x++)if(a[x,y]!=sprite[x,y])throw new InvalidDataException("The lean moved a planted lower body.");
         return a;
+    }
+
+    static char[,] FrontPose(char[,] idle,int frame){
+        var pose=(char[,])idle.Clone();
+        if(frame==3)return pose;
+        Mouth(pose,frame);
+        return Lean(pose,frame==2?1:-1,38,44);
+    }
+
+    static char[,] SidePose(char[,] idle,int frame){
+        var pose=(char[,])idle.Clone();
+        if(frame==3)return pose;
+        // The lateral walk already uses the front head one row lower than front idle.
+        Mouth(pose,frame,1);
+        Contour(pose);
+        return pose;
     }
 
     public static void Make(string root){
         string target=Path.Combine(root,"hansung-nyang-spit-v1","source");
+        string walk=Path.Combine(root,"hansung-nyang-walk-v1","source");
         var idle=Read(Path.Combine(root,"source","01-hansung-nyang.grid.txt"));
-        for(int f=0;f<4;f++)Save(Pose(idle,f),Path.Combine(target,"front-"+f+".grid.txt"));
-        Console.WriteLine("Rebuilt four forward spit frames with planted feet.");
+        var left=Read(Path.Combine(walk,"idle-left.grid.txt"));
+        var right=Read(Path.Combine(walk,"idle-right.grid.txt"));
+        var up=Read(Path.Combine(walk,"idle-up.grid.txt"));
+        int[] upLean={1,2,-1,0};
+        for(int f=0;f<4;f++){
+            Save(FrontPose(idle,f),Path.Combine(target,"front-"+f+".grid.txt"));
+            Save(SidePose(left,f),Path.Combine(target,"left-"+f+".grid.txt"));
+            Save(SidePose(right,f),Path.Combine(target,"right-"+f+".grid.txt"));
+            Save(Lean(up,upLean[f],42,48),Path.Combine(target,"up-"+f+".grid.txt"));
+        }
+        Console.WriteLine("Rebuilt the front, lateral, and upward spit poses.");
     }
 }
 '@
