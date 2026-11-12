@@ -39,12 +39,79 @@ function Resolve-GameJdk { # 필요한 Java 도구가 설치된 JDK 경로를 �
     throw "A local JDK 21+ with $($RequiredTools -join ', ') is required. Pass -JdkHome explicitly; nothing is downloaded."
 }
 
+function Get-GameSqliteDriver {
+    param([string]$ProjectRoot)
+    $dependency = Get-Content -LiteralPath (Join-Path $ProjectRoot 'sqlite-jdbc.properties') -Raw | ConvertFrom-StringData
+    $cacheDirectory = Join-Path $ProjectRoot 'build/dependencies'
+    $driver = Join-Path $cacheDirectory 'sqlite-jdbc.jar'
+    if ((Test-Path -LiteralPath $driver -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash -eq $dependency.SQLITE_JDBC_SHA256) {
+        return $driver
+    }
+    New-Item -ItemType Directory -Path $cacheDirectory -Force | Out-Null
+    $download = Join-Path $cacheDirectory ("sqlite-" + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $dependency.SQLITE_JDBC_URL -OutFile $download -TimeoutSec 60
+        if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $dependency.SQLITE_JDBC_SHA256) {
+            throw 'SQLite JDBC download failed SHA-256 verification.'
+        }
+        Move-Item -LiteralPath $download -Destination $driver -Force
+    } finally {
+        if (Test-Path -LiteralPath $download -PathType Leaf) { Remove-Item -LiteralPath $download }
+    }
+    return $driver
+}
+
+function Get-GameServerClassPath {
+    param([string]$ProjectRoot, [string]$ClassesPath)
+    return ($ClassesPath, (Get-GameSqliteDriver -ProjectRoot $ProjectRoot) -join [IO.Path]::PathSeparator)
+}
+
 function New-GameBuildDirectory { # 기존 출력과 겹치지 않는 작업 폴더를 만든다.
     param([string]$ProjectRoot, [string]$Purpose)
     $name = '{0}-{1}-{2}' -f $Purpose, (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 8)) # 작업별 고유 이름이다.
     $buildPath = Join-Path (Join-Path $ProjectRoot 'build') $name # 이 작업이 소유하는 빌드 폴더다.
     New-Item -ItemType Directory -Path $buildPath -ErrorAction Stop | Out-Null
     return $buildPath
+}
+
+function Get-GameRailwayClientSettings {
+    param([string]$ProjectRoot, [hashtable]$Overrides = @{})
+
+    $variableNames = [ordered]@{
+        ServerHost = 'NETWORK_GAME_HOST'
+        Port = 'NETWORK_GAME_PORT'
+        ServerFingerprint = 'NETWORK_GAME_SERVER_FINGERPRINT'
+    }
+    $originalValues = @{}
+    foreach ($name in $variableNames.Values) {
+        $originalValues[$name] = [Environment]::GetEnvironmentVariable($name)
+    }
+
+    $configPath = Join-Path $ProjectRoot '.env.railway.ps1'
+    try {
+        if ($Overrides.Count -lt $variableNames.Count -and (Test-Path -LiteralPath $configPath -PathType Leaf)) {
+            & $configPath | Out-Null
+        }
+        $settings = @{}
+        foreach ($option in $variableNames.Keys) {
+            $name = $variableNames[$option]
+            $value = if ($Overrides.ContainsKey($option)) { $Overrides[$option] } else { [Environment]::GetEnvironmentVariable($name) }
+            if ([string]::IsNullOrWhiteSpace($value)) { throw "Set $name in $configPath or the environment, or pass -$option." }
+            $settings[$option] = ([string]$value).Trim()
+        }
+        $port = 0
+        if (![int]::TryParse($settings.Port, [ref]$port) -or $port -lt 1 -or $port -gt 65535) {
+            throw 'NETWORK_GAME_PORT must be a whole number from 1 to 65535.'
+        }
+        $settings.Port = $port
+        return $settings
+    } finally {
+        foreach ($name in $originalValues.Keys) {
+            if ($null -eq $originalValues[$name]) { Remove-Item -LiteralPath "Env:$name" -ErrorAction SilentlyContinue }
+            else { [Environment]::SetEnvironmentVariable($name, $originalValues[$name]) }
+        }
+    }
 }
 
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.

@@ -7,5 +7,6 @@ $testBuild = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'weekly-t
 $classes = Join-Path $testBuild 'classes'
 $checks = @('WeeklyGoalTest.java', 'GameModuleChecker.java', 'ProtocolTestSupport.java' | ForEach-Object { Join-Path $PSScriptRoot $_ })
 Invoke-GameCompile -JdkHome $testJdk -ProjectRoot $projectRoot -OutputPath $classes -ExtraSources $checks
-& (Join-Path $testJdk 'bin/java.exe') '-Djava.awt.headless=true' '-cp' $classes 'WeeklyGoalTest' $testBuild
+$serverClassPath = Get-GameServerClassPath -ProjectRoot $projectRoot -ClassesPath $classes
+& (Join-Path $testJdk 'bin/java.exe') '-Djava.awt.headless=true' '-cp' $serverClassPath 'WeeklyGoalTest' $testBuild
 if ($LASTEXITCODE -ne 0) { throw 'Weekly goal test failed.' }

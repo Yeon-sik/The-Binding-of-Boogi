@@ -12,7 +12,8 @@ $testSource = Join-Path $PSScriptRoot 'SecurityAcceptanceTest.java' # 현재 프
 if (!(Test-Path -LiteralPath $testSource -PathType Leaf)) { throw "Test source is missing: $testSource" }
 Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $projectRoot -OutputPath $classesPath -ExtraSources @($testSource, (Join-Path $PSScriptRoot 'ProtocolTestSupport.java'), (Join-Path $PSScriptRoot 'DeploymentAcceptanceTest.java'))
 $deploymentArtifacts = if ($ArtifactsPath) { $ArtifactsPath } else { $buildPath }
-& (Join-Path $resolvedJdk 'bin/java.exe') '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' '-cp' $classesPath 'DeploymentAcceptanceTest' $deploymentArtifacts
+$serverClassPath = Get-GameServerClassPath -ProjectRoot $projectRoot -ClassesPath $classesPath
+& (Join-Path $resolvedJdk 'bin/java.exe') '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' '-cp' $serverClassPath 'DeploymentAcceptanceTest' $deploymentArtifacts
 if ($LASTEXITCODE -ne 0) { throw 'Deployment acceptance test failed.' }
 $testArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', '-cp', $classesPath, 'SecurityAcceptanceTest') # 테스트 실행 인자다.
 if ($ArtifactsPath) { $testArgs += $ArtifactsPath }

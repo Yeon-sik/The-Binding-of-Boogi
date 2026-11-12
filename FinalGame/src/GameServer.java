@@ -5,6 +5,7 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.file.Path;
 import java.security.GeneralSecurityException;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -18,7 +19,16 @@ import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
 
 public final class GameServer implements AutoCloseable { // 접속자 상태를 관리하고 요청을 검증·배포하는 TLS 서버
-    private record Options(String bind, int port, int maxClients) { } // 실행 시 지정할 접속 주소·포트·인원 제한
+    private record Options(InetAddress address, int port, int maxClients) {
+        private Options {
+            if (port < 0 || port > 65535) {
+                throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
+            }
+            if (maxClients < 1 || maxClients > GameProtocol.MAX_CLIENTS) {
+                throw new IllegalArgumentException("최대 접속 인원은 1~" + GameProtocol.MAX_CLIENTS + "명입니다.");
+            }
+        }
+    }
 
     private final Map<ServerReceiver, PlayerState> players = new LinkedHashMap<>(); // 연결별 서버 확정 플레이어 상태
     private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
@@ -50,26 +60,24 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
 
     public GameServer(String bindAddress, int port, int maxClients, java.nio.file.Path identityDirectory,
             RoomService<?> roomService) throws IOException, GeneralSecurityException {
+        this(new Options(localAddress(bindAddress), port, maxClients), identityDirectory, roomService);
+    }
+
+    private GameServer(Options options, Path identityDirectory, RoomService<?> roomService)
+            throws IOException, GeneralSecurityException {
         this.identityDirectory = ConnectionSettings.validateIdentityDirectory(identityDirectory);
         this.roomService = roomService;
         world = roomService == null ? new GameWorld(this::broadcast) : null;
         gameLoop = new GameLoop(roomService == null ? this::updateGameState : roomService::tick, this::close);
-        InetAddress address = localAddress(bindAddress); // 명시적으로 선택한 이 PC의 접속 주소
-        if (port < 0 || port > 65535) {
-            throw new IllegalArgumentException("포트는 0~65535 범위여야 합니다.");
-        }
-        if (maxClients < 1 || maxClients > GameProtocol.MAX_CLIENTS) {
-            throw new IllegalArgumentException("최대 접속 인원은 1~" + GameProtocol.MAX_CLIENTS + "명입니다.");
-        }
         ServerSocket binding = null; // 생성 도중 실패하면 닫을 소켓
         try {
             NetworkSecurity.Identity identity = NetworkSecurity.createIdentity(this.identityDirectory); // 재시작해도 동일한 서버 identity
             fingerprint = identity.fingerprint();
-            permits = new Semaphore(maxClients);
+            permits = new Semaphore(options.maxClients());
             tlsSockets = identity.context().getSocketFactory();
             binding = new ServerSocket();
             listener = binding;
-            listener.bind(new InetSocketAddress(address, port), maxClients);
+            listener.bind(new InetSocketAddress(options.address(), options.port()), options.maxClients());
         } catch (IOException | GeneralSecurityException | RuntimeException e) {
             if (binding != null) { try { binding.close(); } catch (IOException failure) { e.addSuppressed(failure); } }
             throw e;
@@ -81,24 +89,25 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         ConsoleIO.configure();
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
         boolean v6 = ConnectionSettings.serverProtocolVersion().equals(RoomCodec.VERSION);
-        RoomService<?> rooms = v6 ? new RoomService<>(new AuthService(new MemoryUserStore()),
-                new MvpGameModule(), MvpGameModule.PLAN) : null;
-        try (GameServer game = new GameServer(options.bind(), options.port(), options.maxClients(),
-                ConnectionSettings.identityDirectory(), rooms)) {
+        Path identity = ConnectionSettings.identityDirectory();
+        Path accountDatabase = v6 ? ConnectionSettings.accountDatabase() : null;
+        try (SqliteUserStore accounts = v6 ? new SqliteUserStore(accountDatabase) : null;
+                GameServer game = new GameServer(options, identity, v6
+                        ? new RoomService<>(new AuthService(accounts), new MvpGameModule(), MvpGameModule.PLAN) : null)) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
                 System.out.println("연결 대기 중: " + game.port());
-                System.out.println("LISTENING=" + options.bind() + ":" + game.port());
+                System.out.println("LISTENING=" + options.address().getHostAddress() + ":" + game.port());
                 System.out.println("LISTEN_PORT=" + game.port());
                 System.out.println("PROTOCOL_VERSION=" + game.version());
-                if (v6) { System.out.println("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion()); }
+                if (v6) {
+                    System.out.println("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion());
+                    System.out.println("ACCOUNT_DB=" + accountDatabase);
+                }
                 System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
                 System.out.println("IDENTITY_DIR=" + game.identityDirectory);
                 System.out.println("REQUIRE_PERSISTENT_IDENTITY=" + ConnectionSettings.requirePersistentIdentity());
-                if (ConnectionSettings.requirePersistentIdentity()) {
-                    System.out.println("Persistent Volume at /data must be verified by the operator; mount detection is not performed.");
-                }
                 System.out.println("최대 " + options.maxClients() + "명 접속 가능. 종료: Ctrl+C");
                 ConsoleIO.startShutdownConsole(game::close);
                 game.serve();
@@ -437,7 +446,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         return address;
     }
 
-    private static Options parseOptions(String[] args) { // 기존 포트 인자와 명시적인 바인딩·인원 옵션 해석
+    private static Options parseOptions(String[] args) throws IOException { // 기존 포트 인자와 명시적인 바인딩·인원 옵션 해석
         boolean persistent = ConnectionSettings.requirePersistentIdentity();
         String bind = persistent ? "0.0.0.0" : "127.0.0.1";
         int port = ConnectionSettings.serverPort(); // 기본 게임 접속 포트
@@ -464,6 +473,6 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         if (persistent && (!bind.equals("0.0.0.0") || port < 1 || port > 65535)) {
             throw new IllegalArgumentException("Persistent identity mode requires 0.0.0.0 and a listen port from 1 to 65535");
         }
-        return new Options(bind, port, maxClients);
+        return new Options(localAddress(bind), port, maxClients);
     }
 }

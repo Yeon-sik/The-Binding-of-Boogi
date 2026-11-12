@@ -19,8 +19,11 @@ $resolvedJdk = Resolve-GameJdk -JdkHome $JdkHome
 $buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'run'
 $classesPath = Join-Path $buildPath 'classes'
 Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
-$runArgs = @('-Dfile.encoding=UTF-8', '-cp', $classesPath)
 $selectedProtocol = if ($PSBoundParameters.ContainsKey('ProtocolVersion')) { $ProtocolVersion } elseif ($Mode -eq 'console') { '5' } else { '6' }
+$classPath = if ($Mode -eq 'server' -and $selectedProtocol -eq '6') {
+    Get-GameServerClassPath -ProjectRoot $PSScriptRoot -ClassesPath $classesPath
+} else { $classesPath }
+$runArgs = @('-Dfile.encoding=UTF-8', '-cp', $classPath)
 if ($PSBoundParameters.ContainsKey('ServerHost')) { $runArgs += "-Dnetworkgame.host=$ServerHost" }
 if ($PSBoundParameters.ContainsKey('ServerFingerprint')) { $runArgs += "-Dnetworkgame.fingerprint=$ServerFingerprint" }
 if ($PSBoundParameters.ContainsKey('IdentityDirectory')) { $runArgs += "-Dnetworkgame.identityDir=$IdentityDirectory" }
