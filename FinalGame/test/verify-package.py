@@ -29,11 +29,15 @@ def main():
             assert set(normalized) == set(expected_files), "Archive file set differs from tested folder"
             for entry, path in zip(entries, normalized):
                 assert Path(path).name not in {"server.password", "identity.lock"}
+                assert not Path(path).name.startswith("accounts.db"), "Account database leaked into archive"
                 assert not path.endswith((".p12", ".pfx")), "Server private identity leaked into archive"
                 with archive.open(entry) as stream:
                     assert hashlib.file_digest(stream, "sha256").hexdigest() == digest(expected_files[path]), path
-        jars = list((distribution / name / "app").glob("*.jar"))
-        assert len(jars) == 1 and digest(jars[0]).upper() == metadata["jarSha256"].upper()
+        expected_jars = {"network-game.jar": metadata["jarSha256"].upper()}
+        if name == "GameServer" and metadata.get("sqliteJdbcSha256"):
+            expected_jars["sqlite-jdbc.jar"] = metadata["sqliteJdbcSha256"].upper()
+        jars = {path.name: digest(path).upper() for path in (distribution / name / "app").glob("*.jar")}
+        assert jars == expected_jars, "Packaged JAR files differ from build metadata"
         archives.append({"name": name + ".zip", "bytes": archive_path.stat().st_size,
                          "sha256": digest(archive_path), "verifiedFiles": len(entries)})
     report = {"result": "PASS", "sourceCount": len(metadata["sources"]),

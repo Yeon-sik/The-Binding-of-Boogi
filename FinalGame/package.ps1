@@ -12,6 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-common.ps1')
 $packagingJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jar', 'jpackage', 'keytool') # Windows 실행 파일을 생성할 JDK다.
+$sqliteDriver = if ($ProtocolVersion -eq '6') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
 if (!$RuntimeHome) {
     $installedRuntime = 'C:/Program Files/Android/Android Studio/jbr' # 이 개발 PC에 설치된 Java 21 런타임 후보이다.
     $RuntimeHome = if (Test-Path -LiteralPath (Join-Path $installedRuntime 'bin/keytool.exe')) { $installedRuntime } else { $packagingJdk }
@@ -39,11 +40,17 @@ $jarPath = Join-Path $inputPath 'network-game.jar' # 서버와 클라이언트�
 if ($LASTEXITCODE -ne 0) { throw 'JAR creation failed.' }
 
 foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으로 배포할 Windows 실행 파일을 만든다.
+    $applicationInput = $inputPath
+    if ($application -eq 'GameServer' -and $sqliteDriver) {
+        $applicationInput = Join-Path $buildPath 'server-input'
+        New-Item -ItemType Directory -Path $applicationInput | Out-Null
+        Copy-Item -LiteralPath $jarPath, $sqliteDriver -Destination $applicationInput
+    }
     $packageArgs = @(
         "-J-Djava.io.tmpdir=$javaTempPath",
         '-J-Dstdout.encoding=UTF-8', '-J-Dstderr.encoding=UTF-8',
         '--type', 'app-image', '--name', $application,
-        '--input', $inputPath, '--main-jar', 'network-game.jar', '--main-class', $application,
+        '--input', $applicationInput, '--main-jar', 'network-game.jar', '--main-class', $application,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
         '--app-version', '2.3.0', '--vendor', 'Network Game Project',
@@ -67,6 +74,10 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         if (!(Test-Path -LiteralPath (Join-Path $imagePath $expected) -PathType Leaf)) {
             throw "Missing packaged file: $application/$expected"
         }
+    }
+    if ($application -eq 'GameServer' -and $sqliteDriver -and
+        !(Test-Path -LiteralPath (Join-Path $imagePath 'app/sqlite-jdbc.jar') -PathType Leaf)) {
+        throw 'Missing packaged file: GameServer/app/sqlite-jdbc.jar'
     }
     & (Join-Path $imagePath 'runtime/bin/java.exe') -version
     if ($LASTEXITCODE -ne 0) { throw "$application bundled Java cannot start." }
@@ -96,6 +107,7 @@ $metadata = [ordered]@{
     runtimeRelease = $runtimeRelease.Trim()
     packagingJdkRelease = (Get-Content -LiteralPath (Join-Path $packagingJdk 'release') -Raw).Trim()
     jarSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash
+    sqliteJdbcSha256 = if ($sqliteDriver) { (Get-FileHash -LiteralPath $sqliteDriver -Algorithm SHA256).Hash } else { $null }
     sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.java' | Sort-Object Name | ForEach-Object {
         [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
     })

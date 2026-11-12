@@ -22,20 +22,45 @@ public final class WeeklyGoalTest {
         System.out.println("[PASS] v6 codec, canonical hash, duplicate, gap, tamper and checkpoint checks");
         Path work = Path.of(args[0]).toAbsolutePath();
         Path logFile = work.resolve("v6-server.log");
-        Process server = ProtocolTestSupport.launch(logFile, Map.of(
-                "NETWORK_GAME_PROTOCOL_VERSION", "6", "NETWORK_GAME_IDENTITY_DIR", work.resolve("identity").toString()),
-                List.of("-Djava.awt.headless=true"), "GameServer", "--port", "0", "--max-clients", "4");
+        Endpoint endpoint;
+        String account;
+        Process server = startServer(work, logFile);
         try {
-            Endpoint endpoint = awaitStartup(server, logFile);
+            endpoint = awaitStartup(server, logFile);
             rejectOldVersion(endpoint);
-            flow(endpoint);
-            server.getOutputStream().write("quit\n".getBytes(StandardCharsets.UTF_8));
-            server.getOutputStream().flush();
-            check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v6 server process shuts down cleanly");
+            account = flow(endpoint);
+            quitServer(server);
         } finally {
             if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
         }
+        Path restartLog = work.resolve("v6-restarted-server.log");
+        Process restarted = startServer(work, restartLog);
+        try {
+            Endpoint afterRestart = awaitStartup(restarted, restartLog);
+            check(endpoint.fingerprint().equals(afterRestart.fingerprint()), "TLS pin survives the process restart");
+            try (Client client = new Client(afterRestart)) {
+                check(account.equals(client.credentials("LOGIN", "first_user", "OK")),
+                        "login without signing up again returns the same account ID");
+                client.credentials("SIGNUP", "duplicate_user", "ACCOUNT_EXISTS");
+            }
+            quitServer(restarted);
+        } finally {
+            if (restarted.isAlive()) { restarted.destroyForcibly(); restarted.waitFor(5, TimeUnit.SECONDS); }
+        }
+        System.out.println("[PASS] SQLite account ID and TLS fingerprint survive a fresh server process");
         System.out.println("ALL WEEKLY GOAL TESTS PASSED (MVP game, pinned TLS, headless clients)");
+    }
+
+    private static Process startServer(Path work, Path log) throws IOException {
+        return ProtocolTestSupport.launch(log, Map.of(
+                "NETWORK_GAME_PROTOCOL_VERSION", "6", "NETWORK_GAME_DATA_DIR", work.toString()),
+                List.of("-Djava.awt.headless=true"), "GameServer", "--port", "0", "--max-clients", "4");
+    }
+
+    private static void quitServer(Process server) throws IOException, InterruptedException {
+        server.getOutputStream().write("quit\n".getBytes(StandardCharsets.UTF_8));
+        server.getOutputStream().flush();
+        check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v6 server process shuts down cleanly");
     }
 
     private static Endpoint awaitStartup(Process server, Path logFile) throws Exception {
@@ -62,11 +87,17 @@ public final class WeeklyGoalTest {
         return log.lines().filter(line -> line.startsWith(prefix)).findFirst().orElseThrow().substring(prefix.length());
     }
 
-    private static void flow(Endpoint server) throws Exception {
+    private static String flow(Endpoint server) throws Exception {
         try (Client one = new Client(server); Client two = new Client(server); Client other = new Client(server)) {
             check(!one.sessionId.equals(two.sessionId), "same PC receives separate sessions");
             one.request("LIST_ROOMS", "", "NOT_AUTHENTICATED");
             one.request("CREATE_ROOM", "|" + RoomCodec.base64("로그인 전 방".getBytes(StandardCharsets.UTF_8)), "NOT_AUTHENTICATED");
+            one.sendCredentials("SIGNUP", "duplicate_user");
+            two.sendCredentials("SIGNUP", "duplicate_user");
+            String firstSignup = one.awaitResult()[2];
+            String secondSignup = two.awaitResult()[2];
+            check(List.of(firstSignup, secondSignup).containsAll(List.of("OK", "ACCOUNT_EXISTS")),
+                    "two overlapping signups for one username create exactly one account");
             one.credentials("SIGNUP", "first_user", "OK");
             two.credentials("SIGNUP", "second_user", "OK");
             String account = one.credentials("LOGIN", "first_user", "OK");
@@ -126,6 +157,7 @@ public final class WeeklyGoalTest {
             one.await(() -> one.hasPhase(GameSnapshot.Phase.ABORTED, 1));
             check(one.count(GameDomainEvent.MatchAborted.class) == 1, "remaining player receives cancellation once");
             System.out.println("[PASS] room isolation, restart and leave cancellation over TLS");
+            return account;
         }
     }
 
@@ -231,8 +263,12 @@ public final class WeeklyGoalTest {
         }
 
         private String credentials(String command, String username, String status) throws IOException {
-            send(RoomCodec.credentials(command, ++id, username, PASSWORD));
+            sendCredentials(command, username);
             return result(status);
+        }
+
+        private void sendCredentials(String command, String username) throws IOException {
+            send(RoomCodec.credentials(command, ++id, username, PASSWORD));
         }
 
         private String request(String command, String fields, String status) throws IOException {
@@ -241,10 +277,16 @@ public final class WeeklyGoalTest {
         }
 
         private String result(String status) throws IOException {
+            String[] response = awaitResult();
+            check(response[2].equals(status), "expected " + status + ", got " + response[2]);
+            return response[3];
+        }
+
+        private String[] awaitResult() throws IOException {
             reply = null;
             await(() -> reply != null);
-            check(Long.parseLong(reply[1]) == id && reply[2].equals(status), "expected " + status + ", got " + reply[2]);
-            return reply[3];
+            check(Long.parseLong(reply[1]) == id, "result matches request ID");
+            return reply;
         }
 
         private void join(String roomId) throws IOException {

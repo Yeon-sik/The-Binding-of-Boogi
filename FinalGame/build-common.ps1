@@ -39,6 +39,34 @@ function Resolve-GameJdk { # 필요한 Java 도구가 설치된 JDK 경로를 �
     throw "A local JDK 21+ with $($RequiredTools -join ', ') is required. Pass -JdkHome explicitly; nothing is downloaded."
 }
 
+function Get-GameSqliteDriver {
+    param([string]$ProjectRoot)
+    $dependency = Get-Content -LiteralPath (Join-Path $ProjectRoot 'sqlite-jdbc.properties') -Raw | ConvertFrom-StringData
+    $cacheDirectory = Join-Path $ProjectRoot 'build/dependencies'
+    $driver = Join-Path $cacheDirectory 'sqlite-jdbc.jar'
+    if ((Test-Path -LiteralPath $driver -PathType Leaf) -and
+        (Get-FileHash -LiteralPath $driver -Algorithm SHA256).Hash -eq $dependency.SQLITE_JDBC_SHA256) {
+        return $driver
+    }
+    New-Item -ItemType Directory -Path $cacheDirectory -Force | Out-Null
+    $download = Join-Path $cacheDirectory ("sqlite-" + [guid]::NewGuid().ToString('N') + '.tmp')
+    try {
+        Invoke-WebRequest -UseBasicParsing -Uri $dependency.SQLITE_JDBC_URL -OutFile $download -TimeoutSec 60
+        if ((Get-FileHash -LiteralPath $download -Algorithm SHA256).Hash -ne $dependency.SQLITE_JDBC_SHA256) {
+            throw 'SQLite JDBC download failed SHA-256 verification.'
+        }
+        Move-Item -LiteralPath $download -Destination $driver -Force
+    } finally {
+        if (Test-Path -LiteralPath $download -PathType Leaf) { Remove-Item -LiteralPath $download }
+    }
+    return $driver
+}
+
+function Get-GameServerClassPath {
+    param([string]$ProjectRoot, [string]$ClassesPath)
+    return ($ClassesPath, (Get-GameSqliteDriver -ProjectRoot $ProjectRoot) -join [IO.Path]::PathSeparator)
+}
+
 function New-GameBuildDirectory { # 기존 출력과 겹치지 않는 작업 폴더를 만든다.
     param([string]$ProjectRoot, [string]$Purpose)
     $name = '{0}-{1}-{2}' -f $Purpose, (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 8)) # 작업별 고유 이름이다.

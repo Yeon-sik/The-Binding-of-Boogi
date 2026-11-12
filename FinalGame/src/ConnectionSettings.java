@@ -63,10 +63,21 @@ public final class ConnectionSettings {
         return resolved;
     }
 
+    private static Path dataDirectory() {
+        return Path.of(value("networkgame.dataDir", "NETWORK_GAME_DATA_DIR", requirePersistentIdentity()
+                ? "/data" : Path.of(System.getProperty("user.home"), ".network-game").toString()));
+    }
+
     public static Path identityDirectory() {
-        String data = value("networkgame.dataDir", "NETWORK_GAME_DATA_DIR", requirePersistentIdentity()
-                ? "/data" : Path.of(System.getProperty("user.home"), ".network-game").toString());
         return validateIdentityDirectory(Path.of(value("networkgame.identityDir", "NETWORK_GAME_IDENTITY_DIR",
-                Path.of(data, "server-identity").toString())));
+                dataDirectory().resolve("server-identity").toString())));
+    }
+
+    static Path accountDatabase() {
+        Path directory = dataDirectory().toAbsolutePath().normalize();
+        if (requirePersistentIdentity() && !directory.equals(Path.of("/data").toAbsolutePath().normalize())) {
+            throw new IllegalArgumentException("Persistent account storage requires /data");
+        }
+        return directory.resolve("accounts/accounts.db");
     }
 }

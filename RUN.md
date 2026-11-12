@@ -20,7 +20,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 
 기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v6**다. 첫 화면에서 회원가입하거나 로그인하면 설정된 서버에 연결한다. 로그인 화면의 **설정**에서 주소와 포트를 확인할 수 있다. 로그인 후 메인에서 **방 만들기**나 **방 참가**를 선택한다. 두 창에서 서로 다른 계정으로 같은 방에 들어가 준비한다. 방을 만들면 생성자가 자동 입장한다. WASD로 이동하고 방향키로 공격한다. 생성 방은 마지막 참가자가 나가면 제거된다.
 
-계정은 서버 실행 중 메모리에 유지된다. v6는 기본 2스테이지 전투를 실행한다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
+v6 계정은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 서버를 다시 실행해도 같은 계정으로 로그인할 수 있다. v6는 기본 2스테이지 전투를 실행한다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
 
 | 값 | 환경변수 | JVM property | 기본값 |
 |---|---|---|---|
@@ -35,7 +35,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 
 중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 클라이언트의 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때만 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`의 GUI·서버는 기본 v6이며 `-ProtocolVersion 5`로 기존 v5를 명시할 수 있다. 콘솔 모드는 v5 전용이다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
 
-로컬 개발에서는 운영 확인값을 설정할 필요가 없으며 사용자 홈이나 테스트용 디렉터리를 사용할 수 있다. `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`를 지정하면 identity는 `/data/server-identity`만 허용하고 서버는 `0.0.0.0`으로 실행한다. Railway 환경에서는 이 값이 필수이며 오타·누락·잘못된 경로는 시작 실패로 처리한다. 이 값은 Volume 자동 탐지가 아니므로 `/data`의 실제 Persistent Volume 연결은 사람이 확인해야 한다. 자세한 운영 절차는 [RAILWAY.md](RAILWAY.md)를 따른다.
+로컬 개발에서는 운영 확인값을 설정할 필요가 없으며 사용자 홈이나 테스트용 디렉터리를 사용할 수 있다. `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`를 지정하면 identity는 `/data/server-identity`만 허용하고 서버는 `0.0.0.0`으로 실행한다. Railway 환경에서는 이 값이 필수이며 오타·누락·잘못된 경로는 시작 실패로 처리한다. Docker 시작 스크립트는 실제 `/data` 마운트가 있는지 검사한다. 자세한 운영 절차는 [RAILWAY.md](RAILWAY.md)를 따른다.
 
 ```powershell
 .\FinalGame\run.ps1 -Mode client -ServerHost '<host>.proxy.rlwy.net' -Port 12345 -ServerFingerprint '<지문>'
@@ -55,7 +55,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 .\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=mvp-1`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. Eclipse에서 `GameServer`와 `GameClient`의 main을 직접 실행해도 기본 v6다. v5 GUI의 직접 실행 옵션은 `GameClient --legacy`이며, 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다. v6 개발 중에는 같은 버전의 서버와 클라이언트를 함께 사용한다.
+v6 서버는 `PROTOCOL_VERSION=6`, `RULES_VERSION=mvp-1`, `ACCOUNT_DB`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v6 `GameServer`를 직접 실행하려면 스크립트가 받은 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 실행 구성의 클래스패스에 추가한다. `GameClient`의 기본은 v6이며 v5 GUI의 직접 실행 옵션은 `GameClient --legacy`다. v5 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다.
 
 ## Windows 배포본
 

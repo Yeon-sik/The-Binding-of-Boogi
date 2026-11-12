@@ -1,3 +1,4 @@
+import java.io.UncheckedIOException;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -94,6 +95,9 @@ public final class RoomService<S> {
             }
         } catch (IllegalArgumentException e) {
             session.result(request.id(), "BAD_ARGUMENT");
+        } catch (UncheckedIOException e) {
+            LOG.log(System.Logger.Level.WARNING, e.getMessage());
+            session.result(request.id(), "INTERNAL_ERROR");
         }
     }
 

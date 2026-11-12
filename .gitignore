@@ -19,6 +19,7 @@ __pycache__/
 server-identity/
 server.password
 identity.lock
+accounts.db*
 # 이전 버전에서 남은 로컬 비밀 파일도 추적하지 않음
 approved-devices/
 *.ngdevice

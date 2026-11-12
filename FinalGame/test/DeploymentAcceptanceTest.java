@@ -72,6 +72,14 @@ public final class DeploymentAcceptanceTest {
         rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "7", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NETWORK_GAME_PROTOCOL_VERSION", "GameServer");
         check(!Files.exists(unexpected), "invalid configuration must fail before creating an identity directory");
+        Path damagedRoot = root.resolve("damaged-accounts");
+        Path damagedDatabase = damagedRoot.resolve("accounts/accounts.db");
+        Files.createDirectories(damagedDatabase.getParent());
+        Files.writeString(damagedDatabase, "invalid SQLite file");
+        rejected(root, Map.of("NETWORK_GAME_DATA_DIR", damagedRoot.toString()), List.of(),
+                "SQLite account database", "GameServer", "--port", "0");
+        check(Files.readString(damagedDatabase).equals("invalid SQLite file"),
+                "a damaged account database must not be overwritten");
         System.out.println("[PASS] missing/false/malformed acknowledgement, wrong paths, bind and port fail before identity creation");
     }
 
@@ -83,7 +91,8 @@ public final class DeploymentAcceptanceTest {
         Path identity = root.resolve("local-identity");
         Path output = root.resolve("server.log");
         Process process = ProtocolTestSupport.launch(output, Map.of("PORT", Integer.toString(port),
-                "NETWORK_GAME_IDENTITY_DIR", identity.toString()), List.of("-Dnetworkgame.listenPort=1"),
+                "NETWORK_GAME_IDENTITY_DIR", identity.toString(), "NETWORK_GAME_DATA_DIR", root.toString()),
+                List.of("-Dnetworkgame.listenPort=1"),
                 "GameServer", "--port", "0");
         try {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);

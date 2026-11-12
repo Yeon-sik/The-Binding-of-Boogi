@@ -2,6 +2,7 @@
 !Dockerfile
 !FinalGame/
 FinalGame/*
+!FinalGame/sqlite-jdbc.properties
 !FinalGame/src/
 !FinalGame/src/*.java
 !deploy/
