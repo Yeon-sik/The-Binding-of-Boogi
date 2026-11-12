@@ -1,21 +1,25 @@
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
+import java.awt.Component;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
-import java.awt.Font;
-import java.awt.GridLayout;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
+import java.awt.Rectangle;
+import java.awt.Window;
 import java.awt.event.ActionEvent;
+import java.awt.event.FocusAdapter;
+import java.awt.event.FocusEvent;
+import java.awt.event.HierarchyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
+import java.awt.event.WindowEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
-import javax.swing.Box;
-import javax.swing.BoxLayout;
-import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -26,59 +30,65 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.ListSelectionModel;
+import javax.swing.SwingConstants;
 import javax.swing.SwingUtilities;
+import javax.swing.Timer;
+import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 
-/** 로그인 → 방 찾기·생성 → 대기실. 서버 확정 상태만 표시한다. */
+/** 타이틀·로그인·방 목록·대기실을 서버가 확정한 v6 상태에 연결한다. */
 public final class RoomClientPanel extends JPanel {
     private static final long serialVersionUID = 1L;
-    private static final Color BACKGROUND = new Color(15, 23, 42);
-    private static final Color SURFACE = new Color(30, 41, 59);
-    private static final Color TEXT = new Color(226, 232, 240);
-    private static final Color MUTED = new Color(166, 181, 202);
-    private static final Color ACCENT = new Color(45, 212, 191);
-    private static final Color ERROR = new Color(253, 164, 175);
-    private static final Font BODY = new Font("Malgun Gothic", Font.PLAIN, 14);
+    private static final Color ERROR = new Color(0xFFB6BA);
+
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, GAME }
+    private enum AuthAction { LOGIN, SIGNUP }
 
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
-    private final JPanel gamePage = transparent(new BorderLayout(0, 12));
-    private final JLabel heading = label("서버 연결", 27, TEXT);
-    private final JLabel connectionLabel = label("", 13, MUTED);
-    private final JTextArea status = description("", TEXT);
-    private final JTextField hostField = field("serverHost", 24);
-    private final JTextField portField = field("serverPort", 6);
-    private final JButton connectButton = button("연결", "connect", true);
-    private final JButton disconnectButton = button("연결 종료", "disconnect", false);
-    private final JTextField usernameField = field("username", 24);
-    private final JPasswordField passwordField = new JPasswordField(24);
-    private final JButton loginButton = button("로그인", "login", true);
-    private final JButton signupButton = button("회원가입", "signup", false);
-    private final JTextField searchField = field("roomSearch", 22);
-    private final JTextField roomNameField = field("roomName", 24);
-    private final JButton refreshButton = button("새로고침", "refreshRooms", false);
-    private final JButton createButton = button("방 만들기", "createRoom", false);
-    private final JButton joinButton = button("선택한 방 입장", "joinRoom", true);
+    private final transient Timer animation = new Timer(70, event -> content.repaint());
+    private final JTextArea status = new JTextArea(2, 1);
+    private final JTextField hostField = field("serverHost");
+    private final JTextField portField = field("serverPort");
+    private final JTextField usernameField = field("username");
+    private final JPasswordField passwordField = new JPasswordField();
+    private final JTextField searchField = field("roomSearch");
+    private final JTextField roomNameField = field("roomName");
+    private final RoomMenuArt.MenuButton startCreate = button("방 만들기", "startCreate", false, RoomMenuArt.Button.CREATE);
+    private final RoomMenuArt.MenuButton startJoin = button("방 참가", "startJoin", false, RoomMenuArt.Button.ROOMS);
+    private final RoomMenuArt.MenuButton settings = button("설정", "settings", false, RoomMenuArt.Button.SETTINGS);
+    private final RoomMenuArt.MenuButton exit = button("나가기", "exit", false, RoomMenuArt.Button.EXIT);
+    private final RoomMenuArt.MenuButton connectButton = button("연결", "connect", true, null);
+    private final RoomMenuArt.MenuButton disconnectButton = button("연결 종료", "disconnect", true, null);
+    private final RoomMenuArt.MenuButton settingsDisconnect = button("연결 종료", "settingsDisconnect", true, RoomMenuArt.Button.DISCONNECT);
+    private final RoomMenuArt.MenuButton loginButton = button("로그인", "login", true, RoomMenuArt.Button.LOGIN);
+    private final RoomMenuArt.MenuButton signupButton = button("회원가입", "signup", false, RoomMenuArt.Button.SIGNUP);
+    private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", false, null);
+    private final RoomMenuArt.MenuButton createButton = button("만들기", "createRoom", true, null);
+    private final RoomMenuArt.MenuButton joinButton = button("입장", "joinRoom", true, RoomMenuArt.Button.JOIN);
+    private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
+    private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
+    private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
     private final RoomTableModel roomModel = new RoomTableModel();
-    private final JTable roomTable = new JTable(roomModel);
-    private final JLabel roomCount = label("", 13, MUTED);
-    private final JLabel emptyRooms = label("", 14, MUTED);
-    private final JLabel lobbyTitle = label("", 23, TEXT);
-    private final JLabel lobbyCount = label("", 16, ACCENT);
-    private final JLabel[] memberLabels = {label("", 17, TEXT), label("", 17, TEXT)};
-    private final JLabel[] readyLabels = {label("", 15, MUTED), label("", 15, MUTED)};
-    private final JLabel gameStatus = label("", 17, TEXT);
-    private final JTextArea lobbyHint = description("", MUTED);
-    private final JButton readyButton = button("준비", "ready", true);
-    private final JButton leaveButton = button("방 나가기", "leaveRoom", false);
-    private final JButton leaveGameButton = button("방 나가기", "leaveGame", false);
+    private final JTable roomTable = new RoomTable();
+    private final JLabel roomCount = label("", 9, RoomMenuArt.MUTED, SwingConstants.LEFT);
+    private final JLabel emptyRooms = label("", 10, RoomMenuArt.MUTED, SwingConstants.CENTER);
+    private final JLabel authNotice = label("", 10, RoomMenuArt.WINE, SwingConstants.CENTER);
+    private final JLabel lobbyTitle = label("", 14, RoomMenuArt.INK, SwingConstants.CENTER);
+    private final JLabel lobbyName = label("", 9, RoomMenuArt.MUTED, SwingConstants.CENTER);
+    private final JLabel gameStatus = label("", 10, RoomMenuArt.MUTED, SwingConstants.CENTER);
+    private final MemberSlot selfSlot = new MemberSlot("나");
+    private final MemberSlot teamSlot = new MemberSlot("팀원");
     private transient RoomClientSession.View current;
+    private Page activePage;
+    private AuthAction recentAuth;
+    private AuthAction authAfterConnect;
     private String screenRoom;
     private transient LobbySnapshot screenLobby;
     private transient VerifiedSnapshot screenGame;
@@ -86,56 +96,53 @@ public final class RoomClientPanel extends JPanel {
     public RoomClientPanel(String host, int port, String fingerprint) { this(host, port, fingerprint, null); }
 
     public RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen) {
-        super(new BorderLayout(0, 22));
+        super(new BorderLayout());
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
         session = new RoomClientSession(this::render);
-        setBackground(BACKGROUND);
-        setBorder(BorderFactory.createEmptyBorder(28, 32, 24, 32));
-        setPreferredSize(new Dimension(980, 720));
+        setBackground(RoomMenuArt.BACKGROUND);
+        setPreferredSize(new Dimension(1120, 672));
         hostField.setText(host);
         portField.setText(Integer.toString(port));
         passwordField.setName("password");
         styleField(passwordField);
         status.setName("status");
+        status.setFont(RoomMenuArt.FONT.deriveFont(14f));
+        status.setBackground(RoomMenuArt.BACKGROUND);
+        status.setBorder(BorderFactory.createEmptyBorder(3, 18, 6, 18));
+        status.setLineWrap(true);
+        status.setWrapStyleWord(true);
+        status.setEditable(false);
+        status.setFocusable(false);
         status.getAccessibleContext().setAccessibleName("연결 및 요청 상태");
-        roomTable.setName("roomTable");
-        roomTable.getAccessibleContext().setAccessibleName("입장 가능한 방 목록");
+        authNotice.setName("authNotice");
         lobbyTitle.setName("lobbyTitle");
-        lobbyCount.setName("lobbyCount");
         gameStatus.setName("gameStatus");
 
-        JPanel header = transparent(new BorderLayout(16, 16));
-        JPanel identity = transparent(new BorderLayout(0, 10));
-        identity.add(label("NETWORK GAME", 15, ACCENT), BorderLayout.WEST);
-        identity.add(connectionLabel, BorderLayout.EAST);
-        header.add(identity, BorderLayout.NORTH);
-        header.add(heading, BorderLayout.CENTER);
-        header.add(disconnectButton, BorderLayout.EAST);
-        add(header, BorderLayout.NORTH);
-
-        content.setOpaque(false);
-        content.add(connectionPage(), "connection");
-        content.add(authPage(), "auth");
-        content.add(roomsPage(), "rooms");
-        content.add(lobbyPage(), "lobby");
-        if (gameScreen != null) {
-            gamePage.add(gameScreen.component(), BorderLayout.CENTER);
-            gamePage.add(actions(leaveGameButton), BorderLayout.SOUTH);
-            content.add(gamePage, "game");
-        }
+        content.add(mainPage(), Page.HOME.name());
+        content.add(connectionPage(), Page.CONNECTION.name());
+        content.add(authPage(), Page.AUTH.name());
+        content.add(createPage(), Page.CREATE.name());
+        content.add(roomsPage(), Page.ROOMS.name());
+        content.add(lobbyPage(), Page.LOBBY.name());
+        content.add(settingsPage(), Page.SETTINGS.name());
+        if (gameScreen != null) { content.add(gamePage(gameScreen), Page.GAME.name()); }
         add(content, BorderLayout.CENTER);
-        status.setRows(2);
         add(status, BorderLayout.SOUTH);
 
+        startCreate.addActionListener(event -> openRoomFlow(Page.CREATE));
+        startJoin.addActionListener(event -> openRoomFlow(Page.ROOMS));
+        settings.addActionListener(event -> showPage(Page.SETTINGS));
+        exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
         hostField.addActionListener(event -> portField.requestFocusInWindow());
         portField.addActionListener(event -> connect());
         disconnectButton.addActionListener(event -> disconnect());
-        loginButton.addActionListener(event -> authenticate(false));
-        signupButton.addActionListener(event -> authenticate(true));
+        settingsDisconnect.addActionListener(event -> disconnect());
+        loginButton.addActionListener(event -> authenticate(AuthAction.LOGIN));
+        signupButton.addActionListener(event -> authenticate(AuthAction.SIGNUP));
         usernameField.addActionListener(event -> passwordField.requestFocusInWindow());
-        passwordField.addActionListener(event -> authenticate(false));
+        passwordField.addActionListener(event -> authenticate(AuthAction.LOGIN));
         refreshButton.addActionListener(event -> session.refreshRooms());
         createButton.addActionListener(event -> session.createRoom(roomNameField.getText()));
         roomNameField.addActionListener(event -> session.createRoom(roomNameField.getText()));
@@ -145,7 +152,9 @@ public final class RoomClientPanel extends JPanel {
         leaveGameButton.addActionListener(event -> session.leaveRoom());
         roomTable.getSelectionModel().addListSelectionListener(event -> updateJoinButton());
         roomTable.addMouseListener(new MouseAdapter() {
-            @Override public void mouseClicked(MouseEvent event) { if (event.getClickCount() == 2) { joinSelected(); } }
+            @Override public void mouseClicked(MouseEvent event) {
+                if (event.getClickCount() == 2 && roomTable.rowAtPoint(event.getPoint()) >= 0) { joinSelected(); }
+            }
         });
         roomTable.getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "join");
         roomTable.getActionMap().put("join", new AbstractAction() {
@@ -160,133 +169,211 @@ public final class RoomClientPanel extends JPanel {
         getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke("F5"), "refresh");
         getActionMap().put("refresh", new AbstractAction() {
             private static final long serialVersionUID = 1L;
-            @Override public void actionPerformed(ActionEvent event) { session.refreshRooms(); }
+            @Override public void actionPerformed(ActionEvent event) {
+                if (activePage == Page.ROOMS) { session.refreshRooms(); }
+            }
         });
+        addHierarchyListener(event -> {
+            if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0) { updateAnimation(); }
+        });
+        showPage(Page.AUTH);
         render(session.view());
     }
 
-    private JPanel connectionPage() {
-        JPanel form = column();
-        form.add(description("함께 플레이할 서버에 연결하세요. 연결이 끝나면 로그인할 수 있습니다.", MUTED));
-        form.add(Box.createVerticalStrut(28));
-        form.add(labeled("서버 주소", hostField));
-        form.add(Box.createVerticalStrut(16));
-        form.add(labeled("포트", portField));
-        form.add(Box.createVerticalStrut(24));
-        form.add(actions(connectButton));
-        form.add(Box.createVerticalGlue());
-        return form;
-    }
-
-    private JPanel authPage() {
-        JPanel form = column();
-        form.add(description("처음이라면 아래 정보로 회원가입한 뒤 로그인하세요.", MUTED));
-        form.add(Box.createVerticalStrut(28));
-        form.add(labeled("아이디", usernameField));
-        form.add(Box.createVerticalStrut(8));
-        form.add(label("영문·숫자·밑줄 3~24자", 13, MUTED));
-        form.add(Box.createVerticalStrut(20));
-        form.add(labeled("비밀번호", passwordField));
-        form.add(Box.createVerticalStrut(8));
-        form.add(label("8~128자", 13, MUTED));
-        form.add(Box.createVerticalStrut(24));
-        form.add(actions(loginButton, signupButton));
-        form.add(Box.createVerticalStrut(24));
-        form.add(description("현재 계정은 서버가 실행되는 동안 유지됩니다. 서버를 재시작하면 다시 가입해야 합니다.", MUTED));
-        form.add(Box.createVerticalGlue());
-        return form;
-    }
-
-    private JPanel roomsPage() {
-        JPanel page = transparent(new BorderLayout(0, 20));
-        JPanel search = transparent(new BorderLayout(12, 10));
-        search.add(labeled("방 이름 또는 ID 찾기", searchField), BorderLayout.CENTER);
-        search.add(actions(refreshButton), BorderLayout.EAST);
-        search.add(roomCount, BorderLayout.SOUTH);
-        page.add(search, BorderLayout.NORTH);
-
-        roomTable.setFont(BODY);
-        roomTable.setRowHeight(46);
-        roomTable.setBackground(SURFACE);
-        roomTable.setForeground(TEXT);
-        roomTable.setSelectionBackground(new Color(19, 96, 100));
-        roomTable.setSelectionForeground(Color.WHITE);
-        roomTable.setGridColor(new Color(59, 76, 98));
-        roomTable.setShowVerticalLines(false);
-        roomTable.setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
-        roomTable.setFillsViewportHeight(true);
-        roomTable.getTableHeader().setReorderingAllowed(false);
-        roomTable.getTableHeader().setFont(BODY.deriveFont(Font.BOLD));
-        roomTable.getTableHeader().setBackground(SURFACE);
-        roomTable.getTableHeader().setForeground(TEXT);
-        roomTable.getTableHeader().setPreferredSize(new Dimension(0, 40));
-        DefaultTableCellRenderer renderer = new DefaultTableCellRenderer();
-        renderer.putClientProperty("html.disable", Boolean.TRUE);
-        renderer.setBorder(BorderFactory.createEmptyBorder(0, 12, 0, 12));
-        roomTable.setDefaultRenderer(Object.class, renderer);
-        roomTable.getColumnModel().getColumn(0).setPreferredWidth(410);
-        roomTable.getColumnModel().getColumn(1).setPreferredWidth(90);
-        roomTable.getColumnModel().getColumn(2).setPreferredWidth(80);
-        roomTable.getColumnModel().getColumn(3).setPreferredWidth(110);
-        JScrollPane scroll = new JScrollPane(roomTable);
-        scroll.getViewport().setBackground(SURFACE);
-        scroll.setBorder(BorderFactory.createLineBorder(new Color(59, 76, 98)));
-        JPanel list = transparent(new BorderLayout(0, 10));
-        list.add(scroll, BorderLayout.CENTER);
-        list.add(emptyRooms, BorderLayout.SOUTH);
-        page.add(list, BorderLayout.CENTER);
-
-        JPanel bottom = transparent(new BorderLayout(0, 20));
-        JPanel selected = transparent(new BorderLayout());
-        selected.add(label("각 방은 두 명이 함께 플레이합니다.", 13, MUTED), BorderLayout.WEST);
-        selected.add(actions(joinButton), BorderLayout.EAST);
-        bottom.add(selected, BorderLayout.NORTH);
-        JPanel create = transparent(new BorderLayout(12, 0));
-        create.add(labeled("새 방 이름", roomNameField), BorderLayout.CENTER);
-        create.add(actions(createButton), BorderLayout.EAST);
-        bottom.add(create, BorderLayout.SOUTH);
-        page.add(bottom, BorderLayout.SOUTH);
+    private RoomMenuArt.PaperPage mainPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.MAIN);
+        page.place(startCreate, 79, 122, 134, 23);
+        page.place(startJoin, 79, 153, 134, 23);
+        page.place(settings, 79, 185, 96, 20);
+        page.place(exit, 79, 213, 96, 20);
         return page;
     }
 
-    private JPanel lobbyPage() {
-        JPanel page = transparent(new BorderLayout(0, 24));
-        JPanel title = transparent(new BorderLayout(12, 8));
-        title.add(lobbyTitle, BorderLayout.CENTER);
-        title.add(lobbyCount, BorderLayout.EAST);
-        page.add(title, BorderLayout.NORTH);
-        JPanel center = column();
-        JPanel members = new JPanel(new GridLayout(2, 1, 0, 1));
-        members.setBackground(BACKGROUND);
-        for (int i = 0; i < 2; i++) {
-            JPanel row = new JPanel(new BorderLayout(12, 0));
-            row.setBackground(SURFACE);
-            row.setBorder(BorderFactory.createEmptyBorder(20, 22, 20, 22));
-            row.add(memberLabels[i], BorderLayout.WEST);
-            row.add(readyLabels[i], BorderLayout.EAST);
-            members.add(row);
+    private RoomMenuArt.PaperPage connectionPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.NONE);
+        page.place(title("서버 연결"), 76, 114, 140, 22);
+        page.place(fieldLabel("서버 주소", hostField), 79, 140, 134, 13);
+        page.place(hostField, 79, 154, 134, 19);
+        page.place(fieldLabel("포트", portField), 79, 177, 134, 13);
+        page.place(portField, 79, 191, 62, 19);
+        page.place(backButton("connectionBack"), 76, 225, 52, 20);
+        page.place(connectButton, 134, 225, 82, 20);
+        page.place(disconnectButton, 134, 225, 82, 20);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage settingsPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.SETTINGS);
+        page.place(title("설정"), 76, 116, 140, 22);
+        page.place(settingsDisconnect, 79, 157, 134, 23);
+        var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
+        back.addActionListener(event -> showPage(Page.HOME));
+        page.place(back, 79, 213, 96, 20);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage authPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.LOGIN);
+        page.place(title("로그인"), 76, 113, 140, 21);
+        page.place(fieldLabel("아이디", usernameField), 79, 135, 134, 13);
+        page.place(usernameField, 79, 149, 134, 17);
+        page.place(fieldLabel("비밀번호", passwordField), 79, 168, 134, 13);
+        page.place(passwordField, 79, 182, 134, 17);
+        page.place(loginButton, 79, 202, 134, 20);
+        var authSettings = button("설정", "authSettings", false, null);
+        authSettings.addActionListener(event -> {
+            if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
+            showPage(Page.CONNECTION);
+        });
+        page.place(authSettings, 79, 224, 36, 18);
+        page.place(signupButton, 121, 224, 92, 18);
+        page.place(authNotice, 76, 242, 140, 14);
+        usernameField.setToolTipText("영문·숫자·밑줄 3~24자");
+        passwordField.setToolTipText("8~128자");
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage createPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.NONE);
+        page.place(title("방 만들기"), 76, 114, 140, 22);
+        page.place(fieldLabel("방 이름", roomNameField), 79, 154, 134, 15);
+        page.place(roomNameField, 79, 172, 134, 20);
+        page.place(backButton("createBack"), 76, 225, 52, 20);
+        page.place(createButton, 134, 225, 82, 20);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage roomsPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.ROOMS);
+        page.place(title("방 참가"), 76, 114, 140, 21);
+        page.place(fieldLabel("검색", searchField), 76, 138, 25, 17);
+        searchField.setToolTipText("방 이름 또는 ID로 검색");
+        refreshButton.setFont(RoomMenuArt.FONT.deriveFont(8.5f));
+        refreshButton.setToolTipText("방 목록 새로고침 (F5)");
+        page.place(searchField, 102, 138, 68, 17);
+        page.place(refreshButton, 174, 138, 42, 17);
+
+        JScrollPane scroll = new JScrollPane(roomTable, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
+                JScrollPane.HORIZONTAL_SCROLLBAR_NEVER) {
+            private static final long serialVersionUID = 1L;
+            @Override public void doLayout() {
+                int rowHeight = Math.max(1, getHeight() / 2);
+                if (roomTable.getRowHeight() != rowHeight) {
+                    roomTable.setRowHeight(rowHeight);
+                    roomTable.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(rowHeight * 0.35f))));
+                }
+                super.doLayout();
+            }
+        };
+        scroll.setBorder(BorderFactory.createEmptyBorder());
+        scroll.setOpaque(false);
+        scroll.getViewport().setOpaque(false);
+        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(13, 0));
+        page.place(scroll, 76, 159, 140, 49);
+        page.place(emptyRooms, 76, 173, 140, 20);
+        page.place(roomCount, 77, 209, 92, 13);
+        page.place(backButton("roomsBack"), 76, 225, 52, 20);
+        page.place(joinButton, 134, 225, 82, 20);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage lobbyPage() {
+        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.LOBBY);
+        page.place(lobbyTitle, 76, 114, 101, 22);
+        page.place(lobbyName, 76, 136, 140, 12);
+        page.place(selfSlot, 76, 149, 67, 66);
+        page.place(teamSlot, 149, 149, 67, 66);
+        page.place(gameStatus, 76, 215, 140, 12);
+        page.place(leaveButton, 76, 227, 52, 20);
+        page.place(readyButton, 134, 227, 82, 20);
+        return page;
+    }
+
+    private JPanel gamePage(GameScreen screen) {
+        JPanel page = new JPanel(new BorderLayout());
+        page.setBackground(RoomMenuArt.BACKGROUND);
+        page.add(screen.component(), BorderLayout.CENTER);
+        JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 4));
+        footer.setOpaque(false);
+        leaveGameButton.setFont(RoomMenuArt.FONT.deriveFont(15f));
+        footer.add(leaveGameButton);
+        page.add(footer, BorderLayout.SOUTH);
+        return page;
+    }
+
+    private RoomMenuArt.MenuButton backButton(String name) {
+        var button = button("뒤로", name, false, RoomMenuArt.Button.BACK);
+        button.addActionListener(event -> {
+            if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
+            showPage(current.stage() == RoomClientSession.Stage.ROOMS ? Page.HOME : Page.AUTH);
+        });
+        return button;
+    }
+
+    private void openRoomFlow(Page target) {
+        if (current.stage() == RoomClientSession.Stage.ROOMS) { showPage(target); }
+    }
+
+    private void closeWindow() {
+        Window window = SwingUtilities.getWindowAncestor(this);
+        if (window != null) { window.dispatchEvent(new WindowEvent(window, WindowEvent.WINDOW_CLOSING)); }
+        else { disconnect(); }
+    }
+
+    private void showPage(Page page) {
+        if (activePage == page) { return; }
+        if (activePage == Page.AUTH) {
+            passwordField.setText("");
+            authAfterConnect = null;
+            recentAuth = null;
         }
-        members.setMaximumSize(new Dimension(Integer.MAX_VALUE, 156));
-        members.setAlignmentX(LEFT_ALIGNMENT);
-        center.add(members);
-        center.add(Box.createVerticalStrut(28));
-        center.add(gameStatus);
-        center.add(Box.createVerticalStrut(12));
-        center.add(lobbyHint);
-        center.add(Box.createVerticalGlue());
-        page.add(center, BorderLayout.CENTER);
-        page.add(actions(readyButton, leaveButton), BorderLayout.SOUTH);
-        return page;
+        activePage = page;
+        pages.show(content, page.name());
+        updateAnimation();
+        if (current != null) { renderStatus(current); }
+        SwingUtilities.invokeLater(() -> {
+            if (activePage != page) { return; }
+            switch (page) {
+                case HOME -> startCreate.requestFocusInWindow();
+                case CONNECTION -> {
+                    if (hostField.isEnabled()) { hostField.requestFocusInWindow(); }
+                    else { disconnectButton.requestFocusInWindow(); }
+                }
+                case AUTH -> usernameField.requestFocusInWindow();
+                case CREATE -> roomNameField.requestFocusInWindow();
+                case ROOMS -> searchField.requestFocusInWindow();
+                case LOBBY -> readyButton.requestFocusInWindow();
+                case SETTINGS -> settingsDisconnect.requestFocusInWindow();
+                case GAME -> focusActiveGame();
+            }
+        });
+    }
+
+    private void updateAnimation() {
+        if (isShowing() && activePage != Page.GAME) { animation.start(); }
+        else { animation.stop(); }
     }
 
     private void connect() {
         try { session.connect(hostField.getText(), Integer.parseInt(portField.getText().strip()), fingerprint); }
-        catch (NumberFormatException e) { status.setForeground(ERROR); status.setText("포트는 1~65535 사이의 숫자로 입력하세요."); }
+        catch (NumberFormatException e) {
+            authAfterConnect = null;
+            authNotice.setText("서버 포트 확인");
+            status.setForeground(ERROR);
+            status.setText("포트는 1~65535 사이의 숫자로 입력하세요.");
+        }
     }
 
-    private void authenticate(boolean signup) {
+    private void authenticate(AuthAction action) {
+        if (current.busy()) { return; }
+        recentAuth = action;
+        if (current.stage() == RoomClientSession.Stage.DISCONNECTED) {
+            authAfterConnect = action;
+            connect();
+            return;
+        }
         char[] password = passwordField.getPassword();
-        try { session.authenticate(signup, usernameField.getText().strip(), new String(password)); }
+        try { session.authenticate(action == AuthAction.SIGNUP, usernameField.getText().strip(), new String(password)); }
         finally { Arrays.fill(password, '\0'); }
     }
 
@@ -304,30 +391,13 @@ public final class RoomClientPanel extends JPanel {
         current = view;
         boolean idle = !view.busy();
         boolean disconnected = view.stage() == RoomClientSession.Stage.DISCONNECTED;
-        boolean wasPlaying = gameScreen != null && gamePage.isVisible();
-        boolean playing = gameScreen != null && view.stage() == RoomClientSession.Stage.LOBBY
-                && view.lobby() != null && view.lobby().phase() == LobbySnapshot.Phase.PLAYING
-                && view.game() != null && !view.game().game().phase().terminal();
-        heading.setText(playing ? "게임" : switch (view.stage()) {
-            case DISCONNECTED, CONNECTING -> "서버 연결";
-            case AUTH -> "로그인";
-            case ROOMS -> "방 찾기";
-            case LOBBY -> "대기실";
-        });
-        String page = playing ? "game" : switch (view.stage()) {
-            case DISCONNECTED, CONNECTING -> "connection";
-            case AUTH -> "auth";
-            case ROOMS -> "rooms";
-            case LOBBY -> "lobby";
-        };
-        pages.show(content, page);
-        connectionLabel.setText(disconnected ? "연결 안 됨" : (view.username().isEmpty() ? "" : view.username() + " · ")
-                + hostField.getText() + ":" + portField.getText());
-        connectButton.setText(view.stage() == RoomClientSession.Stage.CONNECTING ? "연결 중…" : "연결");
-        connectButton.setEnabled(disconnected);
+        boolean connecting = view.stage() == RoomClientSession.Stage.CONNECTING;
+        if (disconnected) { authAfterConnect = null; }
+        connectButton.setVisible(disconnected);
+        disconnectButton.setVisible(!disconnected);
+        disconnectButton.setText(connecting ? "연결 취소" : "연결 종료");
         hostField.setEnabled(disconnected);
         portField.setEnabled(disconnected);
-        disconnectButton.setVisible(!disconnected);
         usernameField.setEnabled(idle);
         passwordField.setEnabled(idle);
         loginButton.setEnabled(idle);
@@ -337,27 +407,53 @@ public final class RoomClientPanel extends JPanel {
         roomNameField.setEnabled(idle);
         leaveButton.setEnabled(idle);
         leaveGameButton.setEnabled(idle);
-        status.setForeground(view.error() ? ERROR : TEXT);
-        status.setText(playing && !view.busy() && !view.error() ? "" : view.message());
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
-        if (view.lobby() != null) { renderLobby(view); }
-        updateGameScreen(view);
-        if (playing && !wasPlaying) { SwingUtilities.invokeLater(this::focusActiveGame); }
-        if (!playing && wasPlaying && view.stage() == RoomClientSession.Stage.LOBBY) {
-            SwingUtilities.invokeLater(readyButton::requestFocusInWindow);
+
+        if (view.stage() == RoomClientSession.Stage.LOBBY) {
+            boolean playing = gameScreen != null && view.lobby() != null && view.lobby().phase() == LobbySnapshot.Phase.PLAYING
+                    && view.game() != null && !view.game().game().phase().terminal();
+            if (!playing || activePage != Page.GAME) { renderLobby(view); }
+            showPage(playing ? Page.GAME : Page.LOBBY);
+        } else if (previous != null && previous != view.stage()) {
+            switch (view.stage()) {
+                case DISCONNECTED -> { if (activePage != Page.CONNECTION) { showPage(Page.AUTH); } }
+                case CONNECTING -> { }
+                case AUTH -> showPage(Page.AUTH);
+                case ROOMS -> showPage(previous == RoomClientSession.Stage.AUTH ? Page.HOME : Page.ROOMS);
+                default -> throw new IllegalStateException("Unexpected menu state");
+            }
         }
-        if (previous != view.stage()) {
-            if (view.stage() != RoomClientSession.Stage.AUTH) { passwordField.setText(""); }
-            SwingUtilities.invokeLater(() -> {
-                switch (view.stage()) {
-                    case DISCONNECTED -> hostField.requestFocusInWindow();
-                    case AUTH -> usernameField.requestFocusInWindow();
-                    case ROOMS -> searchField.requestFocusInWindow();
-                    case LOBBY -> readyButton.requestFocusInWindow();
-                    default -> { }
-                }
-            });
+        renderStatus(view);
+        updateGameScreen(view);
+        if (view.stage() == RoomClientSession.Stage.AUTH && authAfterConnect != null) {
+            AuthAction action = authAfterConnect;
+            authAfterConnect = null;
+            authenticate(action);
+        }
+    }
+
+    private void renderStatus(RoomClientSession.View view) {
+        String message = "";
+        if (view.error() || view.busy() || activePage == Page.CONNECTION
+                || activePage == Page.AUTH && recentAuth == AuthAction.SIGNUP) {
+            message = view.message();
+        } else if (activePage == Page.HOME && !view.username().isEmpty()) {
+            message = view.username() + " · 로그인됨";
+        }
+        status.setForeground(view.error() ? ERROR : RoomMenuArt.CREAM);
+        if (!message.equals(status.getText())) { status.setText(message); }
+        status.setVisible(activePage != Page.GAME || !message.isEmpty());
+        if (activePage == Page.AUTH) {
+            String notice = "";
+            if (view.error()) {
+                notice = view.stage() == RoomClientSession.Stage.DISCONNECTED ? "서버 연결 실패"
+                        : recentAuth == AuthAction.SIGNUP ? "회원가입 실패" : "로그인 실패";
+            } else if (view.busy()) {
+                notice = view.stage() == RoomClientSession.Stage.CONNECTING ? "서버 연결 중…"
+                        : recentAuth == AuthAction.SIGNUP ? "회원가입 중…" : "로그인 중…";
+            }
+            authNotice.setText(notice);
         }
     }
 
@@ -368,40 +464,34 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private void renderLobby(RoomClientSession.View view) {
+        lobbyTitle.setText(view.roomId() + " 대기실");
+        lobbyName.setText(view.roomName());
+        lobbyName.setToolTipText("방 " + view.roomName());
         LobbySnapshot lobby = view.lobby();
-        lobbyTitle.setText(view.roomName() + " · " + view.roomId());
-        lobbyCount.setText(lobby.members().size() + " / 2명");
-        boolean selfReady = false;
-        for (int i = 0; i < 2; i++) {
-            if (i < lobby.members().size()) {
-                LobbySnapshot.Member member = lobby.members().get(i);
-                boolean self = member.playerId().equals(view.selfPlayerId());
-                memberLabels[i].setText(member.playerId() + (self ? "  (나)" : ""));
-                memberLabels[i].setForeground(self ? ACCENT : TEXT);
-                readyLabels[i].setText(member.ready() ? "준비 완료" : "준비 전");
-                readyLabels[i].setForeground(member.ready() ? ACCENT : MUTED);
-                if (self) { selfReady = member.ready(); }
-            } else {
-                memberLabels[i].setText("참가 대기 중");
-                memberLabels[i].setForeground(MUTED);
-                readyLabels[i].setText("");
+        LobbySnapshot.Member self = null;
+        LobbySnapshot.Member teammate = null;
+        if (lobby != null) {
+            for (LobbySnapshot.Member member : lobby.members()) {
+                if (member.playerId().equals(view.selfPlayerId())) { self = member; }
+                else { teammate = member; }
             }
         }
-        readyButton.setText(selfReady ? "준비 취소" : "준비");
-        readyButton.setEnabled(!view.busy() && lobby.phase() == LobbySnapshot.Phase.WAITING);
-        if (lobby.phase() == LobbySnapshot.Phase.PLAYING) {
-            gameStatus.setText("경기 진행 중" + (view.game() == null ? "" : " · " + view.game().game().stageId() + " 스테이지"));
-            lobbyHint.setText("경기 상태는 서버와 동기화됩니다. 방을 나가면 진행 중인 경기가 취소됩니다.");
+        selfSlot.setMember(self);
+        teamSlot.setMember(teammate);
+        boolean ready = self != null && self.ready();
+        readyButton.setText(ready ? "준비 취소" : "준비");
+        readyButton.setArt(ready ? RoomMenuArt.Button.CANCEL_READY : RoomMenuArt.Button.READY);
+        readyButton.setEnabled(!view.busy() && lobby != null && lobby.phase() == LobbySnapshot.Phase.WAITING);
+        if (lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING) {
+            gameStatus.setText("경기 진행 중");
         } else if (view.game() != null && view.game().game().phase().terminal()) {
             gameStatus.setText(switch (view.game().game().phase()) {
-                case CLEARED -> "경기를 클리어했습니다.";
-                case FAILED -> "경기가 종료되었습니다.";
-                default -> "경기가 취소되었습니다.";
+                case CLEARED -> "스테이지 클리어";
+                case FAILED -> "경기 종료";
+                default -> "경기 취소";
             });
-            lobbyHint.setText("두 명 모두 준비하면 새 경기를 시작합니다.");
         } else {
-            gameStatus.setText(lobby.members().size() < 2 ? "다른 플레이어를 기다리고 있습니다." : "준비를 눌러 경기를 시작하세요.");
-            lobbyHint.setText("두 명 모두 준비하면 경기가 자동으로 시작됩니다. 준비 상태는 언제든 취소할 수 있습니다.");
+            gameStatus.setText(teammate == null ? "팀원 대기 중" : "둘 다 준비하면 시작");
         }
     }
 
@@ -433,7 +523,8 @@ public final class RoomClientPanel extends JPanel {
         }
         roomCount.setText("표시 " + roomModel.rooms.size() + " / 전체 " + current.rooms().size() + "개");
         emptyRooms.setVisible(roomModel.rooms.isEmpty());
-        emptyRooms.setText(query.isEmpty() ? "아직 방이 없습니다. 새 방을 만들어 보세요." : "조건에 맞는 방이 없습니다. 검색어를 바꾸거나 새 방을 만드세요.");
+        emptyRooms.setText(query.isEmpty() ? "등록된 방 없음" : "검색 결과 없음");
+        roomCount.setVisible(!roomModel.rooms.isEmpty());
         updateJoinButton();
     }
 
@@ -443,98 +534,151 @@ public final class RoomClientPanel extends JPanel {
                 && row >= 0 && row < roomModel.rooms.size();
         if (available) {
             RoomCodec.RoomInfo room = roomModel.rooms.get(row);
-            available = room.members() < 2 && room.phase() == LobbySnapshot.Phase.WAITING;
+            available = canJoin(room);
         }
         joinButton.setEnabled(available);
     }
 
-    private static JLabel label(String text, int size, Color color) {
-        JLabel label = new JLabel(text);
+    private static boolean canJoin(RoomCodec.RoomInfo room) {
+        return room.members() < 2 && room.phase() == LobbySnapshot.Phase.WAITING;
+    }
+
+    private static RoomMenuArt.MenuButton button(String text, String name, boolean primary, RoomMenuArt.Button art) {
+        return new RoomMenuArt.MenuButton(text, name, primary, art);
+    }
+
+    private static JLabel label(String text, float size, Color color, int align) {
+        JLabel label = new JLabel(text, align);
         label.putClientProperty("html.disable", Boolean.TRUE);
-        label.setFont(BODY.deriveFont(size >= 17 ? Font.BOLD : Font.PLAIN, size));
+        label.setFont(RoomMenuArt.FONT.deriveFont(size));
         label.setForeground(color);
-        label.setAlignmentX(LEFT_ALIGNMENT);
         return label;
     }
 
-    private static JTextArea description(String text, Color color) {
-        JTextArea area = new JTextArea(text);
-        area.setFont(BODY);
-        area.setForeground(color);
-        area.setOpaque(false);
-        area.setLineWrap(true);
-        area.setWrapStyleWord(true);
-        area.setEditable(false);
-        area.setFocusable(false);
-        area.setAlignmentX(LEFT_ALIGNMENT);
-        area.setMaximumSize(new Dimension(Integer.MAX_VALUE, 62));
-        return area;
+    private static JLabel title(String text) {
+        return label(text, 16, RoomMenuArt.INK, SwingConstants.CENTER);
     }
 
-    private static JTextField field(String name, int columns) {
-        JTextField field = new JTextField(columns);
+    private static JLabel fieldLabel(String text, JTextField field) {
+        JLabel label = label(text, 11, RoomMenuArt.INK, SwingConstants.LEFT);
+        label.setLabelFor(field);
+        field.getAccessibleContext().setAccessibleName(text);
+        return label;
+    }
+
+    private static JTextField field(String name) {
+        JTextField field = new JTextField();
         field.setName(name);
         styleField(field);
         return field;
     }
 
     private static void styleField(JTextField field) {
-        field.setFont(BODY);
-        field.setForeground(TEXT);
-        field.setBackground(SURFACE);
-        field.setCaretColor(ACCENT);
-        field.setSelectionColor(new Color(19, 96, 100));
-        field.setSelectedTextColor(Color.WHITE);
-        field.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(new Color(99, 119, 144)),
-                BorderFactory.createEmptyBorder(10, 12, 10, 12)));
+        field.setFont(RoomMenuArt.FONT.deriveFont(11f));
+        field.setForeground(RoomMenuArt.INK);
+        field.setBackground(RoomMenuArt.PAPER);
+        field.setCaretColor(RoomMenuArt.WINE);
+        field.setSelectionColor(RoomMenuArt.WINE);
+        field.setSelectedTextColor(RoomMenuArt.CREAM);
+        field.setDisabledTextColor(RoomMenuArt.MUTED);
+        field.setBorder(fieldBorder(RoomMenuArt.MUTED));
+        field.addFocusListener(new FocusAdapter() {
+            @Override public void focusGained(FocusEvent event) { field.setBorder(fieldBorder(RoomMenuArt.WINE)); }
+            @Override public void focusLost(FocusEvent event) { field.setBorder(fieldBorder(RoomMenuArt.MUTED)); }
+        });
     }
 
-    private static JButton button(String text, String name, boolean primary) {
-        JButton button = new JButton(text);
-        button.setName(name);
-        button.setFont(BODY.deriveFont(Font.BOLD));
-        button.setForeground(primary ? BACKGROUND : TEXT);
-        button.setBackground(primary ? ACCENT : SURFACE);
-        button.setOpaque(true);
-        button.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(primary ? ACCENT : MUTED),
-                BorderFactory.createEmptyBorder(11, 20, 11, 20)));
-        return button;
+    private static Border fieldBorder(Color color) {
+        return BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(color),
+                BorderFactory.createEmptyBorder(1, 6, 1, 6));
     }
 
-    private static JPanel transparent(java.awt.LayoutManager layout) {
-        JPanel panel = new JPanel(layout);
-        panel.setOpaque(false);
-        return panel;
-    }
+    private final class RoomTable extends JTable {
+        private static final long serialVersionUID = 1L;
 
-    private static JPanel column() {
-        JPanel panel = new JPanel();
-        panel.setOpaque(false);
-        panel.setLayout(new BoxLayout(panel, BoxLayout.Y_AXIS));
-        return panel;
-    }
-
-    private static JPanel labeled(String text, JComponent component) {
-        JPanel panel = transparent(new BorderLayout(0, 8));
-        JLabel label = label(text, 14, TEXT);
-        label.setLabelFor(component);
-        component.getAccessibleContext().setAccessibleName(text);
-        panel.add(label, BorderLayout.NORTH);
-        panel.add(component, BorderLayout.CENTER);
-        panel.setAlignmentX(LEFT_ALIGNMENT);
-        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 78));
-        return panel;
-    }
-
-    private static JPanel actions(JButton... buttons) {
-        JPanel panel = transparent(new FlowLayout(FlowLayout.LEFT, 0, 0));
-        for (int i = 0; i < buttons.length; i++) {
-            if (i > 0) { panel.add(Box.createHorizontalStrut(10)); }
-            panel.add(buttons[i]);
+        RoomTable() {
+            super(roomModel);
+            setName("roomTable");
+            getAccessibleContext().setAccessibleName("방 목록");
+            setTableHeader(null);
+            setOpaque(false);
+            setShowGrid(false);
+            setIntercellSpacing(new Dimension());
+            setSelectionMode(ListSelectionModel.SINGLE_SELECTION);
+            setToolTipText("");
+            setDefaultRenderer(Object.class, new DefaultTableCellRenderer() {
+                private static final long serialVersionUID = 1L;
+                @Override public Component getTableCellRendererComponent(JTable table, Object value,
+                        boolean selected, boolean focused, int row, int column) {
+                    super.getTableCellRendererComponent(table, value, selected, focused, row, column);
+                    putClientProperty("html.disable", Boolean.TRUE);
+                    setText(value.toString());
+                    setOpaque(false);
+                    setForeground(canJoin(roomModel.rooms.get(row))
+                            ? (column == 3 ? RoomMenuArt.GREEN : RoomMenuArt.INK) : RoomMenuArt.MUTED);
+                    setBorder(BorderFactory.createEmptyBorder(0, column == 0 ? getRowHeight() / 2 : 2, 0, 2));
+                    setHorizontalAlignment(column == 0 ? SwingConstants.LEFT : SwingConstants.CENTER);
+                    return this;
+                }
+            });
+            int[] widths = {88, 28, 35, 59};
+            for (int i = 0; i < widths.length; i++) { getColumnModel().getColumn(i).setPreferredWidth(widths[i]); }
         }
-        panel.setMaximumSize(new Dimension(Integer.MAX_VALUE, 48));
-        panel.setAlignmentX(LEFT_ALIGNMENT);
-        return panel;
+
+        @Override public String getToolTipText(MouseEvent event) {
+            int row = rowAtPoint(event.getPoint());
+            return row < 0 ? null : "방 " + roomModel.rooms.get(row).name();
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
+            try {
+                for (int i = 0; i < getRowCount(); i++) {
+                    Rectangle row = getCellRect(i, 0, true);
+                    row.width = getWidth();
+                    int state = canJoin(roomModel.rooms.get(i)) ? (isRowSelected(i) ? 1 : 0) : 2;
+                    RoomMenuArt.roomRow(g, state, row);
+                }
+            } finally { g.dispose(); }
+            super.paintComponent(graphics);
+        }
+    }
+
+    private static final class MemberSlot extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private final JLabel memberLabel;
+        private final JLabel readyLabel = label("", 11, RoomMenuArt.MUTED, SwingConstants.CENTER);
+        private int state = 2;
+
+        MemberSlot(String title) {
+            super(null);
+            setOpaque(false);
+            memberLabel = label(title, 13, RoomMenuArt.INK, SwingConstants.CENTER);
+            add(memberLabel);
+            add(readyLabel);
+        }
+
+        void setMember(LobbySnapshot.Member member) {
+            state = member == null ? 2 : member.ready() ? 1 : 0;
+            readyLabel.setText(switch (state) { case 0 -> "준비 전"; case 1 -> "준비 완료"; default -> "빈 자리"; });
+            readyLabel.setForeground(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
+            setToolTipText(member == null ? null : member.playerId());
+            repaint();
+        }
+
+        @Override public void doLayout() {
+            float scale = getHeight() / 66f;
+            memberLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(13 * scale))));
+            readyLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(11 * scale))));
+            memberLabel.setBounds(0, Math.round(2 * scale), getWidth(), Math.round(15 * scale));
+            readyLabel.setBounds(0, Math.round(51 * scale), getWidth(), Math.round(13 * scale));
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
+            try { RoomMenuArt.playerSlot(g, state, getWidth(), getHeight()); }
+            finally { g.dispose(); }
+        }
     }
 
     private static final class RoomTableModel extends AbstractTableModel {
@@ -549,8 +693,8 @@ public final class RoomClientPanel extends JPanel {
             return switch (column) {
                 case 0 -> room.name();
                 case 1 -> room.roomId();
-                case 2 -> room.members() + " / 2";
-                default -> room.phase() == LobbySnapshot.Phase.PLAYING ? "경기 중" : room.members() == 2 ? "정원 마감" : "입장 가능";
+                case 2 -> room.members() + "/2";
+                default -> room.phase() == LobbySnapshot.Phase.PLAYING ? "진행 중" : room.members() == 2 ? "정원 마감" : "대기 중";
             };
         }
     }

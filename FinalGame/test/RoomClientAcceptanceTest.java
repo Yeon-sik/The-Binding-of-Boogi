@@ -2,6 +2,7 @@ import java.awt.Component;
 import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
+import java.awt.Rectangle;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -16,10 +17,11 @@ import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTable;
+import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
-/** 실제 v6 TLS 전송과 출하할 Swing 컨트롤을 함께 검사한다. 계정·게임은 격리된 메모리/스텁이다. */
+/** 실제 v6 TLS 전송과 출하할 Swing 컨트롤을 함께 검사한다. */
 public final class RoomClientAcceptanceTest {
     private RoomClientAcceptanceTest() { }
 
@@ -35,26 +37,27 @@ public final class RoomClientAcceptanceTest {
                 String fingerprint = fixture.server.fingerprint();
                 String wrongPin = (fingerprint.startsWith("0") ? "1" : "0") + fingerprint.substring(1);
                 try (UiClient rejected = new UiClient(fixture, "잘못된 지문", false, wrongPin)) {
-                    rejected.click("connect");
+                    rejected.authenticate(false, "first_user", "test-password-123");
                     await("wrong certificate fingerprint", () -> rejected.view().stage() == RoomClientSession.Stage.DISCONNECTED
                             && rejected.view().error());
-                    check(rejected.view().message().contains("서버 지문"), "failed TLS pin does not expose login screen");
+                    check(rejected.view().message().contains("서버 지문"), "failed TLS pin stops the login request");
+                    rejected.checkAuthError("서버 연결 실패", "서버 지문");
                 }
                 System.out.println("[PASS] actual v6 GUI refuses an incorrect TLS certificate fingerprint");
                 if (List.of(args).contains("--preview")) {
-                    a.click("connect");
-                    await("preview connection", () -> a.view().stage() == RoomClientSession.Stage.AUTH && !a.view().busy());
                     a.authenticate(false, "first_user", "test-password-123");
-                    await("preview login", () -> a.view().stage() == RoomClientSession.Stage.ROOMS && !a.view().busy());
+                    await("preview login", () -> browser(a));
+                    a.click("startCreate");
                     a.set("roomName", "함께 플레이할 방"); a.click("createRoom");
                     await("preview lobby", () -> a.view().stage() == RoomClientSession.Stage.LOBBY && !a.view().busy());
-                    c.click("disconnect"); c.click("connect");
-                    await("preview auth", () -> c.view().stage() == RoomClientSession.Stage.AUTH);
                     edt(() -> {
+                        c.panel.disconnect();
                         if (a.frame != null) { a.frame.setSize(840, 640); }
                         if (c.frame != null) { c.frame.setSize(840, 640); }
                         return null;
                     });
+                    check(!c.view().error(), "an intentional disconnect clears the previous request error");
+                    c.set("username", "");
                     capture(a, output.resolve("lobby-minimum.png"));
                     capture(c, output.resolve("login-minimum.png"));
                     System.out.println("PREVIEW_READY " + output.toAbsolutePath());
@@ -64,6 +67,7 @@ public final class RoomClientAcceptanceTest {
             } catch (Exception | AssertionError e) {
                 System.err.println("A: " + a.view().stage() + " " + a.view().message());
                 System.err.println("B: " + b.view().stage() + " " + b.view().message());
+                System.err.println("C: " + c.view().stage() + " " + c.view().message());
                 capture(a, output.resolve("failure-a.png"));
                 capture(b, output.resolve("failure-b.png"));
                 throw e;
@@ -73,13 +77,14 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static void flow(UiClient a, UiClient b, UiClient c, Path output) throws Exception {
-        capture(a, output.resolve("connection.png"));
-        a.click("connect"); b.click("connect"); c.click("connect");
-        await("three v6 connections", () -> a.view().stage() == RoomClientSession.Stage.AUTH
-                && b.view().stage() == RoomClientSession.Stage.AUTH && c.view().stage() == RoomClientSession.Stage.AUTH);
         capture(a, output.resolve("login.png"));
         a.authenticate(true, "first_user", "short");
-        check(a.view().error(), "invalid credentials stay on login screen");
+        b.click("authSettings"); c.click("authSettings");
+        capture(b, output.resolve("connection.png"));
+        b.click("connect"); c.click("connect");
+        await("three v6 connections from login and settings", () -> a.view().stage() == RoomClientSession.Stage.AUTH
+                && a.view().error() && b.view().stage() == RoomClientSession.Stage.AUTH && c.view().stage() == RoomClientSession.Stage.AUTH);
+        a.checkAuthError("회원가입 실패", "비밀번호");
         a.authenticate(true, "first_user", "test-password-123");
         await("signup", () -> !a.view().busy() && a.view().message().contains("가입했습니다"));
         a.authenticate(true, "first_user", "test-password-123");
@@ -88,8 +93,12 @@ public final class RoomClientAcceptanceTest {
         a.authenticate(false, "first_user", "wrong-password");
         await("wrong password", () -> !a.view().busy() && a.view().error());
         check(a.view().stage() == RoomClientSession.Stage.AUTH, "wrong password does not enter room browser");
+        Thread.sleep(1100);
+        a.checkAuthError("로그인 실패", "비밀번호");
+        capture(a, output.resolve("login-error.png"));
         a.authenticate(false, "first_user", "test-password-123");
         await("first login", () -> browser(a));
+        capture(a, output.resolve("main.png"));
         b.authenticate(false, "first_user", "test-password-123");
         await("duplicate login", () -> !b.view().busy() && b.view().error());
         check(b.view().message().contains("이미 로그인"), "duplicate session is explained");
@@ -102,12 +111,15 @@ public final class RoomClientAcceptanceTest {
         await("room browsers", () -> browser(b) && browser(c));
         check(a.view().rooms().size() == 2, "initial rooms");
         check(edt(() -> ((JTextField) find(a.panel, "password")).getText().isEmpty()), "password cleared after login");
-        capture(a, output.resolve("rooms.png"));
+        a.click("startCreate"); b.click("startJoin"); c.click("startJoin");
+        capture(b, output.resolve("rooms.png"));
+        capture(a, output.resolve("create.png"));
         System.out.println("[PASS] actual v6 GUI connect, signup, duplicate accounts/sessions and login");
 
         a.set("roomName", "   "); a.click("createRoom");
         check(a.view().error() && a.view().stage() == RoomClientSession.Stage.ROOMS, "blank room name rejected");
         String title = "함께 연습 | 첫 번째 방";
+        b.click("roomsBack"); b.click("startCreate");
         b.set("roomName", "작성 중인 방 이름");
         a.set("roomName", title); a.click("createRoom");
         await("create and automatically join", () -> lobby(a, 1));
@@ -117,6 +129,7 @@ public final class RoomClientAcceptanceTest {
         await("created room becomes discoverable", () -> browser(b) && b.view().rooms().stream().anyMatch(info -> info.roomId().equals(room)));
         check(edt(() -> ((JTextField) find(b.panel, "roomName")).isEnabled()
                 && ((JTextField) find(b.panel, "roomName")).getText().equals("작성 중인 방 이름")), "live directory preserves in-progress room name");
+        b.click("createBack"); b.click("startJoin");
         b.set("roomSearch", "no-such-room");
         check(edt(() -> table(b).getRowCount() == 0 && !button(b, "joinRoom").isEnabled()), "empty search disables join");
         capture(b, output.resolve("search-empty.png"));
@@ -160,15 +173,17 @@ public final class RoomClientAcceptanceTest {
         check(a.screen.entered == 1, "match restart does not re-enter screen");
         System.out.println("[PASS] ready/cancel, two-player start, verified snapshots/input boundary, stub clear/restart and leave cancellation");
 
-        a.click("disconnect");
+        edt(() -> { a.panel.disconnect(); return null; });
         await("disconnect clears membership", () -> a.view().stage() == RoomClientSession.Stage.DISCONNECTED);
         check(a.screen.left == 1 && a.view().lobby() == null && a.view().game() == null, "disconnect clears game screen and state");
         b.set("roomSearch", "");
         await("empty created room removed", () -> browser(b) && b.view().rooms().stream().noneMatch(info -> info.roomId().equals(room)));
-        a.click("connect"); a.click("disconnect"); a.click("connect");
+        a.click("authSettings");
+        edt(() -> { a.press("connect"); a.press("disconnect"); a.press("connect"); return null; });
         await("cancelled connection cannot overwrite reconnect", () -> a.view().stage() == RoomClientSession.Stage.AUTH && !a.view().busy());
         a.authenticate(false, "first_user", "test-password-123");
         await("account can log in after disconnect", () -> browser(a));
+        a.click("startJoin");
         capture(a, output.resolve("reconnected.png"));
         System.out.println("[PASS] empty-room cleanup, immediate connection cancellation, reconnect and session release");
 
@@ -179,7 +194,15 @@ public final class RoomClientAcceptanceTest {
         }
         check(c.view().stage() == RoomClientSession.Stage.ROOMS, "v6 heartbeat survives server read timeout");
         System.out.println("[PASS] idle v6 GUI heartbeat stays connected beyond 30-second read timeout");
-        a.click("disconnect");
+        a.click("roomsBack"); a.click("settings");
+        capture(a, output.resolve("settings.png"));
+        a.click("settingsBack");
+        check(browser(a), "settings back preserves the signed-in session");
+        a.click("settings"); a.click("settingsDisconnect");
+        check(a.view().stage() == RoomClientSession.Stage.DISCONNECTED && !a.view().error(),
+                "settings disconnect returns to login and clears the session");
+        capture(a, output.resolve("settings-disconnected.png"));
+        System.out.println("[PASS] menu and settings navigation, return and disconnect");
     }
 
     private static void codec() {
@@ -268,7 +291,8 @@ public final class RoomClientAcceptanceTest {
             });
             panel = edt(() -> {
                 RoomClientPanel result = frame != null && !probe ? (RoomClientPanel) frame.getContentPane().getComponent(0)
-                        : new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint, probe ? screen : null);
+                        : new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint,
+                                probe ? screen : new MvpGameScreen());
                 if (frame != null) {
                     if (probe) { frame.add(result); }
                     frame.setTitle("Network Game · 검증 " + name);
@@ -281,11 +305,40 @@ public final class RoomClientAcceptanceTest {
         }
         private RoomClientSession.View view() throws Exception { return edt(() -> panel.session().view()); }
         private void set(String name, String value) throws Exception {
-            edt(() -> { ((JTextField) find(panel, name)).setText(value); return null; });
+            edt(() -> {
+                JTextField field = (JTextField) find(panel, name);
+                checkVisible(field, name);
+                field.setText(value);
+                return null;
+            });
         }
-        private void click(String name) throws Exception { edt(() -> { button(this, name).doClick(0); return null; }); }
+        private void click(String name) throws Exception { edt(() -> { press(name); return null; }); }
+        private void press(String name) {
+            JButton control = button(this, name);
+            checkVisible(control, name);
+            check(control.isEnabled(), name + " is enabled");
+            control.doClick(0);
+        }
+        private void checkVisible(Component component, String name) {
+            check(component != null, name + " exists");
+            for (Component parent = component; parent != panel; parent = parent.getParent()) {
+                check(parent != null && parent.isVisible(), name + " is on the active card");
+            }
+            layout(panel);
+            Rectangle bounds = SwingUtilities.convertRectangle(component.getParent(), component.getBounds(), panel);
+            check(!bounds.isEmpty() && panel.getVisibleRect().contains(bounds), name + " fits inside the client");
+        }
         private void authenticate(boolean signup, String username, String password) throws Exception {
             set("username", username); set("password", password); click(signup ? "signup" : "login");
+        }
+        private void checkAuthError(String title, String detail) throws Exception {
+            edt(() -> {
+                JLabel notice = (JLabel) find(panel, "authNotice");
+                JTextArea status = (JTextArea) find(panel, "status");
+                checkVisible(notice, "authNotice");
+                check(notice.getText().equals(title) && status.getText().contains(detail), "login error stays visible with detail");
+                return null;
+            });
         }
         @Override public void close() {
             try { edt(() -> { panel.disconnect(); if (frame != null) { frame.dispose(); } return null; }); }
