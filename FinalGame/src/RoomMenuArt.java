@@ -33,15 +33,23 @@ final class RoomMenuArt {
     static final Color GREEN = new Color(0x354E41);
     static final Font FONT = loadFont();
 
-    private static final BufferedImage BACKDROP = image("scene-layers-v1/dungeon-background.png");
-    private static final BufferedImage BOARD = image("scene-layers-v1/memo-board.png");
-    private static final Note MENU_PAPER = new Note("menu-paper", 57, 103);
+    private static final String SCENE = "scene-layers-v1/";
+    private static final String ENTRANCE = SCENE + "entrance/";
+    private static final BufferedImage BACKDROP = image(SCENE + "dungeon-background.png");
+    private static final BufferedImage BOARD = image(SCENE + "memo-board.png");
+    // The order and native positions match scene-layers-v1/entrance/atlas.json.
+    private static final List<Layer> ENTRANCE_LAYERS = List.of(
+            new Layer(ENTRANCE + "lamp-glow.png", 334, 13),
+            new Layer(ENTRANCE + "boogi-shadow.png", 366, 258),
+            new Layer(readImage("sprites/pixel-grid-v2/boogi-idle-64.png"), 364, 148, 2),
+            new Layer(ENTRANCE + "lamp-on.png", 403, 0));
+    private static final Layer MENU_PAPER = note("menu-paper", 57, 103);
     // The order and native positions match scene-layers-v1/notes/atlas.json.
-    private static final List<Note> NOTES = List.of(
-            new Note("lower-note", 29, 203),
+    private static final List<Layer> NOTES = List.of(
+            note("lower-note", 29, 203),
             MENU_PAPER,
-            new Note("school-note", 16, 123),
-            new Note("side-note", 228, 151));
+            note("school-note", 16, 123),
+            note("side-note", 228, 151));
     private static final BufferedImage TITLE = image("scene-layers-v1/title/title-sheet.png");
     private static final BufferedImage BUTTONS = image("buttons-v1/icon-motion/button-base-sheet.png");
     private static final BufferedImage STATIC_BUTTONS = image("buttons-v1/button-sheet.png");
@@ -59,10 +67,14 @@ final class RoomMenuArt {
 
     private enum ButtonAtlas { ANIMATED, STATIC, POPUP }
 
-    private record Note(BufferedImage art, int x, int y) {
-        Note(String name, int x, int y) { this(image("scene-layers-v1/notes/" + name + ".png"), x, y); }
-        void paint(Graphics2D g) { if (art != null) { g.drawImage(art, x, y, null); } }
+    private record Layer(BufferedImage art, int x, int y, int scale) {
+        Layer(String relative, int x, int y) { this(image(relative), x, y, 1); }
+        void paint(Graphics2D g) {
+            if (art != null) { g.drawImage(art, x, y, art.getWidth() * scale, art.getHeight() * scale, null); }
+        }
     }
+
+    private static Layer note(String name, int x, int y) { return new Layer(SCENE + "notes/" + name + ".png", x, y); }
 
     enum Button {
         CREATE(0, 134, 23, 5, 0), ROOMS(1, 134, 23, 5, 2), SETTINGS(2, 96, 20, 4, 1),
@@ -247,12 +259,13 @@ final class RoomMenuArt {
             g.setColor(BACKGROUND);
             g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
         }
+        for (Layer layer : ENTRANCE_LAYERS) { layer.paint(g); }
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);
             g.fillRect(66, 110, 160, 150);
         }
-        for (Note note : NOTES) { note.paint(g); }
+        for (Layer note : NOTES) { note.paint(g); }
         long titleTime = Math.floorMod(milliseconds(), 730);
         int frame = titleTime < 290 ? 0 : titleTime < 480 ? 1 : 2;
         if (!tile(g, TITLE, 236 * frame, 0, 236, 98, 32, 5, 236, 98)) {
@@ -299,8 +312,10 @@ final class RoomMenuArt {
         return result;
     }
 
-    private static BufferedImage image(String relative) {
-        try (InputStream stream = asset("ui/concepts/" + relative)) {
+    private static BufferedImage image(String relative) { return readImage("ui/concepts/" + relative); }
+
+    private static BufferedImage readImage(String relative) {
+        try (InputStream stream = asset(relative)) {
             return stream == null ? null : ImageIO.read(stream);
         } catch (IOException ignored) { return null; }
     }

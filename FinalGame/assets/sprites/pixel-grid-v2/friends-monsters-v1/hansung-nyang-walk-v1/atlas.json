@@ -135,6 +135,7 @@
         ],
         "idle": "../01-hansung-nyang.png",
         "direction": "front",
+        "facing": "front",
         "preview": "walk-preview.gif"
       },
       {
@@ -190,6 +191,7 @@
         ],
         "idle": "idle-left.png",
         "direction": "left",
+        "facing": "front",
         "preview": "walk-left.gif"
       },
       {
@@ -245,6 +247,7 @@
         ],
         "idle": "idle-right.png",
         "direction": "right",
+        "facing": "front",
         "preview": "walk-right.gif"
       },
       {
@@ -300,6 +303,7 @@
         ],
         "idle": "idle-up.png",
         "direction": "up",
+        "facing": "up",
         "preview": "walk-up.gif"
       }
     ],

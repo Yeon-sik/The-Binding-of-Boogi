@@ -1,10 +1,5 @@
 internal static class UiAnimationGif
 {
-    private const int ClearCode = 32;
-    private const int EndCode = 33;
-    private const int FirstEntry = 34;
-    private const int ResetAt = 63;
-
     public static void Save(string path, byte[][] frames, Color[] colors,
         int width, int height, int duration, int previewScale)
     {
@@ -17,14 +12,18 @@ internal static class UiAnimationGif
         if (frameDurations.Length != frames.Length ||
             Array.Exists(frameDurations, duration => duration < 10 || duration % 10 != 0 || duration / 10 > ushort.MaxValue))
             throw new InvalidDataException("Invalid GIF frame timing.");
+        if (colors.Length == 0 || colors.Length > 256)
+            throw new InvalidDataException("Invalid GIF palette size.");
+        int paletteBits = colors.Length > 32 ? 8 : 5;
+        int paletteSize = 1 << paletteBits;
 
         using (var writer = new BinaryWriter(File.Create(path)))
         {
             writer.Write(Encoding.ASCII.GetBytes("GIF89a"));
             writer.Write((ushort)width);
             writer.Write((ushort)height);
-            writer.Write(new byte[] { 0xF4, 0, 0 });
-            for (int i = 0; i < 32; i++)
+            writer.Write(new byte[] { (byte)(0xF0 | (paletteBits - 1)), 0, 0 });
+            for (int i = 0; i < paletteSize; i++)
             {
                 Color color = i < colors.Length ? colors[i] : colors[0];
                 writer.Write(new byte[] { color.R, color.G, color.B });
@@ -42,8 +41,8 @@ internal static class UiAnimationGif
                 writer.Write((ushort)width);
                 writer.Write((ushort)height);
                 writer.Write((byte)0);
-                writer.Write((byte)5);
-                WritePixels(writer, frames[f]);
+                writer.Write((byte)paletteBits);
+                WritePixels(writer, frames[f], paletteBits);
             }
             writer.Write((byte)0x3B);
         }
@@ -72,10 +71,10 @@ internal static class UiAnimationGif
         }
     }
 
-    private static void WriteCode(MemoryStream packed, int code, ref int buffer, ref int bits)
+    private static void WriteCode(MemoryStream packed, int code, int codeBits, ref int buffer, ref int bits)
     {
         buffer |= code << bits;
-        bits += 6;
+        bits += codeBits;
         while (bits >= 8)
         {
             packed.WriteByte((byte)(buffer & 255));
@@ -84,33 +83,37 @@ internal static class UiAnimationGif
         }
     }
 
-    private static void WritePixels(BinaryWriter writer, byte[] pixels)
+    private static void WritePixels(BinaryWriter writer, byte[] pixels, int paletteBits)
     {
         using (var packed = new MemoryStream())
         {
-            // Reset before the dictionary would require seven-bit GIF codes.
-            var dictionary = new int[64 * 32];
+            // Reset before the dictionary requires a wider GIF code.
+            int paletteSize = 1 << paletteBits;
+            int codeBits = paletteBits + 1;
+            int clearCode = paletteSize, endCode = paletteSize + 1, firstEntry = paletteSize + 2;
+            int resetAt = (1 << codeBits) - 1;
+            var dictionary = new int[(1 << codeBits) * paletteSize];
             int buffer = 0;
             int bits = 0;
-            int nextCode = FirstEntry;
+            int nextCode = firstEntry;
             int prefix = pixels[0];
-            WriteCode(packed, ClearCode, ref buffer, ref bits);
+            WriteCode(packed, clearCode, codeBits, ref buffer, ref bits);
             for (int i = 1; i < pixels.Length; i++)
             {
                 int pixel = pixels[i];
-                int key = prefix * 32 + pixel;
+                int key = prefix * paletteSize + pixel;
                 int code = dictionary[key];
                 if (code != 0)
                 {
                     prefix = code;
                     continue;
                 }
-                WriteCode(packed, prefix, ref buffer, ref bits);
-                if (nextCode == ResetAt)
+                WriteCode(packed, prefix, codeBits, ref buffer, ref bits);
+                if (nextCode == resetAt)
                 {
-                    WriteCode(packed, ClearCode, ref buffer, ref bits);
+                    WriteCode(packed, clearCode, codeBits, ref buffer, ref bits);
                     Array.Clear(dictionary, 0, dictionary.Length);
-                    nextCode = FirstEntry;
+                    nextCode = firstEntry;
                 }
                 else
                 {
@@ -118,8 +121,8 @@ internal static class UiAnimationGif
                 }
                 prefix = pixel;
             }
-            WriteCode(packed, prefix, ref buffer, ref bits);
-            WriteCode(packed, EndCode, ref buffer, ref bits);
+            WriteCode(packed, prefix, codeBits, ref buffer, ref bits);
+            WriteCode(packed, endCode, codeBits, ref buffer, ref bits);
             if (bits != 0) packed.WriteByte((byte)buffer);
             byte[] data = packed.ToArray();
             for (int start = 0; start < data.Length; start += 255)

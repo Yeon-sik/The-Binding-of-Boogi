@@ -82,6 +82,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     foreach ($projectilePng in @('paper-ball.png', 'paper-ball-sheet.png')) {
         Copy-Item -LiteralPath (Join-Path $spriteRoot ('attack-v1/' + $projectilePng)) -Destination (Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/attack-v1/' + $projectilePng))
     }
+    Copy-Item -LiteralPath (Join-Path $spriteRoot 'boogi-idle-64.png') -Destination (Join-Path $OutputPath 'assets/sprites/pixel-grid-v2')
     $fontTarget = Join-Path $OutputPath 'assets/fonts/galmuri'
     New-Item -ItemType Directory -Path $fontTarget -Force | Out-Null
     foreach ($fontFile in @('Galmuri11-Bold.ttf', 'OFL.md')) {
@@ -89,6 +90,9 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     }
     $menuArt = @(
         'scene-layers-v1/dungeon-background.png',
+        'scene-layers-v1/entrance/lamp-glow.png',
+        'scene-layers-v1/entrance/boogi-shadow.png',
+        'scene-layers-v1/entrance/lamp-on.png',
         'scene-layers-v1/memo-board.png',
         'scene-layers-v1/notes/lower-note.png',
         'scene-layers-v1/notes/menu-paper.png',
