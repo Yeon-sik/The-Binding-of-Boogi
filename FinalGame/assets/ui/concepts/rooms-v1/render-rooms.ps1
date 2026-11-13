@@ -40,14 +40,16 @@ public static class RenderBoogiRooms
         public readonly string Id, Label, Tone;
         public readonly Size Size;
         public readonly string[] States;
+        public readonly int FontSize;
 
-        public Part(string id, string label, string tone, int[] size, string[] states)
+        public Part(string id, string label, string tone, int[] size, string[] states, int fontSize)
         {
             Id = id;
             Label = label;
             Tone = tone;
             Size = new Size(size[0], size[1]);
             States = states;
+            FontSize = fontSize;
         }
     }
 
@@ -124,7 +126,8 @@ public static class RenderBoogiRooms
     {
         if (!string.IsNullOrEmpty(part.Label))
         {
-            using (var glyph = BoogiButtonArt.ReadGlyph(part.Label, font, format))
+            using (var compactFont = part.FontSize > 0 ? new Font(font.FontFamily, part.FontSize, font.Style, font.Unit) : null)
+            using (var glyph = BoogiButtonArt.ReadGlyph(part.Label, compactFont ?? font, format))
                 return BoogiButtonArt.MakeButton(part.Label, part.Size.Width, part.Size.Height,
                     part.Tone, state, Array.Empty<string>(), glyph);
         }
@@ -296,7 +299,7 @@ Add-Type -ReferencedAssemblies $roomReferences -TypeDefinition (
 )
 
 $parts = foreach ($part in $layout.popupParts.rows) {
-    [RenderBoogiRooms+Part]::new($part.id, $part.label, $part.tone, [int[]]$part.size, [string[]]$part.states)
+    [RenderBoogiRooms+Part]::new($part.id, $part.label, $part.tone, [int[]]$part.size, [string[]]$part.states, [int]$part.fontSize)
 }
 
 $panels = foreach ($screen in $layout.screens) {

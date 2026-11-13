@@ -260,13 +260,13 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen());
         JFrame window = new JFrame("The Binding of Boogi");
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
+        window.setResizable(false);
         window.add(panel);
         window.addWindowListener(new WindowAdapter() {
             @Override public void windowActivated(WindowEvent event) { panel.focusActiveGame(); }
             @Override public void windowClosing(WindowEvent event) { panel.disconnect(); }
         });
         window.pack();
-        window.setMinimumSize(new java.awt.Dimension(840, 640));
         window.setLocationByPlatform(true);
         return window;
     }

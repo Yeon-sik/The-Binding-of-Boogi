@@ -64,6 +64,14 @@
         "id": "portrait",
         "size": [41, 35],
         "states": ["normal"]
+      },
+      {
+        "id": "refresh",
+        "label": "새로고침",
+        "tone": "paper",
+        "fontSize": 10,
+        "size": [56, 17],
+        "states": ["normal", "focus", "pressed"]
       }
     ]
   },
@@ -95,6 +103,11 @@
         }
       ],
       "parts": [
+        {
+          "id": "refresh",
+          "state": "normal",
+          "position": [480, 414]
+        },
         {
           "id": "room-row",
           "state": "selected",

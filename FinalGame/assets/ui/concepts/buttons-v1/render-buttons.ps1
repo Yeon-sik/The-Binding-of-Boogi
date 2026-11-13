@@ -166,7 +166,7 @@ public static class RenderBoogiButtons
                     };
                     Rectangle bounds = button.Screen == "login" ? paperBounds : menuBounds;
                     bool paperTexture = button.Screen != "login";
-                    if (button.Icon.Length != 11 || Array.Exists(button.Icon, line =>
+                    if ((button.Icon.Length != 0 && button.Icon.Length != 11) || Array.Exists(button.Icon, line =>
                             line.Length != 11 || Array.Exists(line.ToCharArray(), ch => ch != '.' && ch != '#')) ||
                         origin[0] + button.Width >= cell[0] || origin[1] + button.Height >= cell[1] ||
                         button.X % scale != 0 || button.Y % scale != 0 ||
