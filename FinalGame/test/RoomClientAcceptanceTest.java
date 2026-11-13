@@ -112,6 +112,12 @@ public final class RoomClientAcceptanceTest {
         check(a.view().rooms().size() == 2, "initial rooms");
         check(edt(() -> ((JTextField) find(a.panel, "password")).getText().isEmpty()), "password cleared after login");
         a.click("startCreate"); b.click("startJoin"); c.click("startJoin");
+        edt(() -> {
+            b.press("refreshRooms");
+            check(b.panel.session().view().busy(), "refresh button requests the room list");
+            return null;
+        });
+        await("room list refresh", () -> browser(b) && b.view().rooms().size() == 2);
         capture(b, output.resolve("rooms.png"));
         capture(a, output.resolve("create.png"));
         System.out.println("[PASS] actual v6 GUI connect, signup, duplicate accounts/sessions and login");

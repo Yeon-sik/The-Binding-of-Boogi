@@ -17,7 +17,7 @@
 - 클로드 보스 정면 대기 시안: `pixel-grid-v2/bosses/claude-v1/` (128×128·20색 투명 PNG, 원본 픽셀 격자·8배 확대·플레이어와 같은 배율 비교)
 - VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - VS Code 보스 정면 걷기는 `pixel-grid-v2/bosses/vscode-v1/walk/`에 있습니다. 144×144 프레임 16장, 1.76초 반복, 투명 PNG 시트와 GIF를 제공합니다.
-- 메인 화면 시안: `../ui/concepts/main-menu-v4.png` (실제 갈무리11 Bold 적용, 재출력 스크립트와 폰트·OFL 라이선스 포함)
+- 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
 - 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (게시된 이미지·모션과 간단 설명)
 - 팀 문서: [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit?usp=drivesdk)
 

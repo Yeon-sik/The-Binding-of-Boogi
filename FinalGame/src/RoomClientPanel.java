@@ -69,7 +69,7 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton settingsDisconnect = button("연결 종료", "settingsDisconnect", true, RoomMenuArt.Button.DISCONNECT);
     private final RoomMenuArt.MenuButton loginButton = button("로그인", "login", true, RoomMenuArt.Button.LOGIN);
     private final RoomMenuArt.MenuButton signupButton = button("회원가입", "signup", false, RoomMenuArt.Button.SIGNUP);
-    private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", false, null);
+    private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", false, RoomMenuArt.Button.REFRESH);
     private final RoomMenuArt.MenuButton createButton = button("만들기", "createRoom", true, null);
     private final RoomMenuArt.MenuButton joinButton = button("입장", "joinRoom", true, RoomMenuArt.Button.JOIN);
     private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
@@ -180,8 +180,12 @@ public final class RoomClientPanel extends JPanel {
         render(session.view());
     }
 
+    private RoomMenuArt.PaperPage paperPage(RoomMenuArt.Decorations decorations) {
+        return new RoomMenuArt.PaperPage(decorations, () -> current != null && !current.username().isEmpty());
+    }
+
     private RoomMenuArt.PaperPage mainPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.MAIN);
+        var page = paperPage(RoomMenuArt.Decorations.MAIN);
         page.place(startCreate, 79, 122, 134, 23);
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
@@ -190,7 +194,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage connectionPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.NONE);
+        var page = paperPage(RoomMenuArt.Decorations.NONE);
         page.place(title("서버 연결"), 76, 114, 140, 22);
         page.place(fieldLabel("서버 주소", hostField), 79, 140, 134, 13);
         page.place(hostField, 79, 154, 134, 19);
@@ -203,7 +207,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage settingsPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.SETTINGS);
+        var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
         page.place(title("설정"), 76, 116, 140, 22);
         page.place(settingsDisconnect, 79, 157, 134, 23);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
@@ -213,19 +217,19 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage authPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.LOGIN);
+        var page = paperPage(RoomMenuArt.Decorations.LOGIN);
         page.place(title("로그인"), 76, 113, 140, 21);
         page.place(fieldLabel("아이디", usernameField), 79, 135, 134, 13);
         page.place(usernameField, 79, 149, 134, 17);
         page.place(fieldLabel("비밀번호", passwordField), 79, 168, 134, 13);
         page.place(passwordField, 79, 182, 134, 17);
         page.place(loginButton, 79, 202, 134, 20);
-        var authSettings = button("설정", "authSettings", false, null);
+        var authSettings = button("설정", "authSettings", false, RoomMenuArt.Button.AUTH_SETTINGS);
         authSettings.addActionListener(event -> {
             if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
             showPage(Page.CONNECTION);
         });
-        page.place(authSettings, 79, 224, 36, 18);
+        page.place(authSettings, 79, 224, 40, 18);
         page.place(signupButton, 121, 224, 92, 18);
         page.place(authNotice, 76, 242, 140, 14);
         usernameField.setToolTipText("영문·숫자·밑줄 3~24자");
@@ -234,7 +238,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage createPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.NONE);
+        var page = paperPage(RoomMenuArt.Decorations.NONE);
         page.place(title("방 만들기"), 76, 114, 140, 22);
         page.place(fieldLabel("방 이름", roomNameField), 79, 154, 134, 15);
         page.place(roomNameField, 79, 172, 134, 20);
@@ -244,14 +248,13 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage roomsPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.ROOMS);
+        var page = paperPage(RoomMenuArt.Decorations.ROOMS);
         page.place(title("방 참가"), 76, 114, 140, 21);
         page.place(fieldLabel("검색", searchField), 76, 138, 25, 17);
         searchField.setToolTipText("방 이름 또는 ID로 검색");
-        refreshButton.setFont(RoomMenuArt.FONT.deriveFont(8.5f));
         refreshButton.setToolTipText("방 목록 새로고침 (F5)");
-        page.place(searchField, 102, 138, 68, 17);
-        page.place(refreshButton, 174, 138, 42, 17);
+        page.place(searchField, 102, 138, 54, 17);
+        page.place(refreshButton, 160, 138, 56, 17);
 
         JScrollPane scroll = new JScrollPane(roomTable, JScrollPane.VERTICAL_SCROLLBAR_AS_NEEDED,
                 JScrollPane.HORIZONTAL_SCROLLBAR_NEVER) {
@@ -278,7 +281,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage lobbyPage() {
-        var page = new RoomMenuArt.PaperPage(RoomMenuArt.Decorations.LOBBY);
+        var page = paperPage(RoomMenuArt.Decorations.LOBBY);
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
         page.place(selfSlot, 76, 149, 67, 66);
