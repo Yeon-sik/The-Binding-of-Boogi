@@ -18,6 +18,10 @@ public final class MvpGameRules {
     public static final double BULLET_SPEED = 22;
     public static final double HIT_RADIUS = 17;
     public static final double CONTACT_RADIUS = 28;
+    public static final int GOLD_X = 240;
+    public static final int GOLD_Y = 114;
+    public static final int GOLD_RADIUS = 10;
+    public static final long TEST_GOLD = 10;
 
     /** 한 종류의 추적 몬스터를 스테이지마다 한 마리 배치한다. */
     public record Stage(String id, int monsterX, int monsterY, double monsterSpeed) { }

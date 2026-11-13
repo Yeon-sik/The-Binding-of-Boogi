@@ -9,7 +9,7 @@ param(
     [int]$MaxClients = 8,
     [string]$ServerFingerprint,
     [string]$IdentityDirectory,
-    [ValidateSet('5', '6')]
+    [ValidateSet('5', '7')]
     [string]$ProtocolVersion,
     [string]$JdkHome
 )
@@ -19,8 +19,8 @@ $resolvedJdk = Resolve-GameJdk -JdkHome $JdkHome
 $buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'run'
 $classesPath = Join-Path $buildPath 'classes'
 Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
-$selectedProtocol = if ($PSBoundParameters.ContainsKey('ProtocolVersion')) { $ProtocolVersion } elseif ($Mode -eq 'console') { '5' } else { '6' }
-$classPath = if ($Mode -eq 'server' -and $selectedProtocol -eq '6') {
+$selectedProtocol = if ($PSBoundParameters.ContainsKey('ProtocolVersion')) { $ProtocolVersion } elseif ($Mode -eq 'console') { '5' } else { '7' }
+$classPath = if ($Mode -eq 'server' -and $selectedProtocol -eq '7') {
     Get-GameServerClassPath -ProjectRoot $PSScriptRoot -ClassesPath $classesPath
 } else { $classesPath }
 $runArgs = @('-Dfile.encoding=UTF-8', '-cp', $classPath)
@@ -38,7 +38,7 @@ switch ($Mode) {
         if ($selectedProtocol -eq '5') { $runArgs += '--legacy' }
     }
     'console' {
-        if ($selectedProtocol -ne '5') { throw 'The legacy console requires -ProtocolVersion 5. Use -Mode client for v6.' }
+        if ($selectedProtocol -ne '5') { throw 'The legacy console requires -ProtocolVersion 5. Use -Mode client for v7.' }
         $runArgs += @('GameClient', '--console')
     }
 }

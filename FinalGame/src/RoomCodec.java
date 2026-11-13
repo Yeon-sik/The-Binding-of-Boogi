@@ -7,12 +7,13 @@ import java.util.Base64;
 import java.util.List;
 import java.util.stream.Collectors;
 
-/** v6 UTF-8 줄 프레임과 공통 게임 타입 사이의 경계. */
+/** v7 UTF-8 줄 프레임과 공통 게임 타입 사이의 경계. */
 final class RoomCodec {
-    static final String VERSION = "6";
+    static final String VERSION = "7";
     static final int MAX_MONSTERS = 16;
     static final int MAX_BULLETS = 16;
     static final int MAX_ROOMS = 16;
+    static final int MAX_PICKUPS = 16;
 
     sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input {
         long id();
@@ -128,14 +129,17 @@ final class RoomCodec {
                 + "," + m.y() + "," + m.hp() + "," + m.maxHp()).collect(Collectors.joining(";"));
         String bullets = s.bullets().stream().map(b -> id(b.entityId()) + "," + id(b.ownerPlayerId())
                 + "," + b.x() + "," + b.y()).collect(Collectors.joining(";"));
+        String pickups = s.pickups().stream().map(p -> p.entityId() + "," + p.x() + "," + p.y()
+                + "," + p.gold()).collect(Collectors.joining(";"));
         return checkedFrame("SNAPSHOT|" + view.schemaVersion() + "|" + id(view.roomId()) + "|" + view.matchId()
                 + "|" + view.rulesVersion() + "|" + view.sequence() + "|" + view.headHash() + "|" + s.tick()
-                + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets);
+                + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets + "|" + pickups);
     }
 
     static VerifiedSnapshot snapshot(String frame) {
         String[] f = fields(frame);
-        requireLength(f, 13);
+        // v6에서 저장한 DB 체크포인트도 재시작 복구할 수 있어야 한다.
+        if (f.length != 13 && f.length != 14) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
             String[] p = columns(row, 5);
@@ -149,14 +153,19 @@ final class RoomCodec {
             String[] b = columns(row, 4);
             return new GameSnapshot.Bullet(id(b[0]), id(b[1]), integer(b[2]), integer(b[3]));
         }).toList();
+        List<GameSnapshot.Pickup> pickups = f.length == 13 ? List.of()
+                : Arrays.stream(rows(f[13], MAX_PICKUPS)).map(row -> {
+                    String[] p = columns(row, 4);
+                    return new GameSnapshot.Pickup(p[0], integer(p[1]), integer(p[2]), Long.parseLong(p[3]));
+                }).toList();
         GameSnapshot game = new GameSnapshot(Long.parseLong(f[7]), GameSnapshot.Phase.valueOf(f[8]), integer(f[9]),
-                players, monsters, bullets);
+                players, monsters, bullets, pickups);
         return new VerifiedSnapshot(integer(f[1]), id(f[2]), f[3], f[4], Long.parseLong(f[5]), f[6], game);
     }
 
     private static void checkCounts(GameSnapshot snapshot) {
         if (snapshot.players().size() > 2 || snapshot.monsters().size() > MAX_MONSTERS
-                || snapshot.bullets().size() > MAX_BULLETS) { throw badFormat(); }
+                || snapshot.bullets().size() > MAX_BULLETS || snapshot.pickups().size() > MAX_PICKUPS) { throw badFormat(); }
     }
 
     static String checkedFrame(String frame) {

@@ -32,6 +32,7 @@ public final class SettlementTest {
         }
         if (args.length == 2) { crash(work, args[1]); return; }
         persistence(work.resolve("store.db"));
+        legacyRecovery(work.resolve("legacy.db"));
         ownership(work);
         recovery(work);
         startupRecovery(work.resolve("main-recovery"));
@@ -49,6 +50,31 @@ public final class SettlementTest {
         }
         try (ServerDatabaseLock next = new ServerDatabaseLock(database)) { next.requireHeld(); }
         System.out.println("[PASS] server database ownership blocks accidental recovery of live matches");
+    }
+
+    private static void legacyRecovery(Path database) throws Exception {
+        seed(database);
+        Fixture match = new Fixture();
+        try (SqliteMatchStore store = new SqliteMatchStore(database)) {
+            match.save(store, List.of());
+            match.advance(5, GameSnapshot.Phase.RUNNING);
+            match.save(store, REWARDS);
+        }
+        // v6에 저장되던 13필드 스냅샷과 해당 원본 해시를 재현한다.
+        String frame = RoomCodec.snapshot(match.ledger.checkpoint(match.snapshot));
+        String legacy = frame.substring(0, frame.lastIndexOf('|'));
+        String events = String.join("\n", match.ledger.entries().stream().map(MatchLedger.Entry::frame).toList());
+        String hash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest((legacy + "\n" + events).getBytes(StandardCharsets.UTF_8)));
+        try (var connection = DriverManager.getConnection("jdbc:sqlite:" + database.toUri().toASCIIString());
+                var update = connection.prepareStatement("UPDATE matches SET snapshot=?,result_hash=?")) {
+            update.setString(1, legacy); update.setString(2, hash); update.executeUpdate();
+        }
+        try (SqliteMatchStore store = new SqliteMatchStore(database)) {
+            check(store.recover() == 1 && store.assets(ACCOUNT_A).gold() == 30, "v6 checkpoint recovers on v7");
+            check(store.recover() == 0 && store.assets(ACCOUNT_A).gold() == 30, "legacy recovery remains idempotent");
+        }
+        System.out.println("[PASS] v6 durable checkpoint migrates and recovers on v7 exactly once");
     }
 
     private static void seed(Path database) throws Exception {
@@ -163,7 +189,7 @@ public final class SettlementTest {
                 "SettlementTest", database.toString(), "after-save");
         check(interrupted.waitFor(20, TimeUnit.SECONDS) && interrupted.exitValue() == 23, "prepare interrupted game");
         Path log = work.resolve("server.log");
-        Process server = ProtocolTestSupport.launch(log, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "6",
+        Process server = ProtocolTestSupport.launch(log, Map.of("NETWORK_GAME_PROTOCOL_VERSION", RoomCodec.VERSION,
                 "NETWORK_GAME_DATA_DIR", work.toAbsolutePath().toString()), List.of(), "GameServer", "--port", "0");
         try {
             long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
@@ -263,8 +289,8 @@ public final class SettlementTest {
             socket.startHandshake();
             writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
             reader = new BoundedLineReader(socket);
-            send("HELLO|6");
-            check(reader.readLine(5000).startsWith("WELCOME|6|"), "welcome");
+            send("HELLO|" + RoomCodec.VERSION);
+            check(reader.readLine(5000).startsWith("WELCOME|" + RoomCodec.VERSION + "|"), "welcome");
         }
         private void send(String frame) throws IOException { writer.write(frame + "\n"); writer.flush(); }
         private void login(String username) throws IOException {

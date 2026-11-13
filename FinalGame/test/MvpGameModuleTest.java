@@ -39,7 +39,7 @@ public final class MvpGameModuleTest {
         expect(IllegalArgumentException.class, () -> module.start(
                 new MatchPlan("unknown", List.of("stage-1")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
         expect(IllegalArgumentException.class, () -> module.start(
-                new MatchPlan("mvp-1", List.of("unknown")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
+                new MatchPlan(MvpGameModule.PLAN.rulesVersion(), List.of("unknown")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
         pass("ready, configuration validation and ordered start");
     }
 
@@ -275,7 +275,7 @@ public final class MvpGameModuleTest {
     private static void sharedModuleAndSnapshot() {
         var module = new MvpGameModule();
         var first = driver(module, MvpGameModule.PLAN, 0);
-        var second = new GameModuleDriver<>(module, new MatchPlan("mvp-1", List.of("stage-2"))
+        var second = new GameModuleDriver<>(module, new MatchPlan(MvpGameModule.PLAN.rulesVersion(), List.of("stage-2"))
                 .setup("R2", "00000000000000000000000000000002", List.of("P1", "P2"), 500));
         ready(first);
         ready(second);

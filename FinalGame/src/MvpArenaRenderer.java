@@ -107,6 +107,16 @@ final class MvpArenaRenderer {
         centered(g, world == null ? "과제 탈출" : dungeon == null ? "STAGE " + world.stageId()
                 : world.stageId() + " · " + dungeon.currentRoom().label(), 360, 34);
         if (world == null) { overlay(g, "게임 대기 중", "두 플레이어가 준비하면 시작합니다."); return; }
+        for (var pickup : world.pickups()) {
+            int radius = MvpGameRules.GOLD_RADIUS;
+            g.setColor(new Color(247, 193, 45));
+            g.fillOval(pickup.x() - radius, pickup.y() - radius, radius * 2, radius * 2);
+            g.setColor(new Color(115, 79, 13));
+            g.setStroke(new BasicStroke(2));
+            g.drawOval(pickup.x() - radius, pickup.y() - radius, radius * 2, radius * 2);
+            g.setFont(sprites.font(10));
+            centered(g, pickup.gold() + " G", pickup.x(), pickup.y() - radius - 5);
+        }
         for (var bullet : world.bullets()) {
             BufferedImage paper = projectile(bullet.entityId(), now);
             if (paper != null) { g.drawImage(paper, bullet.x() - 8, bullet.y() - 8, null); }
