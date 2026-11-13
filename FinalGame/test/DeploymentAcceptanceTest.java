@@ -69,7 +69,7 @@ public final class DeploymentAcceptanceTest {
                 List.of(), "listen port", "GameServer");
         rejected(root, Map.of("PORT", "invalid", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NumberFormatException", "GameServer");
-        rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "7", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
+        rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "8", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NETWORK_GAME_PROTOCOL_VERSION", "GameServer");
         check(!Files.exists(unexpected), "invalid configuration must fail before creating an identity directory");
         Path damagedRoot = root.resolve("damaged-accounts");
@@ -106,12 +106,12 @@ public final class DeploymentAcceptanceTest {
             check(log.contains("LISTENING=127.0.0.1:" + port) && log.contains("LISTEN_PORT=" + port),
                     "PORT controls the actual listener despite property and CLI overrides: " + log);
             check(log.contains("IDENTITY_DIR=" + identity), "actual identity directory logged");
-            check(log.contains("PROTOCOL_VERSION=6"), "server defaults to v6");
+            check(log.contains("PROTOCOL_VERSION=" + RoomCodec.VERSION), "server defaults to v6");
             String fingerprint = log.lines().filter(line -> line.startsWith("SERVER_FINGERPRINT="))
                     .findFirst().orElseThrow().substring("SERVER_FINGERPRINT=".length());
             CountDownLatch ready = new CountDownLatch(1);
             try (GameClient client = new GameClient("127.0.0.1", port, fingerprint, RoomCodec.VERSION,
-                    line -> { if (line.startsWith("WELCOME|6|")) { ready.countDown(); } }, ignored -> { })) {
+                    line -> { if (line.startsWith("WELCOME|" + RoomCodec.VERSION + "|")) { ready.countDown(); } }, ignored -> { })) {
                 client.connect();
                 check(ready.await(5, TimeUnit.SECONDS), "TLS client joins the PORT listener");
             }

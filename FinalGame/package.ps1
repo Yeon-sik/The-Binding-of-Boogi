@@ -5,8 +5,8 @@ param(
     [ValidateRange(1, 65535)]
     [int]$Port,
     [string]$ServerFingerprint,
-    [ValidateSet('5', '6')]
-    [string]$ProtocolVersion = '6',
+    [ValidateSet('5', '7')]
+    [string]$ProtocolVersion = '7',
     [switch]$Zip,
     [switch]$Railway
 )
@@ -25,7 +25,7 @@ if ($clientSettings.ContainsKey('ServerFingerprint') -and $clientSettings.Server
 }
 
 $packagingJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jar', 'jpackage', 'keytool') # Windows 실행 파일을 생성할 JDK다.
-$sqliteDriver = if ($ProtocolVersion -eq '6') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
+$sqliteDriver = if ($ProtocolVersion -eq '7') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
 if (!$RuntimeHome) {
     $installedRuntime = 'C:/Program Files/Android/Android Studio/jbr' # 이 개발 PC에 설치된 Java 21 런타임 후보이다.
     $RuntimeHome = if (Test-Path -LiteralPath (Join-Path $installedRuntime 'bin/keytool.exe')) { $installedRuntime } else { $packagingJdk }
