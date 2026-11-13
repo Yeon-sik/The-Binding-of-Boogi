@@ -1,0 +1,344 @@
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.ArrayList;
+import java.util.HexFormat;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.TreeMap;
+
+/** 계정 DB에 경기 체크포인트·획득·정산을 저장한다. SQLite 트랜잭션이 중복/동시 지급을 직렬화한다. */
+final class SqliteMatchStore implements MatchStore, AutoCloseable {
+    record Assets(long gold, long playMillis, Map<String, Long> items) { }
+    private record StoredMatch(String snapshot, String events, String hash, boolean settled) { }
+
+    private final Connection connection;
+
+    SqliteMatchStore(Path database) throws IOException {
+        try {
+            connection = DriverManager.getConnection("jdbc:sqlite:" + database.toUri().toASCIIString());
+        } catch (SQLException e) { throw new IOException("Cannot open match database", e); }
+        try {
+            execute("PRAGMA busy_timeout = 3000");
+            execute("PRAGMA foreign_keys = ON");
+            execute("PRAGMA synchronous = FULL");
+            initialize();
+        } catch (SQLException | RuntimeException e) {
+            try { connection.close(); } catch (SQLException cleanup) { e.addSuppressed(cleanup); }
+            throw new IOException("Cannot initialize match database", e);
+        }
+    }
+
+    private void initialize() throws SQLException {
+        execute("""
+                CREATE TABLE IF NOT EXISTS matches (
+                    match_id TEXT PRIMARY KEY NOT NULL,
+                    room_id TEXT NOT NULL, rules_version TEXT NOT NULL,
+                    started_at INTEGER NOT NULL, ended_at INTEGER,
+                    outcome TEXT NOT NULL CHECK(outcome IN ('RUNNING','CLEARED','FAILED','ABORTED')),
+                    reason TEXT NOT NULL DEFAULT '',
+                    snapshot TEXT NOT NULL, events TEXT NOT NULL, result_hash TEXT NOT NULL,
+                    settled INTEGER NOT NULL DEFAULT 0 CHECK(settled IN (0,1))
+                ) STRICT
+                """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS match_players (
+                    match_id TEXT NOT NULL REFERENCES matches(match_id),
+                    player_id TEXT NOT NULL, account_id TEXT NOT NULL REFERENCES accounts(account_id),
+                    PRIMARY KEY(match_id, player_id), UNIQUE(match_id, account_id)
+                ) STRICT
+                """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS match_rewards (
+                    match_id TEXT NOT NULL, grant_id TEXT NOT NULL, player_id TEXT NOT NULL,
+                    tick INTEGER NOT NULL CHECK(tick >= 0), gold INTEGER NOT NULL CHECK(gold >= 0),
+                    items TEXT NOT NULL, payload_hash TEXT NOT NULL,
+                    PRIMARY KEY(match_id, grant_id),
+                    FOREIGN KEY(match_id, player_id) REFERENCES match_players(match_id, player_id)
+                ) STRICT
+                """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS account_assets (
+                    account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
+                    gold INTEGER NOT NULL DEFAULT 0 CHECK(gold >= 0),
+                    play_millis INTEGER NOT NULL DEFAULT 0 CHECK(play_millis >= 0)
+                ) STRICT
+                """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS account_items (
+                    account_id TEXT NOT NULL REFERENCES accounts(account_id), item_id TEXT NOT NULL,
+                    quantity INTEGER NOT NULL CHECK(quantity > 0), PRIMARY KEY(account_id, item_id)
+                ) STRICT
+                """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS match_settlements (
+                    match_id TEXT NOT NULL, account_id TEXT NOT NULL,
+                    gold INTEGER NOT NULL CHECK(gold >= 0), play_millis INTEGER NOT NULL CHECK(play_millis >= 0),
+                    items TEXT NOT NULL, settled_at INTEGER NOT NULL,
+                    PRIMARY KEY(match_id, account_id),
+                    FOREIGN KEY(match_id, account_id) REFERENCES match_players(match_id, account_id)
+                ) STRICT
+                """);
+        execute("CREATE VIEW IF NOT EXISTS cleared_matches AS SELECT * FROM matches WHERE outcome = 'CLEARED' AND settled = 1");
+        execute("""
+                CREATE TRIGGER IF NOT EXISTS account_assets_on_signup AFTER INSERT ON accounts BEGIN
+                    INSERT INTO account_assets(account_id) VALUES (NEW.account_id);
+                END
+                """);
+        execute("INSERT INTO account_assets(account_id) SELECT account_id FROM accounts WHERE account_id NOT IN (SELECT account_id FROM account_assets)");
+    }
+
+    @Override public synchronized void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
+            Map<String, String> accountsByPlayer, List<RewardGrant> rewards) {
+        String frame = RoomCodec.snapshot(snapshot);
+        String eventFrames = String.join("\n", events.stream().map(MatchLedger.Entry::frame).toList());
+        verifyCheckpoint(frame, eventFrames, digest(frame + "\n" + eventFrames));
+        Map<String, String> roster = Map.copyOf(accountsByPlayer);
+        require(roster.size() == 2 && roster.values().stream().distinct().count() == 2, "Two distinct accounts required");
+        roster.forEach((player, account) -> { ContractIds.player(player); ContractIds.uuid(account, "account ID"); });
+        require(events.getFirst().event() instanceof GameDomainEvent.MatchStarted start
+                && roster.keySet().equals(java.util.Set.copyOf(start.playerIds())), "Roster differs from match start");
+        transaction(() -> {
+            StoredMatch old = find(snapshot.matchId());
+            if (old == null) {
+                require(snapshot.game().tick() == 0 && !snapshot.game().phase().terminal(), "Match must start at tick zero");
+                update("""
+                        INSERT INTO matches(match_id,room_id,rules_version,started_at,outcome,snapshot,events,result_hash)
+                        VALUES (?,?,?,?, 'RUNNING',?,?,?)
+                        """, snapshot.matchId(), snapshot.roomId(), snapshot.rulesVersion(), System.currentTimeMillis(),
+                        frame, eventFrames, digest(frame + "\n" + eventFrames));
+                for (var member : roster.entrySet()) {
+                    update("INSERT INTO match_players(match_id,player_id,account_id) VALUES (?,?,?)",
+                            snapshot.matchId(), member.getKey(), member.getValue());
+                }
+            } else {
+                verifyCheckpoint(old.snapshot(), old.events(), old.hash());
+                require(roster.equals(roster(snapshot.matchId())), "Account mapping changed");
+                VerifiedSnapshot previous = RoomCodec.snapshot(old.snapshot());
+                require(snapshot.game().tick() >= previous.game().tick(), "Stale checkpoint");
+                require(eventFrames.equals(old.events()) || eventFrames.startsWith(old.events() + "\n"), "History replaced");
+                if (old.settled()) {
+                    require(frame.equals(old.snapshot()) && eventFrames.equals(old.events()), "Settled result changed");
+                    for (RewardGrant reward : rewards) { verifyExistingReward(snapshot.matchId(), reward); }
+                    return;
+                }
+                require(snapshot.game().tick() > previous.game().tick() || frame.equals(old.snapshot())
+                        || snapshot.game().phase() == GameSnapshot.Phase.ABORTED, "Conflicting checkpoint tick");
+            }
+            for (RewardGrant reward : rewards) { saveReward(snapshot, reward); }
+            String outcome = snapshot.game().phase().terminal() ? snapshot.game().phase().name() : "RUNNING";
+            update("UPDATE matches SET snapshot=?,events=?,result_hash=?,outcome=? WHERE match_id=?",
+                    frame, eventFrames, digest(frame + "\n" + eventFrames), outcome, snapshot.matchId());
+            if (snapshot.game().phase().terminal()) { settle(snapshot.matchId(), outcome, outcome); }
+        });
+    }
+
+    private void saveReward(VerifiedSnapshot snapshot, RewardGrant reward) throws SQLException {
+        try (PreparedStatement query = statement("SELECT 1 FROM match_rewards WHERE match_id=? AND grant_id=?",
+                snapshot.matchId(), reward.grantId()); ResultSet row = query.executeQuery()) {
+            if (row.next()) { verifyExistingReward(snapshot.matchId(), reward); return; }
+        }
+        validateRewardCapacity(snapshot.matchId(), reward);
+        update("INSERT INTO match_rewards(match_id,grant_id,player_id,tick,gold,items,payload_hash) VALUES (?,?,?,?,?,?,?)",
+                snapshot.matchId(), reward.grantId(), reward.playerId(), snapshot.game().tick(), reward.gold(),
+                reward.encodedItems(), rewardHash(snapshot.matchId(), reward, snapshot.game().tick()));
+    }
+
+    private void validateRewardCapacity(String match, RewardGrant reward) throws SQLException {
+        String account = roster(match).get(reward.playerId());
+        require(account != null, "Reward recipient is not a participant");
+        Assets current = assets(account);
+        long gold = Math.addExact(current.gold(), reward.gold());
+        Map<String, Long> quantities = new TreeMap<>(current.items());
+        reward.items().forEach((id, amount) -> quantities.merge(id, amount, Math::addExact));
+        try (PreparedStatement query = statement("""
+                SELECT r.gold,r.items FROM match_rewards r
+                JOIN match_players p ON p.match_id=r.match_id AND p.player_id=r.player_id
+                JOIN matches m ON m.match_id=r.match_id WHERE p.account_id=? AND m.settled=0
+                """, account); ResultSet rows = query.executeQuery()) {
+            while (rows.next()) {
+                gold = Math.addExact(gold, rows.getLong(1));
+                RewardGrant.decodeItems(rows.getString(2)).forEach((id, amount) -> quantities.merge(id, amount, Math::addExact));
+            }
+        }
+    }
+
+    private void verifyExistingReward(String match, RewardGrant reward) throws SQLException {
+        try (PreparedStatement query = statement("SELECT player_id,tick,gold,items,payload_hash FROM match_rewards WHERE match_id=? AND grant_id=?",
+                match, reward.grantId()); ResultSet row = query.executeQuery()) {
+            require(row.next(), "New reward after settlement");
+            require(reward.playerId().equals(row.getString(1)) && reward.gold() == row.getLong(3)
+                    && reward.encodedItems().equals(row.getString(4))
+                    && rewardHash(match, reward, row.getLong(2)).equals(row.getString(5)), "Reward ID reused with different contents");
+        }
+    }
+
+    /** 서버가 포트를 열기 전에 한 번 호출한다. 마지막 커밋까지만 중도 종료로 정산한다. */
+    synchronized int recover() {
+        List<String> pending = new ArrayList<>();
+        transaction(() -> {
+            try (PreparedStatement query = statement("SELECT match_id FROM matches WHERE settled=0 ORDER BY started_at,match_id");
+                    ResultSet rows = query.executeQuery()) {
+                while (rows.next()) { pending.add(rows.getString(1)); }
+            }
+            for (String match : pending) { settle(match, "ABORTED", "SERVER_RESTART"); }
+        });
+        return pending.size();
+    }
+
+    @Override public synchronized void abort(String matchId, String reason) {
+        transaction(() -> {
+            if (find(matchId) != null) { settle(matchId, "ABORTED", ContractIds.token(reason, "abort reason")); }
+        });
+    }
+
+    private void settle(String match, String outcome, String reason) throws SQLException {
+        StoredMatch saved = find(match);
+        require(saved != null, "Missing match");
+        if (saved.settled()) { return; }
+        VerifiedSnapshot checkpoint = verifyCheckpoint(saved.snapshot(), saved.events(), saved.hash());
+        long playMillis = Math.multiplyExact(checkpoint.game().tick(), GameProtocol.TICK_INTERVAL_MS);
+        Map<String, String> players = roster(match);
+        require(players.size() == 2, "Incomplete roster");
+        long now = System.currentTimeMillis();
+        for (var player : players.entrySet()) {
+            long gold = 0;
+            Map<String, Long> items = new TreeMap<>();
+            try (PreparedStatement query = statement("SELECT grant_id,tick,gold,items,payload_hash FROM match_rewards WHERE match_id=? AND player_id=?",
+                    match, player.getKey()); ResultSet rows = query.executeQuery()) {
+                while (rows.next()) {
+                    RewardGrant grant = new RewardGrant(rows.getString(1), player.getKey(), rows.getLong(3),
+                            RewardGrant.decodeItems(rows.getString(4)));
+                    require(rows.getLong(2) <= checkpoint.game().tick()
+                            && rewardHash(match, grant, rows.getLong(2)).equals(rows.getString(5)), "Invalid saved reward");
+                    gold = Math.addExact(gold, grant.gold());
+                    grant.items().forEach((id, amount) -> items.merge(id, amount, Math::addExact));
+                }
+            }
+            String account = player.getValue();
+            Assets before = assets(account);
+            long balance = Math.addExact(before.gold(), gold);
+            long time = Math.addExact(before.playMillis(), playMillis);
+            // 같은 트랜잭션의 유일 키 INSERT가 지급 내역과 잔액 갱신을 함께 보호한다.
+            update("INSERT INTO match_settlements(match_id,account_id,gold,play_millis,items,settled_at) VALUES (?,?,?,?,?,?)",
+                    match, account, gold, playMillis, RewardGrant.encodeItems(items), now);
+            update("UPDATE account_assets SET gold=?,play_millis=? WHERE account_id=?", balance, time, account);
+            for (var item : items.entrySet()) {
+                long quantity = Math.addExact(before.items().getOrDefault(item.getKey(), 0L), item.getValue());
+                update("""
+                        INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,?)
+                        ON CONFLICT(account_id,item_id) DO UPDATE SET quantity=excluded.quantity
+                        """, account, item.getKey(), quantity);
+            }
+        }
+        update("UPDATE matches SET outcome=?,reason=?,ended_at=?,settled=1 WHERE match_id=?", outcome, reason, now, match);
+    }
+
+    synchronized Assets assets(String account) {
+        try {
+            long gold;
+            long time;
+            try (PreparedStatement query = statement("SELECT gold,play_millis FROM account_assets WHERE account_id=?", account);
+                    ResultSet row = query.executeQuery()) {
+                require(row.next(), "Unknown account");
+                gold = row.getLong(1);
+                time = row.getLong(2);
+            }
+            Map<String, Long> items = new TreeMap<>();
+            try (PreparedStatement query = statement("SELECT item_id,quantity FROM account_items WHERE account_id=?", account);
+                    ResultSet rows = query.executeQuery()) {
+                while (rows.next()) { items.put(rows.getString(1), rows.getLong(2)); }
+            }
+            return new Assets(gold, time, Map.copyOf(items));
+        } catch (SQLException e) { throw storageFailure(e); }
+    }
+
+    private Map<String, String> roster(String match) throws SQLException {
+        Map<String, String> roster = new LinkedHashMap<>();
+        try (PreparedStatement query = statement("SELECT player_id,account_id FROM match_players WHERE match_id=? ORDER BY player_id", match);
+                ResultSet rows = query.executeQuery()) {
+            while (rows.next()) { roster.put(rows.getString(1), rows.getString(2)); }
+        }
+        return roster;
+    }
+
+    private StoredMatch find(String match) throws SQLException {
+        try (PreparedStatement query = statement("SELECT snapshot,events,result_hash,settled FROM matches WHERE match_id=?", match);
+                ResultSet row = query.executeQuery()) {
+            return row.next() ? new StoredMatch(row.getString(1), row.getString(2), row.getString(3), row.getInt(4) == 1) : null;
+        }
+    }
+
+    private static VerifiedSnapshot verifyCheckpoint(String frame, String events, String hash) {
+        require(digest(frame + "\n" + events).equals(hash), "Stored checkpoint hash mismatch");
+        VerifiedSnapshot snapshot = RoomCodec.snapshot(frame);
+        RoomMatchReplica replica = new RoomMatchReplica(snapshot.roomId());
+        for (String event : events.split("\n")) { replica.accept(MatchLedger.decode(event)); }
+        replica.accept(snapshot);
+        return snapshot;
+    }
+
+    private static String rewardHash(String match, RewardGrant reward, long tick) {
+        return digest("Reward.v1|" + match + "|" + reward.grantId() + "|" + reward.playerId() + "|" + tick
+                + "|" + reward.gold() + "|" + reward.encodedItems());
+    }
+
+    private static String digest(String value) {
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(value.getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException e) { throw new IllegalStateException(e); }
+    }
+
+    @FunctionalInterface private interface Transaction { void run() throws SQLException; }
+
+    private void transaction(Transaction work) {
+        try {
+            execute("BEGIN IMMEDIATE");
+        } catch (SQLException e) { throw storageFailure(e); }
+        try {
+            work.run();
+            execute("COMMIT");
+        } catch (SQLException | RuntimeException e) {
+            try { execute("ROLLBACK"); } catch (SQLException rollback) { e.addSuppressed(rollback); }
+            if (e instanceof SQLException sql) { throw storageFailure(sql); }
+            throw (RuntimeException) e;
+        }
+    }
+
+    private PreparedStatement statement(String sql, Object... values) throws SQLException {
+        PreparedStatement statement = connection.prepareStatement(sql);
+        try {
+            for (int i = 0; i < values.length; i++) { statement.setObject(i + 1, values[i]); }
+            return statement;
+        } catch (SQLException e) { statement.close(); throw e; }
+    }
+
+    private void update(String sql, Object... values) throws SQLException {
+        try (PreparedStatement statement = statement(sql, values)) { statement.executeUpdate(); }
+    }
+
+    private void execute(String sql) throws SQLException {
+        try (var statement = connection.createStatement()) { statement.execute(sql); }
+    }
+
+    private static void require(boolean condition, String message) {
+        if (!condition) { throw new IllegalArgumentException(message); }
+    }
+
+    private static UncheckedIOException storageFailure(SQLException e) {
+        return new UncheckedIOException("Match persistence failed", new IOException(e));
+    }
+
+    @Override public synchronized void close() throws IOException {
+        try { connection.close(); } catch (SQLException e) { throw new IOException("Cannot close match database", e); }
+    }
+}

@@ -18,8 +18,12 @@ public final class RoomRuntime<S> {
 
     public record JoinResult(Status status, String playerId) { }
 
-    public record MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events) {
-        public MatchUpdate { events = List.copyOf(events); }
+    public record MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events,
+                              List<RewardGrant> rewards) {
+        public MatchUpdate { events = List.copyOf(events); rewards = List.copyOf(rewards); }
+        public MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events) {
+            this(matchId, snapshot, events, List.of());
+        }
     }
 
     /** 확정 이벤트와 스냅샷을 같은 처리 결과로 전달한다. 송신부는 이 방의 세션에만 배포한다. */
@@ -114,6 +118,7 @@ public final class RoomRuntime<S> {
         if (state == null) { return; }
         long nextTick = snapshot.tick() + 1;
         List<GameDomainEvent> events = new ArrayList<>();
+        List<RewardGrant> rewards = new ArrayList<>();
         MatchUpdate update;
         try {
             S nextState = state;
@@ -130,11 +135,13 @@ public final class RoomRuntime<S> {
                 StepResult<S> result = module.handle(nextState, pending.actor(), pending.input());
                 nextState = result.nextState();
                 events.addAll(result.events());
+                rewards.addAll(result.rewards());
                 if (result.error() != null) { logRejectedInput(result.error()); }
             }
             StepResult<S> result = module.advance(nextState, nextTick);
             events.addAll(result.events());
-            update = commit(result.nextState(), checkedSnapshot(result, nextTick), events);
+            rewards.addAll(result.rewards());
+            update = commit(result.nextState(), checkedSnapshot(result, nextTick), events, rewards);
         } catch (RuntimeException failure) {
             update = abortAfterFailure(failure);
         }
@@ -173,7 +180,7 @@ public final class RoomRuntime<S> {
         }
 
         matchId = newMatchId;
-        publish(Optional.of(commit(result.nextState(), started, result.events())));
+        publish(Optional.of(commit(result.nextState(), started, result.events(), result.rewards())));
         return Status.OK;
     }
 
@@ -186,7 +193,7 @@ public final class RoomRuntime<S> {
                 if (aborted.phase() != GameSnapshot.Phase.ABORTED) {
                     throw new IllegalStateException("Abort must end the match");
                 }
-                update = commit(result.nextState(), aborted, result.events());
+                update = commit(result.nextState(), aborted, result.events(), result.rewards());
             } catch (RuntimeException failure) {
                 update = abortAfterFailure(failure);
             }
@@ -213,6 +220,10 @@ public final class RoomRuntime<S> {
     }
 
     private MatchUpdate commit(S nextState, GameSnapshot view, List<GameDomainEvent> events) {
+        return commit(nextState, view, events, List.of());
+    }
+
+    private MatchUpdate commit(S nextState, GameSnapshot view, List<GameDomainEvent> events, List<RewardGrant> rewards) {
         snapshot = view;
         if (view.phase().terminal()) {
             state = null;
@@ -221,7 +232,7 @@ public final class RoomRuntime<S> {
         } else {
             state = nextState;
         }
-        return new MatchUpdate(matchId, view, events);
+        return new MatchUpdate(matchId, view, events, rewards);
     }
 
     private void resetReady() {

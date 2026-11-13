@@ -91,9 +91,11 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
         boolean v6 = ConnectionSettings.serverProtocolVersion().equals(RoomCodec.VERSION);
         Path identity = ConnectionSettings.identityDirectory();
         Path accountDatabase = v6 ? ConnectionSettings.accountDatabase() : null;
-        try (SqliteUserStore accounts = v6 ? new SqliteUserStore(accountDatabase) : null;
+        try (ServerDatabaseLock databaseLock = v6 ? new ServerDatabaseLock(accountDatabase) : null;
+                SqliteUserStore accounts = v6 ? new SqliteUserStore(accountDatabase) : null;
+                SqliteMatchStore matches = v6 ? new SqliteMatchStore(accountDatabase) : null;
                 GameServer game = new GameServer(options, identity, v6
-                        ? new RoomService<>(new AuthService(accounts), new MvpGameModule(), MvpGameModule.PLAN) : null)) {
+                        ? persistentRooms(accounts, matches, databaseLock) : null)) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
@@ -118,6 +120,13 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 }
             }
         }
+    }
+
+    private static RoomService<MvpGameModule.State> persistentRooms(SqliteUserStore accounts, SqliteMatchStore matches,
+            ServerDatabaseLock databaseLock) {
+        databaseLock.requireHeld();
+        System.out.println("RECOVERED_MATCHES=" + matches.recover());
+        return new RoomService<>(new AuthService(accounts), new MvpGameModule(), MvpGameModule.PLAN, matches);
     }
 
     public int port() { // 자동 할당을 포함해 실제로 열린 서버 포트 반환

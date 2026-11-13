@@ -13,6 +13,7 @@ public final class RoomService<S> {
     private final AuthService auth;
     private final GameModule<S> module;
     private final MatchPlan plan;
+    private final MatchStore matchStore;
     private final Map<ServerReceiver, Session> sessions = new ConcurrentHashMap<>();
     private final Map<String, HostedRoom> rooms = new LinkedHashMap<>();
     private final Map<String, Session> activeAccounts = new LinkedHashMap<>();
@@ -21,9 +22,14 @@ public final class RoomService<S> {
     private String lastDirectory;
 
     public RoomService(AuthService auth, GameModule<S> module, MatchPlan plan) {
+        this(auth, module, plan, MatchStore.TRANSIENT);
+    }
+
+    RoomService(AuthService auth, GameModule<S> module, MatchPlan plan, MatchStore matchStore) {
         this.auth = Objects.requireNonNull(auth);
         this.module = Objects.requireNonNull(module);
         this.plan = Objects.requireNonNull(plan);
+        this.matchStore = Objects.requireNonNull(matchStore);
         for (String id : List.of("R1", "R2")) { rooms.put(id, new HostedRoom(id, "기본 방 " + id.substring(1), true)); }
     }
 
@@ -165,6 +171,7 @@ public final class RoomService<S> {
         RoomRuntime.JoinResult joined = room.runtime.join(session.id);
         if (joined.status() == RoomRuntime.Status.OK) {
             session.room = room;
+            session.playerId = joined.playerId();
             session.synced = false;
         }
         session.result(request.id(), joined.status().name(), Objects.toString(joined.playerId(), ""));
@@ -178,6 +185,7 @@ public final class RoomService<S> {
         rooms.put(id, room);
         RoomRuntime.JoinResult joined = room.runtime.join(session.id);
         session.room = room;
+        session.playerId = joined.playerId();
         session.synced = false;
         session.result(request.id(), "OK", id + "," + joined.playerId());
     }
@@ -195,6 +203,7 @@ public final class RoomService<S> {
         private RoomRuntime<S> runtime;
         private LobbySnapshot lobby;
         private MatchLedger ledger;
+        private Map<String, String> accountsByPlayer;
         private String latestSnapshot;
         private boolean failed;
 
@@ -209,6 +218,7 @@ public final class RoomService<S> {
             runtime = new RoomRuntime<>(id, module, plan, this::publish);
             lobby = new LobbySnapshot(id, LobbySnapshot.Phase.WAITING, List.of());
             ledger = null;
+            accountsByPlayer = Map.of();
             latestSnapshot = null;
             failed = false;
         }
@@ -216,6 +226,7 @@ public final class RoomService<S> {
         private void step() {
             if (!failed) { runtime.step(); }
             if (failed) {
+                if (ledger != null) { matchStore.abort(ledger.key().match(), "INVALID_PUBLICATION"); }
                 // 전송 상한을 어긴 방을 격리하고 다른 방은 계속 실행한다.
                 sessions.values().stream().filter(session -> session.room == this).forEach(session -> {
                     session.room = null;
@@ -234,10 +245,16 @@ public final class RoomService<S> {
                     RoomRuntime.MatchUpdate match = update.match().orElseThrow();
                     if (ledger == null || !ledger.key().match().equals(match.matchId())) {
                         ledger = new MatchLedger(new MatchLedger.Key(id, match.matchId(), plan.rulesVersion()));
+                        Map<String, String> roster = new LinkedHashMap<>();
+                        sessions.values().stream().filter(session -> session.room == this)
+                                .forEach(session -> roster.put(session.playerId, session.account));
+                        accountsByPlayer = Map.copyOf(roster);
                     }
                     List<String> events = ledger.append(match.snapshot().tick(), match.events()).stream()
                             .map(MatchLedger.Entry::frame).toList();
                     latestSnapshot = RoomCodec.snapshot(ledger.checkpoint(match.snapshot()));
+                    // 저장 실패는 게임 루프의 종료 경로로 전파한다. 커밋된 획득만 재시작 후 복구한다.
+                    matchStore.save(ledger.checkpoint(match.snapshot()), ledger.entries(), accountsByPlayer, match.rewards());
                     for (String event : events) { send(update, event); }
                     send(update, latestSnapshot);
                 }
@@ -269,6 +286,7 @@ public final class RoomService<S> {
         private volatile boolean disconnected;
         private long lastRequest;
         private String account;
+        private String playerId;
         private HostedRoom room;
         private boolean synced;
 
