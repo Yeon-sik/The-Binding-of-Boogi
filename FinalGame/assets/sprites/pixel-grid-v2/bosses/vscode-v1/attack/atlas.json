@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-error-shot-front",
+  "facing": "front",
+  "frameWidth": 144,
+  "frameHeight": 144,
+  "columns": 7,
+  "rows": 1,
+  "frames": 7,
+  "totalDurationMs": 1280,
+  "loop": false,
+  "anchor": [
+    72,
+    132
+  ],
+  "releaseFrame": 4,
+  "releaseAtMs": 800,
+  "muzzle": [
+    72,
+    82
+  ],
+  "aim": [
+    0,
+    1
+  ],
+  "source": "../source/idle-front.grid.txt",
+  "sheet": "attack-front-sheet.png",
+  "preview": "attack-front-preview.gif",
+  "previewScale": 3,
+  "projectile": {
+    "file": "error-shot.png",
+    "source": "source/error-shot.grid.txt",
+    "width": 24,
+    "height": 24,
+    "anchor": [
+      12,
+      12
+    ]
+  },
+  "poses": [
+    {"phase": "warning", "source": "source/front-0.grid.txt", "durationMs": 160},
+    {"phase": "lift", "source": "source/front-1.grid.txt", "durationMs": 180},
+    {"phase": "charge", "source": "source/front-2.grid.txt", "durationMs": 200},
+    {"phase": "ready", "source": "source/front-3.grid.txt", "durationMs": 260},
+    {"phase": "release", "source": "source/front-4.grid.txt", "durationMs": 80},
+    {"phase": "recoil", "source": "source/front-5.grid.txt", "durationMs": 200},
+    {"phase": "recover", "source": "source/front-6.grid.txt", "durationMs": 200}
+  ],
+  "previewScene": {
+    "size": [
+      160,
+      184
+    ],
+    "bodyOffset": [
+      8,
+      4
+    ],
+    "projectileTravel": [0, 0, 0, 0, 12, 44, 73]
+  }
+}

@@ -19,7 +19,12 @@
   "author": "source/author-front.ps1",
   "exporter": "export-boss.ps1",
   "animations": {
-    "walk": "walk/atlas.json"
+    "walk": "walk/atlas.json",
+    "attack": "attack/atlas.json",
+    "slam": "slam/atlas.json",
+    "sweep": "sweep/atlas.json",
+    "hit": "hit/atlas.json",
+    "death": "death/atlas.json"
   },
   "nativeAuthoring": "Initialize128x128 layout from the approved concept, then edit native pixel clusters for the folded blue ribbon, cursor, tabs, code marks, diagnostic line, screen fractures and bundled cable hands. Normal export reads the editable grid without reference resampling.",
   "palette": [

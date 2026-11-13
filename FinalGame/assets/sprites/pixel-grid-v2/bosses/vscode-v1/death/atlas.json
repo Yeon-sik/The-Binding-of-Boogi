@@ -1,0 +1,74 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-death-front",
+  "facing": "front",
+  "frameWidth": 144,
+  "frameHeight": 144,
+  "columns": 7,
+  "rows": 1,
+  "frames": 7,
+  "totalDurationMs": 770,
+  "loop": false,
+  "anchor": [
+    72,
+    132
+  ],
+  "source": "../source/idle-front.grid.txt",
+  "sheet": "death-front-sheet.png",
+  "preview": "death-front-preview.gif",
+  "previewScale": 3,
+  "sparksSheet": "death-sparks-sheet.png",
+  "poses": [
+    {
+      "phase": "short-circuit",
+      "source": "source/front-0.grid.txt",
+      "durationMs": 90,
+      "sparkSource": "source/sparks-0.grid.txt"
+    },
+    {
+      "phase": "power-cut",
+      "source": "source/front-1.grid.txt",
+      "durationMs": 110
+    },
+    {
+      "phase": "buckle",
+      "source": "source/front-2.grid.txt",
+      "durationMs": 110,
+      "sparkSource": "source/sparks-2.grid.txt"
+    },
+    {
+      "phase": "fall",
+      "source": "source/front-3.grid.txt",
+      "durationMs": 110
+    },
+    {
+      "phase": "collapse",
+      "source": "source/front-4.grid.txt",
+      "durationMs": 90,
+      "sparkSource": "source/sparks-4.grid.txt"
+    },
+    {
+      "phase": "settle",
+      "source": "source/front-5.grid.txt",
+      "durationMs": 120,
+      "sparkSource": "source/sparks-5.grid.txt"
+    },
+    {
+      "phase": "shutdown",
+      "source": "source/front-6.grid.txt",
+      "durationMs": 140
+    }
+  ],
+  "previewScene": {
+    "size": [
+      144,
+      144
+    ],
+    "bodyOffset": [
+      0,
+      0
+    ],
+    "idleHoldMs": 560,
+    "finalHoldMs": 720
+  }
+}

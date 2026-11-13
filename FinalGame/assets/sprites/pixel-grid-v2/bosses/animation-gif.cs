@@ -8,6 +8,17 @@ internal static class BossAnimationGif
     public static void Save(string path, byte[][] frames, Color[] colors,
         int width, int height, int duration, int previewScale)
     {
+        var durations = new int[frames.Length];
+        Array.Fill(durations, duration);
+        Save(path, frames, colors, width, height, durations, previewScale);
+    }
+
+    public static void Save(string path, byte[][] frames, Color[] colors,
+        int width, int height, int[] durations, int previewScale)
+    {
+        if (durations.Length != frames.Length ||
+            Array.Exists(durations, duration => duration <= 0 || duration > ushort.MaxValue * 10 || duration % 10 != 0))
+            throw new InvalidDataException("GIF frame durations must be whole centiseconds.");
         using (var writer = new BinaryWriter(File.Create(path)))
         {
             writer.Write(Encoding.ASCII.GetBytes("GIF89a"));
@@ -22,10 +33,10 @@ internal static class BossAnimationGif
             writer.Write(new byte[] { 0x21, 0xFF, 11 });
             writer.Write(Encoding.ASCII.GetBytes("NETSCAPE2.0"));
             writer.Write(new byte[] { 3, 1, 0, 0, 0 });
-            foreach (byte[] pixels in frames)
+            for (int frame = 0; frame < frames.Length; frame++)
             {
                 writer.Write(new byte[] { 0x21, 0xF9, 4, 4 });
-                writer.Write((ushort)(duration / 10));
+                writer.Write((ushort)(durations[frame] / 10));
                 writer.Write(new byte[] { 0, 0, 0x2C });
                 writer.Write((ushort)0);
                 writer.Write((ushort)0);
@@ -33,7 +44,7 @@ internal static class BossAnimationGif
                 writer.Write((ushort)height);
                 writer.Write((byte)0);
                 writer.Write((byte)5);
-                WritePixels(writer, pixels);
+                WritePixels(writer, frames[frame]);
             }
             writer.Write((byte)0x3B);
         }
@@ -46,7 +57,7 @@ internal static class BossAnimationGif
             byte[] delays = saved.GetPropertyItem(0x5100).Value;
             for (int f = 0; f < frames.Length; f++)
             {
-                if (BitConverter.ToInt32(delays, f * 4) * 10 != duration)
+                if (BitConverter.ToInt32(delays, f * 4) * 10 != durations[f])
                     throw new InvalidDataException("GIF timing differs from the atlas.");
                 saved.SelectActiveFrame(FrameDimension.Time, f);
                 for (int y = 0; y < height; y += previewScale)
