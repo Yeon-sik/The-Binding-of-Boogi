@@ -3,6 +3,8 @@ import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
+import java.awt.event.ActionEvent;
+import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,9 +22,10 @@ import javax.swing.JPanel;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
-/** 실제 v7 TLS 전송과 출하할 Swing 컨트롤을 함께 검사한다. */
+/** 실제 TLS 전송과 Swing 컨트롤을 함께 검사한다. */
 public final class RoomClientAcceptanceTest {
     private RoomClientAcceptanceTest() { }
 
@@ -76,7 +79,66 @@ public final class RoomClientAcceptanceTest {
                 throw e;
             }
         }
-        System.out.println("ALL V7 CLIENT TESTS PASSED (real Swing controls, pinned TLS, stub game)");
+        dungeonScreen(output);
+        System.out.println("ALL ROOM CLIENT TESTS PASSED (v7 and v8 Swing controls, pinned TLS)");
+    }
+
+    private static void dungeonScreen(Path output) throws Exception {
+        var rooms = new RoomService<>(new AuthService(new MemoryUserStore()),
+                MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, MatchStore.TRANSIENT, RoomCodec.DUNGEON_VERSION);
+        try (Fixture fixture = new Fixture(output.resolve("dungeon"), rooms);
+                UiClient a = new UiClient(fixture, "랜덤 맵 A", false);
+                UiClient b = new UiClient(fixture, "랜덤 맵 B", false)) {
+            for (UiClient client : List.of(a, b)) {
+                String account = client == a ? "dungeon_a" : "dungeon_b";
+                client.authenticate(true, account, "test-password-123");
+                await("v8 signup", () -> !client.view().busy() && client.view().message().contains("가입했습니다"));
+                client.authenticate(false, account, "test-password-123");
+                await("v8 login", () -> browser(client));
+                client.click("startJoin");
+                edt(() -> { table(client).setRowSelectionInterval(0, 0); return null; });
+                client.click("joinRoom");
+                await("join same v8 room", () -> lobby(client, client == a ? 1 : 2));
+            }
+            a.click("ready");
+            b.click("ready");
+            await("v8 match confirmed for both", () -> running(a, 1) && running(b, 1)
+                    && a.view().lobby().phase() == LobbySnapshot.Phase.PLAYING
+                    && b.view().lobby().phase() == LobbySnapshot.Phase.PLAYING);
+            await("the lobby reaches black before the dungeon card is shown",
+                    () -> a.panelPixel() == 0xff000000 && edt(() -> button(a, "ready").getParent().isVisible()));
+            await("both dungeon screens accept input after the reveal", () -> entered(a) && entered(b));
+            for (UiClient client : List.of(a, b)) {
+                edt(() -> {
+                    JLabel label = (JLabel) find(client.panel, "dungeonLabel");
+                    client.checkVisible(label, "dungeonLabel");
+                    check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
+                    return null;
+                });
+            }
+            DungeonLayout layout = a.view().game().game().dungeon().layout();
+            check(layout != null && layout.equals(b.view().game().game().dungeon().layout())
+                    && (layout.cells().size() == 6 || layout.cells().size() == 7), "both Swing clients receive the same layout");
+            String player = a.view().selfPlayerId();
+            int initialX = playerX(a, player);
+            edt(() -> {
+                JComponent game = (JComponent) find(a.panel, "mvpGameScreen");
+                for (boolean release : new boolean[] {false, true}) {
+                    Object action = game.getInputMap(JComponent.WHEN_FOCUSED)
+                            .get(KeyStroke.getKeyStroke(KeyEvent.VK_D, 0, release));
+                    game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, action.toString()));
+                }
+                return null;
+            });
+            await("v8 movement reaches both clients", () -> playerX(a, player) > initialX && playerX(b, player) > initialX);
+            capture(a, output.resolve("dungeon-game.png"));
+            System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
+        }
+    }
+
+    private static int playerX(UiClient client, String player) throws Exception {
+        return client.view().game().game().players().stream().filter(p -> p.playerId().equals(player))
+                .findFirst().orElseThrow().x();
     }
 
     private static void flow(UiClient a, UiClient b, UiClient c, Path output) throws Exception {
@@ -420,12 +482,12 @@ public final class RoomClientAcceptanceTest {
             frame = edt(() -> {
                 if (GraphicsEnvironment.isHeadless()) { return null; }
                 return probe ? new JFrame("Network Game · 검증 " + name)
-                        : GameClient.createRoomWindow("127.0.0.1", fixture.server.port(), fingerprint);
+                        : GameClient.createRoomWindow("127.0.0.1", fixture.server.port(), fingerprint, fixture.server.version());
             });
             panel = edt(() -> {
                 RoomClientPanel result = frame != null && !probe ? (RoomClientPanel) frame.getContentPane().getComponent(0)
                         : new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint,
-                                probe ? screen : new MvpGameScreen());
+                                probe ? screen : new MvpGameScreen(), fixture.server.version());
                 if (frame != null) {
                     if (probe) { frame.add(result); }
                     frame.setTitle("Network Game · 검증 " + name);
@@ -509,12 +571,14 @@ public final class RoomClientAcceptanceTest {
         private final GameServer server;
         private final Thread thread;
         private Fixture(Path output) throws Exception {
+            this(output, new RoomService<>(new AuthService(new MemoryUserStore()), new StubGameModule(), StubGameModule.PLAN));
+        }
+        private Fixture(Path output, RoomService<?> rooms) throws Exception {
             Files.createDirectories(output);
-            server = new GameServer("127.0.0.1", 0, 8, output.resolve("identity"),
-                    new RoomService<>(new AuthService(new MemoryUserStore()), new StubGameModule(), StubGameModule.PLAN));
+            server = new GameServer("127.0.0.1", 0, 8, output.resolve("identity"), rooms);
             thread = new Thread(() -> {
                 try { server.serve(); } catch (java.io.IOException e) { throw new AssertionError(e); }
-            }, "V6ClientTestServer");
+            }, "RoomClientTestServer");
             thread.start();
         }
         @Override public void close() {

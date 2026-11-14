@@ -4,7 +4,9 @@
 
 2026-11-09에는 [최신 에셋 연결](ASSET_INTEGRATION.md)을 추가했다. 일반방 2는 흰 닭, 일반방 3은 상찌 이미지로 표시하며, 상상부기는 걷는 하체와 공격 팔을 합성하고 종이 탄환을 회전시킨다. 전투 판정과 아래 고정 지도는 유지한다.
 
-## 현재 플레이
+2026-11-12에 v7 서버와 실제 게임 화면에 같은 고정 지도를 연결했다. 현재 기본 지도 생성과 내부 구조는 [던전 개발 계획](DUNGEON_PLAN.md)에 정리한다.
+
+## 고정 지도 구성
 
 스테이지는 2개이며 각 스테이지는 다음 같은 지도를 사용한다.
 
@@ -23,6 +25,10 @@
 
 ## 실행
 
+기본 v8 서버와 클라이언트는 무작위 던전을 사용한다. 두 계정으로 같은 대기실에 참가해 모두 준비하면 시작방에 들어간다. [실행 방법](../RUN.md)
+
+서버 없이 무작위 던전을 연습할 때는 아래 명령을 실행한다.
+
 ```powershell
 .\FinalGame\run-mvp-preview.ps1
 ```
@@ -34,28 +40,30 @@
 | 파일 | 변경 내용 |
 |---|---|
 | `src/MvpDungeonMap.java` | 수동으로 정한 방 4개와 양방향 연결, 문 폭 |
-| `src/MvpDungeonView.java` | 현재 방·방문 회차·방문 및 클리어 상태·문 개폐의 읽기 전용 사본 |
+| `src/GameSnapshot.java` | 현재 방, 방문 회차, 방문·클리어 목록의 읽기 전용 스냅샷 |
+| `src/MvpDungeonView.java` | 스냅샷과 고정 지도로 문 개폐와 미니맵을 계산 |
 | `src/MvpGameModule.java` | `fixedRooms()` 모드의 방별 상태, 문 진입, 재방문, 임시 보스 진행 |
-| `src/MvpGameScreen.java` | `showDungeon(...)`, 방 변경 시 키·보간 초기화, 방 이름 표시 |
+| `src/MvpGameScreen.java` | `showGame(...)`에서 방 상태를 받고, 방 변경 시 키·보간을 초기화 |
 | `src/MvpArenaRenderer.java` | 잠긴 문·열린 문·미니맵·보스방 표시 |
-| `test/MvpLocalPreview.java` | 기본 실행을 고정 방 모드로 변경, 동일 시점의 게임·지도 사본 전달 |
+| `src/RoomCodec.java`, `src/RoomRuntime.java` | 개체와 방 상태를 같은 프레임으로 전달하고 현재 방문에 해당하는 입력을 반영 |
+| `src/RoomMatchReplica.java` | 방문·클리어 목록과 원장, 직전 스냅샷과 현재 방문 회차를 검증 |
 | `test/GameModuleDriver.java` | B의 사본을 읽는 `snapshot(reader)` 오버로드. 기존 검사 API 유지 |
 
-`new MvpGameModule()`과 `PLAN`은 기존 최소 전투(`mvp-1`)를 유지한다. 고정 방은 `MvpGameModule.fixedRooms()`와 `DUNGEON_PLAN`(`mvp-fixed-rooms-1`)을 함께 사용한다. 모든 경기 상태는 각 `State`에 보관한다.
+고정 지도 회귀 검사에는 `MvpGameModule.fixedRooms()`와 `DUNGEON_PLAN`(`mvp-fixed-rooms-1`)을 사용한다. 모든 경기 상태는 각 `State`에 보관한다.
 
-현재 `GameSnapshot`·`GameInput`·`GameDomainEvent`와 A의 v6 Codec·원장은 변경하지 않았다. `MvpDungeonView`는 B 로컬 확장 사본이며, 실제 A 클라이언트에 전송되는 공통 형식은 아니다. 문 이동·일반방 클리어의 원장 이벤트도 아직 추가하지 않았다. 기존 처치·생성·보스에 의한 스테이지 완료 이벤트만 공통 드라이버에서 검사한다.
-
-실제 네트워크에 연결하려면 [확장 계획](DUNGEON_PLAN.md)대로 탐험 방·방문 회차·문 상태와 원장 이벤트를 A/B 공통 계약에 반영해야 한다. 특히 이전 방문의 지연 입력을 서버에서 거절하는 경로는 A의 전송 문맥과 함께 추가해야 하며, 현재 로컬 연습의 단일 EDT 실행으로 이를 대신 검증했다고 보지 않는다.
+방을 처음 방문하거나 클리어하면 원장에 한 번씩 기록한다. 재방문 때는 스냅샷의 방문 회차가 증가한다. 서버는 현재 방 ID와 방문 회차가 일치하는 입력만 반영한다. [공통 계약](CONTRACT.md)
 
 ## 검사
 
 ```powershell
 .\FinalGame\test\run-mvp-game.ps1
+.\FinalGame\test\run-lobby.ps1 -Headless
+.\FinalGame\test\run-weekly.ps1
 .\FinalGame\test\run-m0.ps1
 .\FinalGame\test\run-security.ps1
 ```
 
-고정 방 검사 `MvpDungeonTest`의 6개 그룹은 다음을 확인한다.
+`MvpDungeonTest`의 고정 방 검사 6개 그룹은 다음을 확인한다.
 
 1. 고정 연결의 왕복 가능·좌표 일치와 읽기 전용 지도.
 2. 전투 중 문 잠금, 일반방 완료 후 문 해제, 없는 문·진입 위치 불일치 차단.
@@ -66,4 +74,4 @@
 
 `MvpDungeonScreenTest`의 2개 그룹은 방 방문 회차 변경의 입력·보간 초기화와 오래된 부가 사본 거절, 실제 키 바인딩을 통한 탐험·재방문·2스테이지 완주를 확인한다. 문 잠금·해제, 일반방·보스방·다음 스테이지·클리어의 실제 Swing PNG는 `build/mvp-dungeon-screen/`에 생성한다.
 
-기존 전투 11개 그룹과 화면 7개 그룹도 유지한다. 방·전투·화면 검사는 26개 그룹이며, 최신 에셋 검사 6개를 더해 현재 B 검사 합계는 32개 그룹이다. M0 공통 계약 8개 그룹과 실행기 회귀 3건은 기존 경계를 확인한다. 실제 Railway의 여러 방 동기화 검사는 아직 수행하지 않았다.
+로컬 TLS에서 두 클라이언트의 방 이동, 선택 방 방문, 재방문 시 클리어 유지, 이전 방문 입력 거절, 두 스테이지 클리어, 결과 동기화를 검사한다. Swing 클라이언트는 실제 v8 스냅샷으로 방 HUD·미니맵·키 입력을 검사한다. Railway 확인 절차는 [배포 문서](../RAILWAY.md)에 있다.

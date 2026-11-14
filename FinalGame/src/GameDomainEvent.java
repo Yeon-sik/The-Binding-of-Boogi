@@ -18,10 +18,26 @@ public sealed interface GameDomainEvent {
         public int stageId() { return 0; }
     }
 
-    record StageStarted(int stageId, String definitionId) implements GameDomainEvent {
+    record StageStarted(int stageId, String definitionId, DungeonLayout layout) implements GameDomainEvent {
         public StageStarted {
             ContractIds.stage(stageId);
             ContractIds.token(definitionId, "stage definition ID");
+        }
+
+        public StageStarted(int stageId, String definitionId) { this(stageId, definitionId, null); }
+    }
+
+    record DungeonRoomDiscovered(int stageId, GameSnapshot.RoomVisit visit) implements GameDomainEvent {
+        public DungeonRoomDiscovered {
+            ContractIds.stage(stageId);
+            Objects.requireNonNull(visit);
+        }
+    }
+
+    record DungeonRoomCleared(int stageId, GameSnapshot.RoomVisit visit) implements GameDomainEvent {
+        public DungeonRoomCleared {
+            ContractIds.stage(stageId);
+            Objects.requireNonNull(visit);
         }
     }
 

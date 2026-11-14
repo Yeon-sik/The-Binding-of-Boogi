@@ -30,8 +30,8 @@ public interface GameModule<S> {
 
     /**
      * 규칙상 거절 사유. 클라이언트에 응답하지 않고 서버 기록·검사에만 쓴다.
-     * STALE_MATCH·STALE_STAGE는 GameInput에 경기·스테이지 ID가 없으므로 A가 handle 호출 전에
-     * 요청의 matchId·stageId를 현재 경기·snapshot(state).stageId()와 비교해 판정한다. B는 나머지를 반환한다.
+     * STALE_MATCH·STALE_STAGE·STALE_ROOM은 A가 handle 호출 전에 요청의 경기·스테이지·방 방문 회차를
+     * 현재 경기·스냅샷과 비교해 판정한다. B는 나머지를 반환한다.
      */
-    enum GameError { NOT_MEMBER, STALE_MATCH, STALE_STAGE, NOT_PLAYING, PLAYER_DOWN, COOLDOWN }
+    enum GameError { NOT_MEMBER, STALE_MATCH, STALE_STAGE, STALE_ROOM, NOT_PLAYING, PLAYER_DOWN, COOLDOWN }
 }

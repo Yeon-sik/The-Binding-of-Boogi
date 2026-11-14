@@ -34,7 +34,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     private final Map<ServerReceiver, PlayerState> moveTargets = new LinkedHashMap<>(); // 연결마다 마지막으로 승인한 이동 목표
     private final Map<ServerReceiver, MovementInput> directions = new LinkedHashMap<>(); // 연속 입력과 미처리 짧은 입력
     private final GameWorld world; // v5 전투·원장 모델
-    private final RoomService<?> roomService; // v6 방·계정 실행 경로
+    private final RoomService<?> roomService; // 방·계정 실행 경로
     private final GameLoop gameLoop;
     private final Set<ServerReceiver> connections = ConcurrentHashMap.newKeySet(); // 인증 대기자를 포함한 모든 연결
     private final AtomicBoolean closed = new AtomicBoolean(); // 서버 중복 종료를 막는 상태
@@ -88,14 +88,15 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     public static void main(String[] args) throws IOException, GeneralSecurityException { // 실행 옵션을 읽고 서버 및 공개 인증서 지문을 안내
         ConsoleIO.configure();
         Options options = parseOptions(args); // 명령행에서 선택한 서버 실행 설정
-        boolean v6 = ConnectionSettings.serverProtocolVersion().equals(RoomCodec.VERSION);
+        String version = ConnectionSettings.serverProtocolVersion();
+        boolean accountRooms = RoomCodec.supports(version);
         Path identity = ConnectionSettings.identityDirectory();
-        Path accountDatabase = v6 ? ConnectionSettings.accountDatabase() : null;
-        try (ServerDatabaseLock databaseLock = v6 ? new ServerDatabaseLock(accountDatabase) : null;
-                SqliteUserStore accounts = v6 ? new SqliteUserStore(accountDatabase) : null;
-                SqliteMatchStore matches = v6 ? new SqliteMatchStore(accountDatabase) : null;
-                GameServer game = new GameServer(options, identity, v6
-                        ? persistentRooms(accounts, matches, databaseLock) : null)) {
+        Path accountDatabase = accountRooms ? ConnectionSettings.accountDatabase() : null;
+        try (ServerDatabaseLock databaseLock = accountRooms ? new ServerDatabaseLock(accountDatabase) : null;
+                SqliteUserStore accounts = accountRooms ? new SqliteUserStore(accountDatabase) : null;
+                SqliteMatchStore matches = accountRooms ? new SqliteMatchStore(accountDatabase) : null;
+                GameServer game = new GameServer(options, identity, accountRooms
+                        ? persistentRooms(accounts, matches, databaseLock, version) : null)) {
             Thread shutdown = new Thread(game::close, "ServerShutdown"); // 창 종료와 Ctrl+C에서 연결을 정리할 Thread
             Runtime.getRuntime().addShutdownHook(shutdown);
             try {
@@ -103,8 +104,8 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
                 System.out.println("LISTENING=" + options.address().getHostAddress() + ":" + game.port());
                 System.out.println("LISTEN_PORT=" + game.port());
                 System.out.println("PROTOCOL_VERSION=" + game.version());
-                if (v6) {
-                    System.out.println("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion());
+                if (accountRooms) {
+                    System.out.println("RULES_VERSION=" + game.roomService.rulesVersion());
                     System.out.println("ACCOUNT_DB=" + accountDatabase);
                 }
                 System.out.println("SERVER_FINGERPRINT=" + game.fingerprint());
@@ -123,10 +124,13 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
     }
 
     private static RoomService<MvpGameModule.State> persistentRooms(SqliteUserStore accounts, SqliteMatchStore matches,
-            ServerDatabaseLock databaseLock) {
+            ServerDatabaseLock databaseLock, String version) {
         databaseLock.requireHeld();
         System.out.println("RECOVERED_MATCHES=" + matches.recover());
-        return new RoomService<>(new AuthService(accounts), new MvpGameModule(), MvpGameModule.PLAN, matches);
+        boolean dungeon = RoomCodec.DUNGEON_VERSION.equals(version);
+        MvpGameModule module = dungeon ? MvpGameModule.randomRooms() : new MvpGameModule();
+        MatchPlan plan = dungeon ? MvpGameModule.RANDOM_PLAN : MvpGameModule.PLAN;
+        return new RoomService<>(new AuthService(accounts), module, plan, matches, version);
     }
 
     public int port() { // 자동 할당을 포함해 실제로 열린 서버 포트 반환
@@ -135,7 +139,7 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
 
     public String fingerprint() { return fingerprint; }
 
-    String version() { return roomService == null ? GameProtocol.VERSION : RoomCodec.VERSION; }
+    String version() { return roomService == null ? GameProtocol.VERSION : roomService.version(); }
 
     public void serve() throws IOException { // 접속 속도와 인원을 제한하며 연결별 수신 Thread 시작
         gameLoop.start();

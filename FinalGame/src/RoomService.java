@@ -14,6 +14,7 @@ public final class RoomService<S> {
     private final GameModule<S> module;
     private final MatchPlan plan;
     private final MatchStore matchStore;
+    private final String version;
     private final Map<ServerReceiver, Session> sessions = new ConcurrentHashMap<>();
     private final Map<String, HostedRoom> rooms = new LinkedHashMap<>();
     private final Map<String, Session> activeAccounts = new LinkedHashMap<>();
@@ -26,6 +27,12 @@ public final class RoomService<S> {
     }
 
     RoomService(AuthService auth, GameModule<S> module, MatchPlan plan, MatchStore matchStore) {
+        this(auth, module, plan, matchStore, RoomCodec.VERSION);
+    }
+
+    RoomService(AuthService auth, GameModule<S> module, MatchPlan plan, MatchStore matchStore, String version) {
+        if (!RoomCodec.supports(version)) { throw new IllegalArgumentException("Invalid room protocol version"); }
+        this.version = version;
         this.auth = Objects.requireNonNull(auth);
         this.module = Objects.requireNonNull(module);
         this.plan = Objects.requireNonNull(plan);
@@ -33,10 +40,13 @@ public final class RoomService<S> {
         for (String id : List.of("R1", "R2")) { rooms.put(id, new HostedRoom(id, "기본 방 " + id.substring(1), true)); }
     }
 
+    String version() { return version; }
+    String rulesVersion() { return plan.rulesVersion(); }
+
     boolean connect(ServerReceiver connection) {
         Session session = new Session(connection);
         sessions.put(connection, session);
-        connection.send("WELCOME|" + RoomCodec.VERSION + "|" + session.id);
+        connection.send("WELCOME|" + version + "|" + session.id);
         return !connection.isClosed();
     }
 
@@ -155,7 +165,7 @@ public final class RoomService<S> {
                 HostedRoom room = membership(session, input.id(), input.roomId());
                 if (room != null) {
                     RoomRuntime.Status status = room.runtime.submit(session.id, input.id(), input.roomId(),
-                            input.matchId(), input.stageId(), input.input());
+                            input.matchId(), input.stageId(), input.visit(), input.input());
                     if (status == RoomRuntime.Status.OVERLOADED) { session.connection.requestClose(); }
                     else if (status != RoomRuntime.Status.OK) { session.result(input.id(), status.name()); }
                 }
@@ -260,7 +270,7 @@ public final class RoomService<S> {
                 }
                 if (lobbyChanged) { send(update, RoomCodec.lobby(lobby)); }
             } catch (IllegalArgumentException e) {
-                LOG.log(System.Logger.Level.ERROR, "Invalid v6 publication in room " + id, e);
+                LOG.log(System.Logger.Level.ERROR, "Invalid match publication in room " + id, e);
                 failed = true;
             }
         }

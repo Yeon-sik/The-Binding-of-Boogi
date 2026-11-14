@@ -25,19 +25,18 @@ public final class MvpLocalPreview {
         MvpGameScreen screen = new MvpGameScreen();
         Session session = new Session(screen);
         Timer simulation = new Timer(50, event -> session.step());
-        JFrame frame = new JFrame("The Binding of Boogi · B 고정 맵 연습");
+        JFrame frame = new JFrame("The Binding of Boogi · B 랜덤 맵 연습");
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setLayout(new BorderLayout());
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 9));
         toolbar.setBackground(new Color(234, 235, 220));
-        toolbar.add(new JLabel("고정 맵 · 서버 연결 없음"));
+        toolbar.add(new JLabel("랜덤 맵 · 서버 연결 없음"));
         JComboBox<String> player = new JComboBox<>(new String[] {"P1", "P2"});
         toolbar.add(new JLabel("조작 플레이어")); toolbar.add(player);
         JButton restart = new JButton("다시 시작");
         toolbar.add(restart);
         JButton pause = new JButton("일시정지");
         toolbar.add(pause);
-        toolbar.add(new JLabel("보스방에도 일반 몬스터가 나옵니다."));
         frame.add(toolbar, BorderLayout.NORTH);
         frame.add(screen.component(), BorderLayout.CENTER);
         restart.addActionListener(event -> {
@@ -69,20 +68,23 @@ public final class MvpLocalPreview {
         private final MvpGameScreen screen;
         private final MvpGameModule module;
         private final MatchPlan plan;
-        private final boolean fixedRooms;
         private GameModuleDriver<MvpGameModule.State> driver;
         private String self = "P1";
         private String matchId;
         private long sequence;
         private boolean paused;
 
-        Session(MvpGameScreen screen) { this(screen, true); }
+        Session(MvpGameScreen screen) { this(screen, MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN); }
 
         Session(MvpGameScreen screen, boolean fixedRooms) {
+            this(screen, fixedRooms ? MvpGameModule.fixedRooms() : new MvpGameModule(),
+                    fixedRooms ? MvpGameModule.DUNGEON_PLAN : MvpGameModule.PLAN);
+        }
+
+        private Session(MvpGameScreen screen, MvpGameModule module, MatchPlan plan) {
             this.screen = screen;
-            this.fixedRooms = fixedRooms;
-            module = fixedRooms ? MvpGameModule.fixedRooms() : new MvpGameModule();
-            plan = fixedRooms ? MvpGameModule.DUNGEON_PLAN : MvpGameModule.PLAN;
+            this.module = module;
+            this.plan = plan;
         }
 
         void restart() {
@@ -139,8 +141,7 @@ public final class MvpLocalPreview {
             // 로컬 시연에서만 사용하는 형식상 봉투다. 실제 원장 검증 또는 서버 인증의 증거가 아니다.
             VerifiedSnapshot envelope = new VerifiedSnapshot(1, "R1", matchId, plan.rulesVersion(),
                     sequence, "0".repeat(64), game);
-            if (fixedRooms) { screen.showDungeon(envelope, dungeon()); }
-            else { screen.showGame(envelope); }
+            screen.showGame(envelope);
         }
     }
 }

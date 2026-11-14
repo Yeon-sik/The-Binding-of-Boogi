@@ -116,7 +116,7 @@ function Get-GameRailwayClientSettings {
 
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
     param([string]$ProjectRoot)
-    $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'GameDomainEvent',
+    $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'DungeonLayout', 'GameDomainEvent',
         'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
     $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
     $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
@@ -134,7 +134,8 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     # Copy the runtime art and font into the classpath for source and packaged runs.
     $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
     $spriteFolders = @('movement', 'attack-v1/bodies', 'attack-v1/arms-front',
-        'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/white-chicken-walk-v2',
+        'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/hansung-nyang-spit-v1',
+        'friends-monsters-v1/white-chicken-walk-v2',
         'friends-monsters-v1/sangchi-run-v5')
     foreach ($spriteFolder in $spriteFolders) {
         $resourceTarget = Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/' + $spriteFolder)
@@ -142,7 +143,8 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         Get-ChildItem -LiteralPath (Join-Path $spriteRoot $spriteFolder) -Filter '*.png' -File |
             Where-Object {
                 $_.BaseName -match '^(idle-)?(down|left|right|up)(-(0|1|2|3|drop-start|drop-mid|drop-end|idle))?$' -or
-                $_.BaseName -match '^(run-)?(front|left|right|up)-[0-3]$'
+                $_.BaseName -match '^(run-)?(front|left|right|up)-[0-3]$' -or
+                $_.BaseName -match '^spit-(front|up)$'
             } |
             ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resourceTarget $_.Name)}
     }
@@ -150,6 +152,19 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         Copy-Item -LiteralPath (Join-Path $spriteRoot ('attack-v1/' + $projectilePng)) -Destination (Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/attack-v1/' + $projectilePng))
     }
     Copy-Item -LiteralPath (Join-Path $spriteRoot 'boogi-idle-64.png') -Destination (Join-Path $OutputPath 'assets/sprites/pixel-grid-v2')
+    $dungeonArt = @(
+        'friends-monsters-v1/01-hansung-nyang.png',
+        'bosses/vscode-v1/idle-front-128.png',
+        'bosses/vscode-v1/walk/walk-front-sheet.png',
+        'bosses/vscode-v1/hit/hit-front-sheet.png',
+        'bosses/vscode-v1/death/death-front-sheet.png',
+        'bosses/vscode-v1/death/death-sparks-sheet.png'
+    )
+    foreach ($relativePath in $dungeonArt) {
+        $destination = Join-Path $OutputPath "assets/sprites/pixel-grid-v2/$relativePath"
+        New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
+        Copy-Item -LiteralPath (Join-Path $spriteRoot $relativePath) -Destination $destination
+    }
     $fontTarget = Join-Path $OutputPath 'assets/fonts/galmuri'
     New-Item -ItemType Directory -Path $fontTarget -Force | Out-Null
     foreach ($fontFile in @('Galmuri11-Bold.ttf', 'OFL.md')) {

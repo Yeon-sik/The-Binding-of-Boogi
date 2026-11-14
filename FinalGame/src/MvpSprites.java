@@ -1,19 +1,34 @@
 import java.awt.Font;
 import java.awt.FontFormatException;
+import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import javax.imageio.ImageIO;
 
 /** 소스 또는 패키지에 포함된 게임 에셋을 읽는다. */
 final class MvpSprites {
+    record BossFrame(BufferedImage image, int footY) { }
+
+    // Native boss sprite sheets share the same 144px canvas and foot anchor.
+    private static final int BOSS_FRAME_SIZE = 144;
+    private static final int BOSS_FOOT_Y = 132;
+    private static final int BOSS_HIT_FRAME_MS = 60;
+    private static final int[] BOSS_DEATH_FRAME_END_MS = {90, 200, 310, 420, 510, 630, 770};
+    static final long BOSS_DEATH_DURATION_NANOS = BOSS_DEATH_FRAME_END_MS[BOSS_DEATH_FRAME_END_MS.length - 1] * 1_000_000L;
+
     private final Map<String, BufferedImage> images = new HashMap<>();
     private final Font font;
     private final MvpBoogiSprites playerSprites;
+    private final BossFrame bossIdle;
+    private final BossFrame[] bossWalk;
+    private final BossFrame[] bossHit;
+    private final BossFrame[] bossDeath;
 
     MvpSprites() {
         Path assets = Path.of(System.getProperty("mvp.assets",
@@ -23,15 +38,40 @@ final class MvpSprites {
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
         playerSprites = composed;
+        String spit = monsters + "hansung-nyang-spit-v1/";
+        load("cat-spit-front", assets, spit + "spit-front.png");
+        load("cat-spit-up", assets, spit + "spit-up.png");
         for (String direction : new String[] {"down", "left", "right", "up"}) {
+            String assetDirection = direction.equals("down") ? "front" : direction;
+            String nyangIdle = direction.equals("down") ? "01-hansung-nyang.png"
+                    : "hansung-nyang-walk-v1/idle-" + assetDirection + ".png";
+            load("cat-idle-" + direction, assets, monsters + nyangIdle);
             for (int i = 0; i < 4; i++) {
-                String assetDirection = direction.equals("down") ? "front" : direction;
                 load("cat-" + direction + i, assets, monsters + "hansung-nyang-walk-v1/"
                         + assetDirection + "-" + i + ".png");
+                load("cat-attack-" + direction + i, assets, spit + assetDirection + "-" + i + ".png");
                 load("chicken-" + direction + i, assets, monsters + "white-chicken-walk-v2/"
                         + assetDirection + "-" + i + ".png");
                 load("sangchi-" + direction + i, assets, monsters + "sangchi-run-v5/run-"
                         + assetDirection + "-" + i + ".png");
+            }
+        }
+        String boss = "sprites/pixel-grid-v2/bosses/vscode-v1/";
+        BufferedImage idle = loadImage(assets, boss + "idle-front-128.png");
+        bossIdle = idle == null ? null : new BossFrame(idle, 124);
+        bossWalk = bossFrames(loadImage(assets, boss + "walk/walk-front-sheet.png"), 4, 4);
+        bossHit = bossFrames(loadImage(assets, boss + "hit/hit-front-sheet.png"), 3, 1);
+        bossDeath = bossFrames(loadImage(assets, boss + "death/death-front-sheet.png"), BOSS_DEATH_FRAME_END_MS.length, 1);
+        BossFrame[] sparks = bossFrames(loadImage(assets, boss + "death/death-sparks-sheet.png"), BOSS_DEATH_FRAME_END_MS.length, 1);
+        if (sparks.length == bossDeath.length) {
+            for (int i = 0; i < bossDeath.length; i++) {
+                BufferedImage combined = new BufferedImage(BOSS_FRAME_SIZE, BOSS_FRAME_SIZE, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = combined.createGraphics();
+                try {
+                    g.drawImage(bossDeath[i].image(), 0, 0, null);
+                    g.drawImage(sparks[i].image(), 0, 0, null);
+                } finally { g.dispose(); }
+                bossDeath[i] = new BossFrame(combined, BOSS_FOOT_Y);
             }
         }
         font = loadFont(assets);
@@ -45,24 +85,83 @@ final class MvpSprites {
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }
 
+    static String facingKey(GameSnapshot.Facing facing) { return facing.name().toLowerCase(Locale.ROOT); }
+
+    BufferedImage nyangIdle(String direction) { return images.get("cat-idle-" + direction); }
+
+    BufferedImage nyangAttack(GameSnapshot.MonsterAttack pose) {
+        return images.get("cat-attack-" + facingKey(pose.facing()) + pose.frame());
+    }
+
+    BufferedImage nyangSpit(GameSnapshot.Facing facing) {
+        return images.get(facing == GameSnapshot.Facing.UP ? "cat-spit-up" : "cat-spit-front");
+    }
+
     BufferedImage monster(String appearance, String direction, long ageNanos) {
-        long frameNanos = switch (appearance) { case "chicken" -> 130_000_000L; case "sangchi" -> 80_000_000L; default -> 160_000_000L; };
-        int frame = (int) (Math.max(0, ageNanos) / frameNanos % 4);
+        long elapsed = Math.max(0, ageNanos);
+        int frame;
+        if (appearance.equals(MvpNyangAttack.KIND_ID)) {
+            frame = nyangWalkFrame(elapsed);
+        } else {
+            long frameNanos = switch (appearance) { case "chicken" -> 130_000_000L; case "sangchi" -> 80_000_000L; default -> 160_000_000L; };
+            frame = (int) (elapsed / frameNanos % 4);
+        }
         return images.get(appearance + "-" + direction + frame);
     }
 
+    private static int nyangWalkFrame(long ageNanos) {
+        // 걷기 아틀라스의 프레임 지속 시간은 180·140·180·140ms이다.
+        long cycleMs = ageNanos / 1_000_000L % 640;
+        if (cycleMs < 180) { return 0; }
+        if (cycleMs < 320) { return 1; }
+        return cycleMs < 500 ? 2 : 3;
+    }
+
+    BossFrame boss(boolean moving, long walkAgeNanos) {
+        if (!moving || bossWalk.length == 0) { return bossIdle; }
+        int frame = (int) (Math.max(0, walkAgeNanos) / 110_000_000L % bossWalk.length);
+        return bossWalk[frame];
+    }
+
+    BossFrame bossHit(long ageNanos) {
+        long frame = ageNanos / (BOSS_HIT_FRAME_MS * 1_000_000L);
+        return ageNanos >= 0 && frame < bossHit.length ? bossHit[(int) frame] : null;
+    }
+
+    BossFrame bossDeath(long ageNanos) {
+        if (bossDeath.length == 0) { return null; }
+        long ageMs = ageNanos / 1_000_000L;
+        for (int i = 0; i < bossDeath.length - 1; i++) {
+            if (ageMs < BOSS_DEATH_FRAME_END_MS[i]) { return bossDeath[i]; }
+        }
+        return bossDeath[bossDeath.length - 1];
+    }
+
+    private static BossFrame[] bossFrames(BufferedImage sheet, int columns, int rows) {
+        int size = BOSS_FRAME_SIZE;
+        if (sheet == null || sheet.getWidth() != size * columns || sheet.getHeight() != size * rows) {
+            return new BossFrame[0];
+        }
+        BossFrame[] frames = new BossFrame[columns * rows];
+        for (int i = 0; i < frames.length; i++) {
+            frames[i] = new BossFrame(sheet.getSubimage(i % columns * size, i / columns * size, size, size), BOSS_FOOT_Y);
+        }
+        return frames;
+    }
+
     static String appearance(MvpDungeonView dungeon) {
-        if (dungeon == null) { return "cat"; }
-        return switch (dungeon.currentRoomId()) { case "FIGHT_2" -> "chicken"; case "FIGHT_3" -> "sangchi"; default -> "cat"; };
+        return dungeon == null ? MvpNyangAttack.KIND_ID : MvpDungeonMap.normalMonsterKind(dungeon.currentRoomId());
     }
 
     private void load(String key, Path assets, String relativePath) {
+        BufferedImage image = loadImage(assets, relativePath);
+        if (image != null) { images.put(key, image); }
+    }
+
+    private static BufferedImage loadImage(Path assets, String relativePath) {
         try (InputStream stream = openAsset(assets, relativePath)) {
-            if (stream != null) {
-                BufferedImage image = ImageIO.read(stream);
-                if (image != null) { images.put(key, image); }
-            }
-        } catch (IOException ignored) { /* 기본 도형으로도 화면과 조작을 확인할 수 있다. */ }
+            return stream == null ? null : ImageIO.read(stream);
+        } catch (IOException ignored) { return null; }
     }
 
     private static Font loadFont(Path assets) {

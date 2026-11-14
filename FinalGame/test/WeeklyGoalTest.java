@@ -5,9 +5,12 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.BooleanSupplier;
 import java.util.stream.IntStream;
@@ -19,21 +22,27 @@ public final class WeeklyGoalTest {
 
     public static void main(String[] args) throws Exception {
         codecAndLedger();
-        System.out.println("[PASS] v7 codec, canonical hash, duplicate, gap, tamper and checkpoint checks");
+        dungeonCodecAndLedger();
+        randomLayoutLedger("mvp-random-rooms-2");
+        randomLayoutLedger("mvp-random-rooms-3");
+        randomLayoutLedger("mvp-random-rooms-4");
+        randomLayoutLedger(MvpGameModule.RANDOM_PLAN.rulesVersion());
+        System.out.println("[PASS] room codec, canonical hash, gap, tamper and dungeon checkpoint checks");
         Path work = Path.of(args[0]).toAbsolutePath();
-        Path logFile = work.resolve("v7-server.log");
+        Path database = work.resolve("accounts/accounts.db");
+        Path logFile = work.resolve("dungeon-server.log");
         Endpoint endpoint;
         String account;
         Process server = startServer(work, logFile);
         try {
             endpoint = awaitStartup(server, logFile);
             rejectOldVersion(endpoint);
-            account = flow(endpoint, work.resolve("accounts/accounts.db"));
+            account = flow(endpoint, database);
             quitServer(server);
         } finally {
             if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
         }
-        Path restartLog = work.resolve("v7-restarted-server.log");
+        Path restartLog = work.resolve("dungeon-restarted-server.log");
         Process restarted = startServer(work, restartLog);
         try {
             Endpoint afterRestart = awaitStartup(restarted, restartLog);
@@ -43,27 +52,26 @@ public final class WeeklyGoalTest {
                         "login without signing up again returns the same account ID");
                 client.credentials("SIGNUP", "duplicate_user", "ACCOUNT_EXISTS");
             }
-            check(sqlNumber(work.resolve("accounts/accounts.db"),
-                    "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
+            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
                     "earned gold survives a fresh server process without duplicate credit");
             quitServer(restarted);
         } finally {
             if (restarted.isAlive()) { restarted.destroyForcibly(); restarted.waitFor(5, TimeUnit.SECONDS); }
         }
-        System.out.println("[PASS] SQLite account ID and TLS fingerprint survive a fresh server process");
-        System.out.println("ALL WEEKLY GOAL TESTS PASSED (MVP game, pinned TLS, headless clients)");
+        System.out.println("[PASS] SQLite account ID, earned gold and TLS fingerprint survive a fresh server process");
+        System.out.println("ALL WEEKLY GOAL TESTS PASSED (random rooms, pinned TLS, SQLite settlement, headless clients)");
     }
 
-    private static Process startServer(Path work, Path log) throws IOException {
-        return ProtocolTestSupport.launch(log, Map.of(
-                "NETWORK_GAME_PROTOCOL_VERSION", RoomCodec.VERSION, "NETWORK_GAME_DATA_DIR", work.toString()),
+    private static Process startServer(Path work, Path logFile) throws IOException {
+        return ProtocolTestSupport.launch(logFile, Map.of(
+                "NETWORK_GAME_PROTOCOL_VERSION", RoomCodec.DUNGEON_VERSION, "NETWORK_GAME_DATA_DIR", work.toString()),
                 List.of("-Djava.awt.headless=true"), "GameServer", "--port", "0", "--max-clients", "4");
     }
 
     private static void quitServer(Process server) throws IOException, InterruptedException {
         server.getOutputStream().write("quit\n".getBytes(StandardCharsets.UTF_8));
         server.getOutputStream().flush();
-        check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v7 server process shuts down cleanly");
+        check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "server process shuts down cleanly");
     }
 
     private static Endpoint awaitStartup(Process server, Path logFile) throws Exception {
@@ -72,18 +80,19 @@ public final class WeeklyGoalTest {
         do {
             log = Files.readString(logFile, StandardCharsets.UTF_8);
             if (log.lines().anyMatch("REQUIRE_PERSISTENT_IDENTITY=false"::equals)) {
-                check(log.lines().anyMatch(("PROTOCOL_VERSION=" + RoomCodec.VERSION)::equals), "server process selects v7");
-                check(log.lines().anyMatch(("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion())::equals),
-                        "server process reports the integrated MVP rules");
+                check(log.lines().anyMatch(("PROTOCOL_VERSION=" + RoomCodec.DUNGEON_VERSION)::equals),
+                        "server process selects v8");
+                check(log.lines().anyMatch(("RULES_VERSION=" + MvpGameModule.RANDOM_PLAN.rulesVersion())::equals),
+                        "server process reports the random-room rules");
                 int port = Integer.parseInt(logValue(log, "LISTEN_PORT="));
                 String fingerprint = ContractIds.sha256(logValue(log, "SERVER_FINGERPRINT="), "server fingerprint");
-                System.out.println("[PASS] GameServer main starts v7 and publishes its TLS endpoint");
+                System.out.println("[PASS] GameServer main starts random rooms and publishes its TLS endpoint");
                 return new Endpoint(port, fingerprint);
             }
-            check(server.isAlive(), "v7 server exited during startup: " + log);
+            check(server.isAlive(), "server exited during startup: " + log);
             Thread.sleep(30);
         } while (System.nanoTime() < deadline);
-        throw new AssertionError("v7 server startup timed out: " + log);
+        throw new AssertionError("server startup timed out: " + log);
     }
 
     private static String logValue(String log, String prefix) {
@@ -132,43 +141,45 @@ public final class WeeklyGoalTest {
             other.request("JOIN_ROOM", "|R1", "ROOM_PLAYING");
             other.join("R2");
 
-            one.collectGold();
-            one.finishStage();
-            one.await(() -> one.hasPhase(GameSnapshot.Phase.TRANSITION, 1));
+            playStage(one, two, other, true);
+            check(one.hasPhase(GameSnapshot.Phase.TRANSITION, 1), "stage one boss starts the transition");
             check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 1,
-                    "stage one reward is durable before stage two");
+                    "one pickup is recorded from the first stage");
             check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 0,
-                    "stage one reward waits for match settlement");
-            System.out.println("[PASS] gold pickup and stage-one checkpoint committed before publication");
+                    "gold is pending before match clear");
+            long firstStageKills = one.count(GameDomainEvent.MonsterKilled.class);
+            long firstStageRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
             check(match.equals(one.view.matchId()), "stage transition keeps match ID");
-            one.input("ATTACK", 1, 1, 0); // 이전 스테이지에 대한 요청은 처리되지 않는다.
             two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 2));
-            two.collectGold();
-            two.finishStage();
+            check(two.view.game().dungeon().visitedRooms().equals(Set.of("START"))
+                    && two.view.game().dungeon().clearedRooms().equals(Set.of("START")), "stage two opens at a new starting room");
+            playStage(two, one, other, false);
             one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
-            check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == 2
+            long clearedRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
+            check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == firstStageKills + 4
+                    && one.count(GameDomainEvent.DungeonRoomDiscovered.class) == clearedRooms
+                    && clearedRooms == firstStageRooms + 5
                     && one.count(GameDomainEvent.MatchCleared.class) == 1, "each stage clears once on the same match");
             check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 2,
-                    "exactly one gold grant per stage");
+                    "one pickup is recorded per stage");
             check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "' AND gold=10") == 2,
-                    "both collectors receive exactly ten gold");
+                    "gold is credited once per collector when the match clears");
             check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
-                    "actual account gold stored");
-            one.request("SYNC_REQUEST", "|R1", "ALREADY_SYNCED");
-            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "'") == 2,
-                    "repeated sync cannot double settlement");
-            System.out.println("[PASS] final clear stores two gold grants and two account settlements exactly once");
+                    "the first collector receives their gold");
             other.request("LIST_ROOMS", "", "OK");
             check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
-            System.out.println("[PASS] signup/login, room selection, two ready players and two-stage clear over TLS");
+            System.out.println("[PASS] two clients share the random map, room templates, revisits and both boss clears over TLS");
 
             two.leave();
             two.join("R1");
             two.request("SYNC_REQUEST", "|R1", "OK");
             check(two.hasPhase(GameSnapshot.Phase.CLEARED, 2) && match.equals(two.view.matchId())
-                    && two.count(GameDomainEvent.MonsterKilled.class) == 2, "rejoining replays the whole completed match");
+                    && two.count(GameDomainEvent.DungeonRoomCleared.class) == clearedRooms
+                    && two.view.game().dungeon().equals(one.view.game().dungeon()), "rejoining replays the completed map and match");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "'") == 2,
+                    "replaying the match does not duplicate the reward");
             one.request("SET_READY", "|R1|1", "OK");
             two.request("SET_READY", "|R1|1", "OK");
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 1));
@@ -191,6 +202,124 @@ public final class WeeklyGoalTest {
                 return row.getLong(1);
             }
         }
+    }
+
+    private static void playStage(Client active, Client partner, Client isolated, boolean explore) throws IOException {
+        int stage = active.view.game().stageId();
+        MvpDungeonView map = MvpDungeonView.from(active.view.game());
+        check(map.rooms().size() >= 4 + 2 * stage && map.rooms().size() <= 5 + 2 * stage
+                && map.currentRoomId().equals("START") && active.view.game().monsters().isEmpty()
+                && map.doors().stream().allMatch(MvpDungeonView.Door::open), "generated stage begins in a safe starting room");
+        syncParty(active, partner, isolated);
+        active.collectGold();
+        syncParty(active, partner, isolated);
+        check(partner.view.game().pickups().isEmpty(), "both clients see the collected gold disappear");
+        if (explore) {
+            walkTo(active, partner, isolated, "FIGHT_1");
+            VerifiedSnapshot firstVisit = active.view;
+            walkTo(active, partner, isolated, "START");
+            check(active.view.game().pickups().isEmpty(), "leaving and revisiting the starting room does not respawn gold");
+            walkTo(active, partner, isolated, "FIGHT_1");
+            check(active.view.game().monsters().isEmpty() && active.view.game().dungeon().clearedRooms().contains("FIGHT_1"),
+                    "a cleared room stays empty when both players return");
+            check(active.view.sequence() == firstVisit.sequence()
+                    && active.view.game().dungeon().layout().equals(firstVisit.game().dungeon().layout())
+                    && active.view.game().roomVisit().number() == firstVisit.game().roomVisit().number() + 2,
+                    "returning keeps the room template and gives a new visit number");
+            GameSnapshot returned = active.view.game();
+            active.inputFrom(firstVisit, new GameInput.Move(1, 0));
+            active.inputFrom(firstVisit, new GameInput.Attack(1, 0));
+            active.send("ATTACK|" + ++active.id + "|" + active.room + "|" + active.view.matchId() + "|" + stage + "|1|0");
+            active.await(() -> active.view.game().tick() >= returned.tick() + 4);
+            check(active.view.game().players().equals(returned.players()) && active.view.game().bullets().isEmpty(),
+                    "input from the same room's old visit or with no visit is ignored");
+            walkTo(active, partner, isolated, "SHOP");
+            walkTo(active, partner, isolated, "GOLD");
+            check(active.view.game().dungeon().clearedRooms().containsAll(Set.of("SHOP", "GOLD")), "both special rooms are reachable and safe");
+        }
+        walkTo(active, partner, isolated, "BOSS");
+    }
+
+    private static void walkTo(Client active, Client partner, Client isolated, String target) throws IOException {
+        MvpDungeonView map = MvpDungeonView.from(active.view.game());
+        String start = map.currentRoomId();
+        Map<String, String> parents = new HashMap<>();
+        ArrayDeque<String> search = new ArrayDeque<>();
+        parents.put(start, start);
+        search.add(start);
+        while (!parents.containsKey(target)) {
+            check(!search.isEmpty(), "all generated rooms are reachable");
+            String room = search.removeFirst();
+            for (String neighbor : map.room(room).exits().values()) {
+                if (parents.putIfAbsent(neighbor, room) == null) { search.addLast(neighbor); }
+            }
+        }
+        ArrayDeque<String> route = new ArrayDeque<>();
+        for (String room = target; !room.equals(start); room = parents.get(room)) { route.addFirst(room); }
+        for (String next : route) {
+            MvpDungeonView before = MvpDungeonView.from(active.view.game());
+            MvpDungeonMap.Direction direction = before.doors().stream()
+                    .filter(door -> door.open() && door.targetRoomId().equals(next)).findFirst().orElseThrow().direction();
+            active.goThrough(direction, next);
+            syncParty(active, partner, isolated);
+            MvpDungeonView entered = MvpDungeonView.from(active.view.game());
+            if (entered.currentRoom().kind().combat() && !entered.currentRoom().cleared()) {
+                check(!active.view.game().monsters().isEmpty() && entered.doors().stream().noneMatch(MvpDungeonView.Door::open),
+                        "the first visit to a combat room locks its doors");
+                if (entered.roomVisit() == 2 && next.equals("FIGHT_1")) { observeNyangShot(active, partner); }
+                if (next.equals("FIGHT_2")) { observeMonsterMovement(active, partner, MvpGameRules.CHICKEN); }
+                if (next.equals("FIGHT_3")) { observeMonsterMovement(active, partner, MvpSangchiMovement.KIND_ID); }
+                active.finishRoom();
+                syncParty(active, partner, isolated);
+            } else {
+                check(active.view.game().monsters().isEmpty() && entered.doors().stream().allMatch(MvpDungeonView.Door::open),
+                        "a safe or cleared room stays open");
+            }
+        }
+    }
+
+    private static void observeMonsterMovement(Client active, Client partner, String kind) throws IOException {
+        GameSnapshot first = active.view.game();
+        GameSnapshot.Monster initial = first.monsters().getFirst();
+        check(initial.kindId().equals(kind), "the combat room spawns " + kind);
+        active.await(() -> !active.view.game().monsters().getFirst().equals(initial));
+        GameSnapshot moved = active.view.game();
+        partner.await(() -> partner.view.game().tick() >= moved.tick());
+        check(moved.tick() == partner.view.game().tick() && moved.monsters().equals(partner.view.game().monsters()),
+                "both clients see " + kind + " move on the same tick");
+    }
+
+    private static void syncParty(Client active, Client partner, Client isolated) throws IOException {
+        for (Client client : List.of(active, partner, isolated)) { client.send("PING"); }
+        VerifiedSnapshot expected = active.view;
+        partner.await(() -> partner.view != null && partner.view.game().tick() >= expected.game().tick());
+        check(expected.matchId().equals(partner.view.matchId()) && expected.game().stageId() == partner.view.game().stageId()
+                && expected.game().dungeon().equals(partner.view.game().dungeon()), "both clients see the same room and minimap");
+    }
+
+    private static void observeNyangShot(Client active, Client partner) throws IOException {
+        GameSnapshot game = active.view.game();
+        long start = game.tick();
+        while (game.monsters().getFirst().attack() == null && game.tick() - start < 90) {
+            GameSnapshot.Player player = active.self(game);
+            var size = MvpRoomGrid.sizeOf(game);
+            int dx = size.centerX() - player.x() - MvpGameRules.PLAYER_SIZE / 2;
+            int dy = size.centerY() - player.y() - MvpGameRules.PLAYER_SIZE / 2;
+            active.inputFrom(active.view, new GameInput.Move(Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                    Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
+            long tick = game.tick();
+            active.await(() -> active.view.game().tick() > tick);
+            game = active.view.game();
+        }
+        check(game.monsters().getFirst().attack() != null, "the server starts the cat's attack in range");
+        active.inputFrom(active.view, new GameInput.Move(0, 0));
+        active.await(() -> active.view.game().bullets().stream().anyMatch(GameSnapshot.Bullet::hostile));
+        GameSnapshot release = active.view.game();
+        partner.await(() -> partner.view.game().tick() >= release.tick());
+        check(release.tick() == partner.view.game().tick() && release.monsters().getFirst().attack().frame() == 2
+                && release.monsters().equals(partner.view.game().monsters())
+                && release.bullets().equals(partner.view.game().bullets()), "both clients receive the same release pose and enemy shot");
+        System.out.println("[PASS] both TLS clients receive the cat's firing frame and hostile projectile on the same tick");
     }
 
     private static void codecAndLedger() {
@@ -235,6 +364,13 @@ public final class WeeklyGoalTest {
         rejects(() -> replica.accept(new VerifiedSnapshot(1, "R1", key.match(), key.rules(), 2, "0".repeat(64), game)),
                 "mismatched checkpoint");
         check(replica.accept(RoomCodec.snapshot(RoomCodec.snapshot(view))), "max snapshot fits one frame and verifies");
+        Set<String> mapRooms = IntStream.range(0, DungeonLayout.MAX_ROOMS).mapToObj(i -> "room".repeat(7) + "id_" + i)
+                .collect(java.util.stream.Collectors.toSet());
+        GameSnapshot.Dungeon map = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("room".repeat(7) + "id_0",
+                Long.MAX_VALUE), mapRooms, mapRooms);
+        VerifiedSnapshot maxDungeon = source.checkpoint(new GameSnapshot(game.tick(), game.phase(), game.stageId(),
+                players, monsters, bullets, map));
+        check(RoomCodec.snapshot(RoomCodec.snapshot(maxDungeon)).equals(maxDungeon), "maximum dungeon snapshot fits one frame");
         check(!replica.accept(source.checkpoint(new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1, players, monsters, bullets))),
                 "old snapshot does not replace newer state");
         // 무결성 검사만 수행하는 fixture다. 게임 진행 규칙은 수신 테스트의 GameModuleChecker가 확인한다.
@@ -247,11 +383,63 @@ public final class WeeklyGoalTest {
         check(replica.accept(source.checkpoint(game)), "full replay produces the same checkpoint");
     }
 
+    private static void dungeonCodecAndLedger() {
+        MatchLedger.Key key = new MatchLedger.Key("R1", "00000000000000000000000000000001", MvpGameModule.DUNGEON_PLAN.rulesVersion());
+        MatchLedger ledger = new MatchLedger(key);
+        GameSnapshot.RoomVisit first = new GameSnapshot.RoomVisit("FIGHT_1", 1);
+        GameSnapshot.Dungeon dungeon = GameSnapshot.Dungeon.beginStage(first, null);
+        RoomMatchReplica replica = new RoomMatchReplica(key.room());
+        for (MatchLedger.Entry entry : ledger.append(0, List.of(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 2),
+                new GameDomainEvent.StageStarted(1, "stage-1"), new GameDomainEvent.DungeonRoomDiscovered(1, first)))) {
+            replica.accept(MatchLedger.decode(entry.frame()));
+        }
+        GameSnapshot game = new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1, List.of(), List.of(), List.of(), dungeon);
+        VerifiedSnapshot view = ledger.checkpoint(game);
+        String frame = RoomCodec.snapshot(view);
+        check(RoomCodec.snapshot(frame).equals(view) && replica.accept(RoomCodec.snapshot(frame)), "room snapshot round trip");
+        rejects(() -> RoomCodec.snapshot(frame.replace("FIGHT_1,1,FIGHT_1,", "FIGHT_1,1,FIGHT_1;FIGHT_1,")), "duplicate map room");
+        GameSnapshot forged = new GameSnapshot(1, game.phase(), 1, game.players(), game.monsters(), game.bullets(),
+                dungeon.clearCurrent());
+        rejects(() -> replica.accept(ledger.checkpoint(forged)), "clear state needs a verified room event");
+        var skipped = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("FIGHT_1", 3), dungeon.visitedRooms(), Set.of());
+        GameSnapshot forgedVisit = new GameSnapshot(1, game.phase(), 1, game.players(), game.monsters(), game.bullets(), skipped);
+        rejects(() -> replica.accept(ledger.checkpoint(forgedVisit)), "room visits cannot skip or repeat the same room");
+        RoomCodec.Input input = (RoomCodec.Input) RoomCodec.request(RoomCodec.input(1, view, new GameInput.Move(1, 0)));
+        check(input.visit().equals(first) && input.stageId() == 1, "input round trip keeps the room visit");
+        rejects(() -> RoomCodec.request(RoomCodec.input(1, view, new GameInput.Move(1, 0)).replace("|FIGHT_1|1", "|FIGHT_1|0")),
+                "nonpositive room visit");
+    }
+
+    private static void randomLayoutLedger(String rulesVersion) {
+        MatchLedger.Key key = new MatchLedger.Key("R1", "00000000000000000000000000000001", rulesVersion);
+        MatchLedger ledger = new MatchLedger(key);
+        DungeonLayout layout = MvpDungeonMap.generate(1, 27191);
+        var first = new GameSnapshot.RoomVisit("START", 1);
+        var stage = new GameDomainEvent.StageStarted(1, "stage-1", layout);
+        var entries = ledger.append(0, List.of(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 2), stage,
+                new GameDomainEvent.DungeonRoomDiscovered(1, first), new GameDomainEvent.DungeonRoomCleared(1, first)));
+        RoomMatchReplica replica = new RoomMatchReplica(key.room());
+        replica.accept(MatchLedger.decode(entries.getFirst().frame()));
+        MatchLedger.Entry entry = entries.get(1);
+        check(MatchLedger.decode(entry.frame()).event().equals(stage), "stage frame includes coordinates, doors and templates");
+        rejects(() -> replica.accept(new MatchLedger.Entry(key, entry.sequence(), entry.tick(),
+                new GameDomainEvent.StageStarted(1, "stage-1", MvpDungeonMap.generate(1, 27192)),
+                entry.previous(), entry.hash())), "a changed layout fails the event hash check");
+        for (MatchLedger.Entry valid : entries.subList(1, entries.size())) { replica.accept(MatchLedger.decode(valid.frame())); }
+        var dungeon = GameSnapshot.Dungeon.beginStage(first, null, layout).clearCurrent();
+        var game = new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1, List.of(), List.of(), List.of(), dungeon);
+        VerifiedSnapshot wire = RoomCodec.snapshot(RoomCodec.snapshot(ledger.checkpoint(game)));
+        check(wire.game().dungeon().layout() == null && replica.accept(wire)
+                && replica.latest().game().equals(game), "the client restores the layout from the verified stage event");
+    }
+
     private static void rejectOldVersion(Endpoint server) throws Exception {
-        try (SSLSocket socket = socket(server); var writer = writer(socket)) {
-            writer.write("HELLO|6\n");
-            writer.flush();
-            check("ERROR|PROTOCOL_MISMATCH".equals(new BoundedLineReader(socket).readLine(5000)), "v6 rejected by v7");
+        for (String version : List.of("5", "6", RoomCodec.VERSION)) {
+            try (SSLSocket socket = socket(server); var writer = writer(socket)) {
+                writer.write("HELLO|" + version + "\n");
+                writer.flush();
+                check("ERROR|PROTOCOL_MISMATCH".equals(new BoundedLineReader(socket).readLine(5000)), "older clients use their own server version");
+            }
         }
     }
 
@@ -293,9 +481,10 @@ public final class WeeklyGoalTest {
             try {
                 reader = new BoundedLineReader(socket);
                 writer = writer(socket);
-                send("HELLO|" + RoomCodec.VERSION);
+                send("HELLO|" + RoomCodec.DUNGEON_VERSION);
                 String[] welcome = RoomCodec.fields(reader.readLine(5000));
-                check(welcome.length == 3 && welcome[0].equals("WELCOME") && welcome[1].equals(RoomCodec.VERSION), "v7 welcome");
+                check(welcome.length == 3 && welcome[0].equals("WELCOME")
+                        && welcome[1].equals(RoomCodec.DUNGEON_VERSION), "v8 welcome");
                 sessionId = ContractIds.uuid(welcome[2], "session ID");
             } catch (Exception | AssertionError e) {
                 socket.close();
@@ -346,48 +535,73 @@ public final class WeeklyGoalTest {
             replica = null;
         }
 
-        private void input(String command, int stage, int dx, int dy) throws IOException {
-            send(command + "|" + ++id + "|" + room + "|" + view.matchId() + "|" + stage + "|" + dx + "|" + dy);
+        private void inputFrom(VerifiedSnapshot context, GameInput input) throws IOException {
+            send(RoomCodec.input(++id, context, input));
+        }
+
+        private GameSnapshot.Player self(GameSnapshot game) {
+            return game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
         }
 
         private void collectGold() throws IOException {
-            int stage = view.game().stageId();
             check(view.game().pickups().size() == 1, "one visible gold object");
             long start = view.game().tick();
             while (!view.game().pickups().isEmpty() && view.game().tick() - start < 60) {
                 GameSnapshot game = view.game();
-                var self = game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
+                var player = self(game);
                 var gold = game.pickups().getFirst();
-                int dx = gold.x() - self.x() - 14, dy = gold.y() - self.y() - 14;
-                input("MOVE_INPUT", stage, Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
-                        Math.abs(dy) > 8 ? Integer.signum(dy) : 0);
+                int dx = gold.x() - player.x() - MvpGameRules.PLAYER_SIZE / 2;
+                int dy = gold.y() - player.y() - MvpGameRules.PLAYER_SIZE / 2;
+                inputFrom(view, new GameInput.Move(Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                        Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
                 await(() -> view.game().tick() > game.tick());
             }
-            input("MOVE_INPUT", stage, 0, 0);
+            inputFrom(view, new GameInput.Move(0, 0));
             check(view.game().pickups().isEmpty(), "server confirms pickup disappearance");
         }
 
-        private void finishStage() throws IOException {
-            int stage = view.game().stageId();
+        private void finishRoom() throws IOException {
+            GameSnapshot.RoomVisit visit = view.game().roomVisit();
             long start = view.game().tick();
             long nextShot = start;
-            while (hasPhase(GameSnapshot.Phase.RUNNING, stage) && view.game().tick() - start < 240) {
+            while (!view.game().monsters().isEmpty() && view.game().phase() == GameSnapshot.Phase.RUNNING
+                    && view.game().tick() - start < 240) {
                 GameSnapshot game = view.game();
-                GameSnapshot.Player self = game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
+                GameSnapshot.Player self = self(game);
                 GameSnapshot.Monster monster = game.monsters().getFirst();
                 int dx = monster.x() - (self.x() + MvpGameRules.PLAYER_SIZE / 2);
                 int dy = monster.y() - (self.y() + MvpGameRules.PLAYER_SIZE / 2);
                 boolean horizontal = Math.abs(dx) >= Math.abs(dy);
-                input("MOVE_INPUT", stage, !horizontal && Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
-                        horizontal && Math.abs(dy) > 8 ? Integer.signum(dy) : 0);
+                inputFrom(view, new GameInput.Move(!horizontal && Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                        horizontal && Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
                 if (game.tick() >= nextShot) {
-                    input("ATTACK", stage, horizontal ? (dx >= 0 ? 1 : -1) : 0, horizontal ? 0 : (dy >= 0 ? 1 : -1));
+                    inputFrom(view, new GameInput.Attack(horizontal ? (dx >= 0 ? 1 : -1) : 0,
+                            horizontal ? 0 : (dy >= 0 ? 1 : -1)));
                     nextShot = game.tick() + MvpGameRules.SHOT_COOLDOWN;
                 }
-                await(() -> !hasPhase(GameSnapshot.Phase.RUNNING, stage) || view.game().tick() > game.tick());
+                await(() -> view.game().tick() > game.tick());
             }
-            check(hasPhase(GameSnapshot.Phase.TRANSITION, stage) || hasPhase(GameSnapshot.Phase.CLEARED, stage),
-                    "real projectiles clear stage " + stage);
+            check(view.game().roomVisit().equals(visit) && view.game().dungeon().clearedRooms().contains(visit.roomId()),
+                    "real projectiles clear room " + visit);
+        }
+
+        private void goThrough(MvpDungeonMap.Direction direction, String target) throws IOException {
+            GameSnapshot.RoomVisit before = view.game().roomVisit();
+            long start = view.game().tick();
+            while (before.equals(view.game().roomVisit()) && view.game().tick() - start < 180) {
+                GameSnapshot game = view.game();
+                GameSnapshot.Player self = self(game);
+                var size = MvpRoomGrid.sizeOf(game);
+                int centerX = size.centerX() - self.x() - MvpGameRules.PLAYER_SIZE / 2;
+                int centerY = size.centerY() - self.y() - MvpGameRules.PLAYER_SIZE / 2;
+                GameInput.Move move = new GameInput.Move(direction.dx, direction.dy);
+                if (direction.dx != 0 && Math.abs(centerY) > 8) { move = new GameInput.Move(0, Integer.signum(centerY)); }
+                if (direction.dy != 0 && Math.abs(centerX) > 8) { move = new GameInput.Move(Integer.signum(centerX), 0); }
+                inputFrom(view, move);
+                await(() -> view.game().tick() > game.tick());
+            }
+            check(view.game().roomVisit().equals(new GameSnapshot.RoomVisit(target, before.number() + 1))
+                    && view.game().bullets().isEmpty(), "crossing an open door switches rooms and clears the bullets");
         }
 
         private void send(String message) throws IOException {
@@ -406,6 +620,7 @@ public final class WeeklyGoalTest {
                     String[] fields = RoomCodec.fields(frame);
                     switch (fields[0]) {
                         case "RESULT" -> reply = fields;
+                        case "PONG" -> { }
                         case "ROOMS" -> RoomCodec.roomList(fields[1]);
                         case "LOBBY" -> check(RoomCodec.lobby(frame).roomId().equals(room), "foreign lobby");
                         case "EVENT" -> {
@@ -417,7 +632,7 @@ public final class WeeklyGoalTest {
                         }
                         case "SNAPSHOT" -> {
                             VerifiedSnapshot snapshot = RoomCodec.snapshot(frame);
-                            if (replica.accept(snapshot)) { applyProgress(snapshot); }
+                            if (replica.accept(snapshot)) { applyProgress(replica.latest()); }
                         }
                         default -> throw new AssertionError("Unexpected frame type: " + fields[0]);
                     }
@@ -432,7 +647,7 @@ public final class WeeklyGoalTest {
             GameSnapshot game = snapshot.game();
             List<GameDomainEvent> changes = pending;
             if (!pending.isEmpty() && pending.getFirst() instanceof GameDomainEvent.MatchStarted started) {
-                progress = new GameModuleChecker(MvpGameModule.PLAN.setup(room, snapshot.matchId(),
+                progress = new GameModuleChecker(MvpGameModule.RANDOM_PLAN.setup(room, snapshot.matchId(),
                         started.playerIds(), game.tick()));
                 changes = pending.subList(1, pending.size());
             }

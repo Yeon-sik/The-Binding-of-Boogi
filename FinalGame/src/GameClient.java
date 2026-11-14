@@ -45,7 +45,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
 
     public GameClient(String host, int port, String expectedFingerprint, String protocolVersion,
             Consumer<String> onMessage, Consumer<String> onClosed) {
-        if (!protocolVersion.equals(GameProtocol.VERSION) && !protocolVersion.equals(RoomCodec.VERSION)) {
+        if (!protocolVersion.equals(GameProtocol.VERSION) && !RoomCodec.supports(protocolVersion)) {
             throw new IllegalArgumentException("Unsupported protocol version");
         }
         this.host = host;
@@ -129,7 +129,10 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
             out.flush();
             String welcome = in.readLine((int) Math.max(1,
                     TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())));
-            String identityPattern = protocolVersion.equals(RoomCodec.VERSION) ? "[0-9a-f]{32}" : "P[1-9][0-9]{0,18}";
+            if ("ERROR|PROTOCOL_MISMATCH".equals(welcome)) {
+                throw new IOException("서버와 클라이언트의 프로토콜 버전이 다릅니다. 같은 버전으로 실행하세요.");
+            }
+            String identityPattern = RoomCodec.supports(protocolVersion) ? "[0-9a-f]{32}" : "P[1-9][0-9]{0,18}";
             if (welcome == null || !welcome.matches("WELCOME\\|" + protocolVersion + "\\|" + identityPattern)) {
                 throw new IOException("서버 프로토콜 버전 또는 WELCOME 응답이 올바르지 않습니다.");
             }
@@ -173,7 +176,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     void receive(String message) { // 무결성 검증을 통과한 메시지만 화면·콘솔에 전달
         try {
             if (protocolVersion.equals(GameProtocol.VERSION)) { session.receive(message); }
-            else { RoomCodec.checkedFrame(message); } // v6의 타입·원장 검증은 RoomClientSession이 담당한다.
+            else { RoomCodec.checkedFrame(message); } // 타입·원장 검증은 RoomClientSession이 담당한다.
         } catch (IllegalArgumentException | IndexOutOfBoundsException e) {
             stopRunning("게임 상태·원장 무결성 검증 실패: 재접속이 필요합니다.");
             return;
@@ -236,11 +239,13 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     private static void runApplication(String[] args) throws Exception { // 중앙 설정과 명시한 실행 인수로 GUI·콘솔 분기
         boolean console = false;
         boolean legacy = false;
+        String roomVersion = RoomCodec.DUNGEON_VERSION;
         int offset = 0;
         while (offset < args.length && args[offset].startsWith("--")) {
             switch (args[offset++]) {
                 case "--console" -> console = true;
                 case "--legacy" -> legacy = true;
+                case "--v7" -> roomVersion = RoomCodec.VERSION;
                 default -> throw new IllegalArgumentException("지원하지 않는 클라이언트 옵션");
             }
         }
@@ -251,13 +256,18 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
             runConsole(host, port, fingerprint);
         } else {
             boolean useLegacy = legacy;
+            String version = roomVersion;
             SwingUtilities.invokeLater(() -> (useLegacy ? createWindow(host, port, fingerprint)
-                    : createRoomWindow(host, port, fingerprint)).setVisible(true));
+                    : createRoomWindow(host, port, fingerprint, version)).setVisible(true));
         }
     }
 
     static JFrame createRoomWindow(String host, int port, String fingerprint) {
-        RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen());
+        return createRoomWindow(host, port, fingerprint, RoomCodec.DUNGEON_VERSION);
+    }
+
+    static JFrame createRoomWindow(String host, int port, String fingerprint, String version) {
+        RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen(), version);
         JFrame window = new JFrame("The Binding of Boogi");
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.setResizable(false);

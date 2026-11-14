@@ -32,10 +32,11 @@ public final class MvpGameScreenTest {
             boundariesAndResults();
             interpolationAndStaleFrames();
             localPreview();
+            localInertia();
             render(artifacts);
         });
         expect(IllegalStateException.class, MvpGameScreen::new);
-        System.out.println("ALL MVP SCREEN TESTS PASSED: 7 groups (headless Swing; no server)");
+        System.out.println("ALL MVP SCREEN TESTS PASSED: 8 groups (headless Swing; no server)");
         System.out.println("SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -200,21 +201,77 @@ public final class MvpGameScreenTest {
         pass("screen -> fake sink -> real game module -> rendered game state");
     }
 
+    private static void localInertia() {
+        AtomicLong time = new AtomicLong();
+        MvpGameScreen screen = new MvpGameScreen(time::get, false);
+        MvpLocalPreview.Session local = new MvpLocalPreview.Session(screen);
+        local.restart();
+        key(screen, KeyEvent.VK_D, false);
+        for (int i = 0; i < 3; i++) { time.addAndGet(50_000_000L); local.step(); }
+        int releaseX = player(local.snapshot(), "P1").x();
+        int walkingFrame = screen.displayedPose("P1").walkFrame();
+        key(screen, KeyEvent.VK_D, true);
+        check(walkingFrame >= 0 && screen.displayedPose("P1").walkFrame() == walkingFrame,
+                "Releasing the key preserves the active gait into the coast");
+        time.addAndGet(50_000_000L);
+        local.step();
+        check(player(local.snapshot(), "P1").x() > releaseX && screen.displayedPose("P1").walkFrame() >= 0,
+                "The actual preview follows the braking motion after a D key release");
+        for (int i = 0; i < 3; i++) { time.addAndGet(50_000_000L); local.step(); }
+        check(player(local.snapshot(), "P1").x() == releaseX + 9 && screen.displayedPose("P1").walkFrame() == -1,
+                "The preview returns to idle as soon as the server motion stops");
+        key(screen, KeyEvent.VK_D, false);
+        for (int i = 0; i < 3; i++) { time.addAndGet(50_000_000L); local.step(); }
+        key(screen, KeyEvent.VK_A, false);
+        key(screen, KeyEvent.VK_D, true);
+        int turnX = player(local.snapshot(), "P1").x();
+        time.addAndGet(50_000_000L);
+        local.step();
+        check(player(local.snapshot(), "P1").x() > turnX
+                        && screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.RIGHT,
+                "During reversal the preview faces the direction of the carry");
+        time.addAndGet(50_000_000L);
+        local.step();
+        check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.LEFT,
+                "The preview turns when the player's motion actually reverses");
+        screen.leaveRoom();
+        pass("dungeon preview keys and gait follow braking and reversals");
+    }
+
     private static void render(Path artifacts) {
         Harness h = active();
         save(h.screen, artifacts.resolve("playing.png"));
+        var layout = new DungeonLayout(List.of(new DungeonLayout.Cell("START", DungeonLayout.Kind.START, 1, 1, -1),
+                new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 1, 0, 0, "TWO_PILLARS"),
+                new DungeonLayout.Cell("BOSS", DungeonLayout.Kind.BOSS, 2, 0, 1)));
+        var dungeon = GameSnapshot.Dungeon.beginStage(new GameSnapshot.RoomVisit("START", 1), null, layout).clearCurrent();
+        var size = MvpRoomGrid.DUNGEON;
+        var nearDoor = new GameSnapshot(10, GameSnapshot.Phase.RUNNING, 1,
+                List.of(new GameSnapshot.Player("P1", size.centerX() - MvpGameRules.PLAYER_SIZE / 2, 0, 100, 100),
+                        new GameSnapshot.Player("P2", size.width() - MvpGameRules.PLAYER_SIZE,
+                                size.height() - MvpGameRules.PLAYER_SIZE, 100, 100)),
+                List.of(), List.of(), dungeon);
+        h.screen.showGame(new VerifiedSnapshot(1, "R1", match(2), MvpGameModule.RANDOM_PLAN.rulesVersion(), 4, "0".repeat(64), nearDoor));
+        save(h.screen, artifacts.resolve("near-door.png"));
+        var spawn = MvpRoomTemplate.TWO_PILLARS.monsterSpawns().getFirst();
+        var combatRoom = new GameSnapshot(11, GameSnapshot.Phase.RUNNING, 1,
+                List.of(new GameSnapshot.Player("P1", 112, 232, 100, 100), new GameSnapshot.Player("P2", 184, 232, 100, 100)),
+                List.of(new GameSnapshot.Monster("M1", MvpNyangAttack.KIND_ID, spawn.centerX(), spawn.centerY(), 40, 40)),
+                List.of(), dungeon.enter(new GameSnapshot.RoomVisit("FIGHT_1", 2)));
+        h.screen.showGame(new VerifiedSnapshot(1, "R1", match(2), MvpGameModule.RANDOM_PLAN.rulesVersion(), 6, "0".repeat(64), combatRoom));
+        save(h.screen, artifacts.resolve("room-grid.png"));
         h.screen.showGame(verified(11, 5, 1, GameSnapshot.Phase.TRANSITION, match(1), 100, 80));
         save(h.screen, artifacts.resolve("transition.png"));
         h.screen.showGame(verified(12, 8, 2, GameSnapshot.Phase.CLEARED, match(1), 100, 80));
         save(h.screen, artifacts.resolve("cleared.png"));
         h.screen.leaveRoom();
         save(h.screen, artifacts.resolve("waiting.png"));
-        pass("rendered actual Swing component with assets in four states");
+        pass("rendered actual Swing component with tiled walls, a monster spawn and players near the room edges");
     }
 
     private static void save(MvpGameScreen screen, Path path) {
-        JComponent root = screen.component(); root.setSize(960, 680); layout(root);
-        BufferedImage image = new BufferedImage(960, 680, BufferedImage.TYPE_INT_RGB);
+        JComponent root = screen.component(); root.setSize(root.getPreferredSize()); layout(root);
+        BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = image.createGraphics();
         try { root.printAll(graphics); } finally { graphics.dispose(); }
         try { ImageIO.write(image, "png", path.toFile()); }

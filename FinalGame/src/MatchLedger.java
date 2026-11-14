@@ -121,6 +121,8 @@ final class MatchLedger {
         return switch (event) {
             case GameDomainEvent.MatchStarted ignored -> "MATCH_STARTED";
             case GameDomainEvent.StageStarted ignored -> "STAGE_STARTED";
+            case GameDomainEvent.DungeonRoomDiscovered ignored -> "DUNGEON_ROOM_DISCOVERED";
+            case GameDomainEvent.DungeonRoomCleared ignored -> "DUNGEON_ROOM_CLEARED";
             case GameDomainEvent.MonsterSpawned ignored -> "MONSTER_SPAWNED";
             case GameDomainEvent.MonsterKilled ignored -> "MONSTER_KILLED";
             case GameDomainEvent.PlayerDown ignored -> "PLAYER_DOWN";
@@ -139,7 +141,12 @@ final class MatchLedger {
                     for (String id : e.playerIds().stream().sorted().toList()) { string(out, id); }
                     out.writeInt(e.totalStages());
                 }
-                case GameDomainEvent.StageStarted e -> string(out, e.definitionId());
+                case GameDomainEvent.StageStarted e -> {
+                    string(out, e.definitionId());
+                    if (e.layout() != null) { writeLayout(out, e.layout()); }
+                }
+                case GameDomainEvent.DungeonRoomDiscovered e -> visit(out, e.visit());
+                case GameDomainEvent.DungeonRoomCleared e -> visit(out, e.visit());
                 case GameDomainEvent.MonsterSpawned e -> {
                     string(out, e.entityId());
                     string(out, e.kindId());
@@ -165,7 +172,12 @@ final class MatchLedger {
                     require(count == 2);
                     yield new GameDomainEvent.MatchStarted(List.of(string(in), string(in)), in.readInt());
                 }
-                case "STAGE_STARTED" -> new GameDomainEvent.StageStarted(stage, string(in));
+                case "STAGE_STARTED" -> {
+                    String definitionId = string(in);
+                    yield new GameDomainEvent.StageStarted(stage, definitionId, in.available() == 0 ? null : readLayout(in));
+                }
+                case "DUNGEON_ROOM_DISCOVERED" -> new GameDomainEvent.DungeonRoomDiscovered(stage, visit(in));
+                case "DUNGEON_ROOM_CLEARED" -> new GameDomainEvent.DungeonRoomCleared(stage, visit(in));
                 case "MONSTER_SPAWNED" -> new GameDomainEvent.MonsterSpawned(stage, string(in), string(in),
                         in.readInt(), in.readInt(), in.readInt());
                 case "MONSTER_KILLED" -> new GameDomainEvent.MonsterKilled(stage, string(in), string(in));
@@ -181,6 +193,38 @@ final class MatchLedger {
         } catch (IOException e) {
             throw new IllegalArgumentException("Invalid event payload", e);
         }
+    }
+
+    private static void writeLayout(DataOutputStream out, DungeonLayout layout) throws IOException {
+        out.writeInt(layout.cells().size());
+        for (DungeonLayout.Cell cell : layout.cells()) {
+            string(out, cell.id());
+            string(out, cell.kind().name());
+            out.writeInt(cell.x());
+            out.writeInt(cell.y());
+            out.writeInt(cell.parent());
+            string(out, cell.templateId());
+        }
+    }
+
+    private static DungeonLayout readLayout(DataInputStream in) throws IOException {
+        int count = in.readInt();
+        require(count >= 2 && count <= DungeonLayout.MAX_ROOMS);
+        List<DungeonLayout.Cell> cells = new ArrayList<>(count);
+        for (int i = 0; i < count; i++) {
+            cells.add(new DungeonLayout.Cell(string(in), DungeonLayout.Kind.valueOf(string(in)),
+                    in.readInt(), in.readInt(), in.readInt(), string(in)));
+        }
+        return new DungeonLayout(cells);
+    }
+
+    private static void visit(DataOutputStream out, GameSnapshot.RoomVisit visit) throws IOException {
+        string(out, visit.roomId());
+        out.writeLong(visit.number());
+    }
+
+    private static GameSnapshot.RoomVisit visit(DataInputStream in) throws IOException {
+        return new GameSnapshot.RoomVisit(string(in), in.readLong());
     }
 
     private interface Writer { void write(DataOutputStream out) throws IOException; }
