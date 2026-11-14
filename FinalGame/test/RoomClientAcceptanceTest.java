@@ -7,6 +7,7 @@ import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
+import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -21,13 +22,15 @@ import javax.swing.JTextArea;
 import javax.swing.JTextField;
 import javax.swing.SwingUtilities;
 
-/** 실제 v6 TLS 전송과 출하할 Swing 컨트롤을 함께 검사한다. */
+/** 실제 v7 TLS 전송과 출하할 Swing 컨트롤을 함께 검사한다. */
 public final class RoomClientAcceptanceTest {
     private RoomClientAcceptanceTest() { }
 
     public static void main(String[] args) throws Exception {
         Path output = Path.of(args[0]);
         codec();
+        menuLayers();
+        lampFlicker();
         try (Fixture fixture = new Fixture(output);
                 UiClient a = new UiClient(fixture, "A", true);
                 UiClient b = new UiClient(fixture, "B", false);
@@ -43,7 +46,7 @@ public final class RoomClientAcceptanceTest {
                     check(rejected.view().message().contains("서버 지문"), "failed TLS pin stops the login request");
                     rejected.checkAuthError("서버 연결 실패", "서버 지문");
                 }
-                System.out.println("[PASS] actual v6 GUI refuses an incorrect TLS certificate fingerprint");
+                System.out.println("[PASS] actual v7 GUI refuses an incorrect TLS certificate fingerprint");
                 if (List.of(args).contains("--preview")) {
                     a.authenticate(false, "first_user", "test-password-123");
                     await("preview login", () -> browser(a));
@@ -73,7 +76,7 @@ public final class RoomClientAcceptanceTest {
                 throw e;
             }
         }
-        System.out.println("ALL V6 CLIENT TESTS PASSED (real Swing controls, pinned TLS, stub game)");
+        System.out.println("ALL V7 CLIENT TESTS PASSED (real Swing controls, pinned TLS, stub game)");
     }
 
     private static void flow(UiClient a, UiClient b, UiClient c, Path output) throws Exception {
@@ -82,7 +85,7 @@ public final class RoomClientAcceptanceTest {
         b.click("authSettings"); c.click("authSettings");
         capture(b, output.resolve("connection.png"));
         b.click("connect"); c.click("connect");
-        await("three v6 connections from login and settings", () -> a.view().stage() == RoomClientSession.Stage.AUTH
+        await("three v7 connections from login and settings", () -> a.view().stage() == RoomClientSession.Stage.AUTH
                 && a.view().error() && b.view().stage() == RoomClientSession.Stage.AUTH && c.view().stage() == RoomClientSession.Stage.AUTH);
         a.checkAuthError("회원가입 실패", "비밀번호");
         a.authenticate(true, "first_user", "test-password-123");
@@ -98,6 +101,7 @@ public final class RoomClientAcceptanceTest {
         capture(a, output.resolve("login-error.png"));
         a.authenticate(false, "first_user", "test-password-123");
         await("first login", () -> browser(a));
+        await("the lamp is on after login", () -> lampPixel(a, "startCreate") == 0xfffff2d6);
         capture(a, output.resolve("main.png"));
         b.authenticate(false, "first_user", "test-password-123");
         await("duplicate login", () -> !b.view().busy() && b.view().error());
@@ -120,7 +124,7 @@ public final class RoomClientAcceptanceTest {
         await("room list refresh", () -> browser(b) && b.view().rooms().size() == 2);
         capture(b, output.resolve("rooms.png"));
         capture(a, output.resolve("create.png"));
-        System.out.println("[PASS] actual v6 GUI connect, signup, duplicate accounts/sessions and login");
+        System.out.println("[PASS] actual v7 GUI connect, signup, duplicate accounts/sessions and login");
 
         a.set("roomName", "   "); a.click("createRoom");
         check(a.view().error() && a.view().stage() == RoomClientSession.Stage.ROOMS, "blank room name rejected");
@@ -162,20 +166,30 @@ public final class RoomClientAcceptanceTest {
         b.click("ready");
         await("second player ready", () -> ready(b, b.view().selfPlayerId()) && !b.view().busy());
         a.click("ready");
-        await("two ready players start", () -> running(a, 1) && running(b, 1));
+        await("two ready players start", () -> running(a, 1) && running(b, 1)
+                && a.view().lobby().phase() == LobbySnapshot.Phase.PLAYING
+                && b.view().lobby().phase() == LobbySnapshot.Phase.PLAYING);
+        check(edt(() -> !a.screen.sink.send(new GameInput.Attack(1, 0))),
+                "The controls cannot reach the server during the fade");
+        await("the lobby reaches black before the game card is shown",
+                () -> a.panelPixel() == 0xff000000 && edt(() -> button(a, "ready").getParent().isVisible()));
+        await("both clients can play after the reveal", () -> entered(a) && entered(b));
         check(edt(() -> !button(a, "ready").isEnabled()), "ready disabled during match");
         String match = a.view().game().matchId();
         check(match.equals(b.view().game().matchId()) && a.screen.games > 0, "verified shared match reaches GameScreen");
-        edt(() -> { check(a.screen.sink.send(new GameInput.Attack(1, 0)), "GameInputSink sends v6 attack"); return null; });
+        edt(() -> { check(a.screen.sink.send(new GameInput.Attack(1, 0)), "GameInputSink sends v7 attack"); return null; });
         await("second stub stage", () -> running(a, 2) && running(b, 2));
         edt(() -> { check(b.panel.session().sendInput(new GameInput.Attack(1, 0)), "second-stage attack"); return null; });
         await("verified stub clear", () -> terminal(a, GameSnapshot.Phase.CLEARED) && terminal(b, GameSnapshot.Phase.CLEARED)
                 && a.view().lobby().phase() == LobbySnapshot.Phase.WAITING);
         check(match.equals(a.view().game().matchId()), "stage transition preserves match identity");
         a.click("ready"); b.click("ready");
-        await("restart", () -> running(a, 1) && running(b, 1) && !match.equals(a.view().game().matchId()));
-        b.click("leaveGame");
+        await("restart", () -> running(a, 1) && running(b, 1) && !match.equals(a.view().game().matchId())
+                && a.view().lobby().phase() == LobbySnapshot.Phase.PLAYING);
+        b.click("leaveRoom");
         await("leave cancels only current room", () -> browser(b) && lobby(a, 1) && terminal(a, GameSnapshot.Phase.ABORTED));
+        check(!entered(a) && !entered(b) && a.panelPixel() != 0xff000000,
+                "Leaving during the fade cancels the pending game card and clears the blackout");
         check(a.screen.entered == 1, "match restart does not re-enter screen");
         System.out.println("[PASS] ready/cancel, two-player start, verified snapshots/input boundary, stub clear/restart and leave cancellation");
 
@@ -195,11 +209,11 @@ public final class RoomClientAcceptanceTest {
 
         long idleStart = System.nanoTime();
         while (System.nanoTime() - idleStart < TimeUnit.SECONDS.toNanos(31)) {
-            check(c.view().stage() != RoomClientSession.Stage.DISCONNECTED, "idle v6 GUI remains connected");
+            check(c.view().stage() != RoomClientSession.Stage.DISCONNECTED, "idle v7 GUI remains connected");
             Thread.sleep(100);
         }
-        check(c.view().stage() == RoomClientSession.Stage.ROOMS, "v6 heartbeat survives server read timeout");
-        System.out.println("[PASS] idle v6 GUI heartbeat stays connected beyond 30-second read timeout");
+        check(c.view().stage() == RoomClientSession.Stage.ROOMS, "v7 heartbeat survives server read timeout");
+        System.out.println("[PASS] idle v7 GUI heartbeat stays connected beyond 30-second read timeout");
         a.click("roomsBack"); a.click("settings");
         capture(a, output.resolve("settings.png"));
         a.click("settingsBack");
@@ -207,8 +221,106 @@ public final class RoomClientAcceptanceTest {
         a.click("settings"); a.click("settingsDisconnect");
         check(a.view().stage() == RoomClientSession.Stage.DISCONNECTED && !a.view().error(),
                 "settings disconnect returns to login and clears the session");
+        await("the lamp turns off after disconnect", () -> lampPixel(a, "username") == 0xff53566a);
         capture(a, output.resolve("settings-disconnected.png"));
         System.out.println("[PASS] menu and settings navigation, return and disconnect");
+    }
+
+    private static void menuLayers() throws java.io.IOException {
+        BufferedImage dark = dungeonArt(RoomMenuArt.Lamp.OFF, BoogiMenuArt.FORWARD);
+        BufferedImage dim = dungeonArt(RoomMenuArt.Lamp.DIM, BoogiMenuArt.FORWARD);
+        BufferedImage lit = dungeonArt(RoomMenuArt.Lamp.ON, BoogiMenuArt.FORWARD);
+        String entrance = "ui/concepts/scene-layers-v1/entrance/";
+        check(dark.getRGB(419, 80) == menuAsset(entrance + "lamp-off.png").getRGB(16, 80)
+                && dim.getRGB(419, 80) == menuAsset(entrance + "lamp-dim.png").getRGB(16, 80)
+                && lit.getRGB(419, 80) == menuAsset(entrance + "lamp-on.png").getRGB(16, 80),
+                "The runtime renders the three original lamp sprites");
+        int darkWall = dark.getRGB(419, 108) >>> 16 & 255;
+        int dimWall = dim.getRGB(419, 108) >>> 16 & 255;
+        int litWall = lit.getRGB(419, 108) >>> 16 & 255;
+        check(darkWall < dimWall && dimWall < litWall, "The original glow brightens in three steps");
+
+        BufferedImage sprite = menuAsset("sprites/pixel-grid-v2/boogi-idle-64.png");
+        BufferedImage original = dungeonArt(RoomMenuArt.Lamp.ON, new BoogiMenuArt.Gaze(-1, -1));
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                int pixel = sprite.getRGB(x, y);
+                if (pixel >>> 24 == 255) {
+                    check(original.getRGB(364 + x * 2, 148 + y * 2) == pixel, "The menu uses the original 64px Boogi sprite");
+                }
+            }
+        }
+        BoogiMenuArt.Gaze right = BoogiMenuArt.lookAt(550, 202);
+        BoogiMenuArt.Gaze left = BoogiMenuArt.lookAt(0, 202);
+        BoogiMenuArt.Gaze up = BoogiMenuArt.lookAt(432, 0);
+        BoogiMenuArt.Gaze down = BoogiMenuArt.lookAt(432, 314);
+        check(right.x() == 1 && left.x() == -1 && up.y() == -1 && down.y() == 1,
+                "Both eyes still follow the pointer in all four directions");
+        for (int y : new int[] {0, 202, 314}) {
+            for (int x : new int[] {0, 432, 558}) {
+                checkEyeMargin(dungeonArt(RoomMenuArt.Lamp.ON, BoogiMenuArt.lookAt(x, y)), sprite);
+            }
+        }
+        checkEyeMargin(lit, sprite);
+        System.out.println("[PASS] original lamp and Boogi art with a one-pixel eye margin");
+    }
+
+    private static void checkEyeMargin(BufferedImage scene, BufferedImage sprite) {
+        int darkEye = sprite.getRGB(27, 27);
+        for (int eye : new int[] {27, 41}) {
+            int highlight = sprite.getRGB(eye - 1, 26);
+            int count = 0;
+            for (int y = 25; y <= 29; y++) {
+                for (int x = eye - 2; x <= eye + 2; x++) {
+                    if (scene.getRGB(364 + x * 2, 148 + y * 2) != highlight || sprite.getRGB(x, y) != darkEye) {
+                        continue;
+                    }
+                    count++;
+                    for (int dy = -1; dy <= 1; dy++) {
+                        for (int dx = -1; dx <= 1; dx++) {
+                            int pixel = sprite.getRGB(x + dx, y + dy);
+                            boolean oldHighlight = x + dx == eye - 1 && y + dy == 26;
+                            check(pixel == darkEye || oldHighlight, "A dark pixel surrounds the highlight on every side");
+                        }
+                    }
+                }
+            }
+            check(count == 1, "Each eye contains one moving highlight");
+        }
+    }
+
+    private static void lampFlicker() {
+        long ms = 1_000_000L;
+        long first = new Random(17).nextLong(5_000, 11_001) * ms;
+        var lamp = new RoomMenuArt.LampAnimation(0, new Random(17));
+        check(lamp.frame(0) == RoomMenuArt.Lamp.OFF, "The lamp is off before login");
+        lamp.setOn(true, 0);
+        check(lamp.frame(190 * ms - 1) == RoomMenuArt.Lamp.DIM && lamp.frame(190 * ms) == RoomMenuArt.Lamp.ON,
+                "Turning on still uses the dim sprite for 190ms");
+        check(lamp.frame(first - 1) == RoomMenuArt.Lamp.ON && lamp.frame(first) == RoomMenuArt.Lamp.DIM
+                && lamp.frame(first + 140 * ms) == RoomMenuArt.Lamp.ON, "The flicker briefly dips to the dim sprite");
+        lamp.setOn(false, first + 140 * ms);
+        check(lamp.frame(first + 20_000 * ms) == RoomMenuArt.Lamp.OFF, "An unlit lamp does not flicker");
+        System.out.println("[PASS] the lit lamp flickers briefly and stays off after disconnect");
+    }
+
+    private static BufferedImage menuAsset(String path) throws java.io.IOException {
+        try (var input = RoomMenuArt.class.getResourceAsStream("/assets/" + path)) {
+            if (input == null) { throw new AssertionError("Missing bundled asset: " + path); }
+            return ImageIO.read(input);
+        }
+    }
+
+    private static BufferedImage dungeonArt(RoomMenuArt.Lamp lamp, BoogiMenuArt.Gaze gaze) {
+        BufferedImage image = new BufferedImage(558, 314, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try {
+            graphics.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION,
+                    java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            RoomMenuArt.paintDungeon(graphics, lamp, gaze);
+        }
+        finally { graphics.dispose(); }
+        return image;
     }
 
     private static void codec() {
@@ -242,6 +354,7 @@ public final class RoomClientAcceptanceTest {
     private static boolean terminal(UiClient client, GameSnapshot.Phase phase) throws Exception {
         return client.view().game() != null && client.view().game().game().phase() == phase;
     }
+    private static boolean entered(UiClient client) throws Exception { return edt(client.panel::acceptsGameInput); }
     private static JTable table(UiClient client) { return (JTable) find(client.panel, "roomTable"); }
     private static JButton button(UiClient client, String name) { return (JButton) find(client.panel, name); }
     private static Component find(Container root, String name) {
@@ -264,6 +377,20 @@ public final class RoomClientAcceptanceTest {
         FutureTask<T> task = new FutureTask<>(callable);
         SwingUtilities.invokeAndWait(task);
         return task.get();
+    }
+    private static int lampPixel(UiClient client, String controlName) throws Exception {
+        return edt(() -> {
+            Component page = find(client.panel, controlName).getParent();
+            layout(client.panel);
+            double scale = Math.min(page.getWidth() / 558.0, page.getHeight() / 314.0);
+            int x = (int) Math.round((page.getWidth() - 558 * scale) / 2 + 419.5 * scale);
+            int y = (int) Math.round((page.getHeight() - 314 * scale) / 2 + 80.5 * scale);
+            BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = pixel.createGraphics();
+            try { graphics.translate(-x, -y); page.printAll(graphics); }
+            finally { graphics.dispose(); }
+            return pixel.getRGB(0, 0);
+        });
     }
     private static void capture(UiClient client, Path path) throws Exception {
         edt(() -> {
@@ -310,6 +437,15 @@ public final class RoomClientAcceptanceTest {
             });
         }
         private RoomClientSession.View view() throws Exception { return edt(() -> panel.session().view()); }
+        private int panelPixel() throws Exception {
+            return edt(() -> {
+                BufferedImage pixel = new BufferedImage(1, 1, BufferedImage.TYPE_INT_RGB);
+                Graphics2D graphics = pixel.createGraphics();
+                try { graphics.translate(-300, -200); panel.printAll(graphics); }
+                finally { graphics.dispose(); }
+                return pixel.getRGB(0, 0);
+            });
+        }
         private void set(String name, String value) throws Exception {
             edt(() -> {
                 JTextField field = (JTextField) find(panel, name);

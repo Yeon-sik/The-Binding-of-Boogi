@@ -16,7 +16,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.function.BooleanSupplier;
+import java.util.function.Supplier;
+import java.util.random.RandomGenerator;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -37,15 +38,12 @@ final class RoomMenuArt {
 
     private static final String SCENE = "scene-layers-v1/";
     private static final String ENTRANCE = SCENE + "entrance/";
-    private static final DungeonLayers DUNGEON = DungeonLayers.load();
-    private static final BufferedImage BACKDROP = DUNGEON == null ? image(SCENE + "dungeon-background.png") : null;
+    private static final BufferedImage BACKDROP = image(SCENE + "dungeon-background.png");
     private static final BufferedImage BOARD = image(SCENE + "memo-board.png");
-    // The order and native positions match scene-layers-v1/entrance/atlas.json.
-    private static final List<Layer> ENTRANCE_LAYERS = DUNGEON != null ? List.of() : List.of(
-            new Layer(ENTRANCE + "lamp-glow.png", 334, 13),
-            new Layer(ENTRANCE + "boogi-shadow.png", 366, 258),
-            new Layer(readImage("sprites/pixel-grid-v2/boogi-idle-64.png"), 364, 148, 2),
-            new Layer(ENTRANCE + "lamp-on.png", 403, 0));
+    // Native positions and opacities from scene-layers-v1/entrance/atlas.json.
+    private static final Layer LAMP_GLOW = new Layer(ENTRANCE + "lamp-glow.png", 334, 13);
+    private static final Layer BOOGI_SHADOW = new Layer(ENTRANCE + "boogi-shadow.png", 366, 258);
+    private static final BoogiMenuArt BOOGI = loadBoogi();
     private static final Layer MENU_PAPER = note("menu-paper", 57, 103);
     // The order and native positions match scene-layers-v1/notes/atlas.json.
     private static final List<Layer> NOTES = List.of(
@@ -68,37 +66,72 @@ final class RoomMenuArt {
 
     enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY }
 
-    private record DungeonLayers(BufferedImage background, BufferedImage light, BoogiMenuArt boogi,
-                                 BufferedImage lamp, BufferedImage lampLight, BufferedImage foreground) {
-        static DungeonLayers load() {
-            BufferedImage background = layer("background");
-            BufferedImage light = layer("light");
-            BufferedImage boogi = layer("boogi");
-            BufferedImage boogiLight = layer("boogi-light");
-            BufferedImage lamp = layer("lamp");
-            BufferedImage lampLight = layer("lamp-light");
-            BufferedImage foreground = layer("foreground");
-            if (background == null || light == null || boogi == null || boogiLight == null
-                    || lamp == null || lampLight == null || foreground == null) {
-                return null;
-            }
-            return new DungeonLayers(background, light, new BoogiMenuArt(boogi, boogiLight), lamp, lampLight, foreground);
+    enum Lamp {
+        OFF("off", 0, 58), DIM("dim", 88, 144), ON("on", 255, 255);
+
+        private final Layer sprite;
+        private final int glowOpacity;
+        private final int shadowOpacity;
+
+        Lamp(String asset, int glowOpacity, int shadowOpacity) {
+            sprite = new Layer(ENTRANCE + "lamp-" + asset + ".png", 403, 0);
+            this.glowOpacity = glowOpacity;
+            this.shadowOpacity = shadowOpacity;
+        }
+    }
+
+    static final class LampAnimation {
+        static final long DIM_NANOS = 190_000_000L;
+        private static final long FLICKER_NANOS = 140_000_000L;
+        private final RandomGenerator random;
+        private boolean on;
+        private long changedAt;
+        private long nextFlickerAt;
+
+        LampAnimation(long now, RandomGenerator random) {
+            this.random = random;
+            changedAt = now - DIM_NANOS;
         }
 
-        private static BufferedImage layer(String name) {
-            BufferedImage layer = image(SCENE + "dungeon/" + name + ".png");
-            return layer != null && layer.getWidth() == SCENE_WIDTH && layer.getHeight() == SCENE_HEIGHT
-                    ? layer : null;
+        void setOn(boolean on, long now) {
+            if (this.on == on) { return; }
+            this.on = on;
+            changedAt = now;
+            if (on) { scheduleFlicker(now); }
+        }
+
+        Lamp frame(long now) {
+            if (now - changedAt < DIM_NANOS) { return Lamp.DIM; }
+            if (!on) { return Lamp.OFF; }
+            long flickerAge = now - nextFlickerAt;
+            if (flickerAge >= FLICKER_NANOS) { scheduleFlicker(now); }
+            return flickerAge >= 0 && flickerAge < FLICKER_NANOS ? Lamp.DIM : Lamp.ON;
+        }
+
+        private void scheduleFlicker(long now) {
+            nextFlickerAt = now + random.nextLong(5_000, 11_001) * 1_000_000L;
         }
     }
 
     private enum ButtonAtlas { ANIMATED, STATIC, POPUP }
 
-    private record Layer(BufferedImage art, int x, int y, int scale) {
-        Layer(String relative, int x, int y) { this(image(relative), x, y, 1); }
+    private record Layer(BufferedImage art, int x, int y) {
+        Layer(String relative, int x, int y) { this(image(relative), x, y); }
         void paint(Graphics2D g) {
-            if (art != null) { g.drawImage(art, x, y, art.getWidth() * scale, art.getHeight() * scale, null); }
+            if (art != null) { g.drawImage(art, x, y, null); }
         }
+        void paint(Graphics2D g, int opacity) {
+            if (art == null || opacity == 0) { return; }
+            var composite = g.getComposite();
+            g.setComposite(AlphaComposite.SrcOver.derive(opacity / 255f));
+            try { paint(g); }
+            finally { g.setComposite(composite); }
+        }
+    }
+
+    private static BoogiMenuArt loadBoogi() {
+        BufferedImage sprite = readImage("sprites/pixel-grid-v2/boogi-idle-64.png");
+        return sprite != null && sprite.getWidth() == 64 && sprite.getHeight() == 64 ? new BoogiMenuArt(sprite) : null;
     }
 
     private static Layer note(String name, int x, int y) { return new Layer(SCENE + "notes/" + name + ".png", x, y); }
@@ -140,12 +173,12 @@ final class RoomMenuArt {
         private record Placement(JComponent component, Rectangle bounds, Font font) { }
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
-        private final transient BooleanSupplier lampOn;
+        private final transient Supplier<Lamp> lamp;
 
-        PaperPage(Decorations decorations, BooleanSupplier lampOn) {
+        PaperPage(Decorations decorations, Supplier<Lamp> lamp) {
             super(null);
             this.decorations = decorations;
-            this.lampOn = lampOn;
+            this.lamp = lamp;
             setBackground(BACKGROUND);
         }
 
@@ -195,7 +228,7 @@ final class RoomMenuArt {
                 Rectangle canvas = viewport();
                 g.translate(canvas.x, canvas.y);
                 g.scale(canvas.width / (double) SCENE_WIDTH, canvas.height / (double) SCENE_HEIGHT);
-                paintScene(g, decorations, lampOn.getAsBoolean() ? 1f : 0f, gaze(canvas));
+                paintScene(g, decorations, lamp.get(), gaze(canvas));
             } finally { g.dispose(); }
         }
     }
@@ -292,36 +325,21 @@ final class RoomMenuArt {
         return g;
     }
 
-    /** 같은 장면 좌표에서 지하실, 캐릭터와 조명, 전경 소품을 차례로 그린다. */
-    static void paintDungeon(Graphics2D g, float lightLevel, BoogiMenuArt.Gaze gaze) {
-        if (DUNGEON == null) {
-            if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
-            else {
-                g.setColor(BACKGROUND);
-                g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
-            }
-            for (Layer layer : ENTRANCE_LAYERS) { layer.paint(g); }
-            return;
+    /** 암전 에셋의 순서대로 배경, 조명, 그림자, 부기, 전등을 합성한다. */
+    static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze) {
+        if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
+        else {
+            g.setColor(BACKGROUND);
+            g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
         }
-
-        g.drawImage(DUNGEON.background(), 0, 0, null);
-        Graphics2D illumination = lightLevel > 0f ? (Graphics2D) g.create() : null;
-        try {
-            if (illumination != null) {
-                illumination.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, lightLevel)));
-                illumination.drawImage(DUNGEON.light(), 0, 0, null);
-            }
-            DUNGEON.boogi().paint(g, illumination, gaze);
-            g.drawImage(DUNGEON.lamp(), 0, 0, null);
-            if (illumination != null) {
-                illumination.drawImage(DUNGEON.lampLight(), 0, 0, null);
-            }
-        } finally { if (illumination != null) { illumination.dispose(); } }
-        g.drawImage(DUNGEON.foreground(), 0, 0, null);
+        LAMP_GLOW.paint(g, lamp.glowOpacity);
+        BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
+        if (BOOGI != null) { BOOGI.paint(g, gaze); }
+        lamp.sprite.paint(g);
     }
 
-    private static void paintScene(Graphics2D g, Decorations decorations, float lightLevel, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lightLevel, gaze);
+    private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze) {
+        paintDungeon(g, lamp, gaze);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);
