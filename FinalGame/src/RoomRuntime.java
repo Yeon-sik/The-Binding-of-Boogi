@@ -41,7 +41,8 @@ public final class RoomRuntime<S> {
         }
     }
 
-    private record Pending(GameModule.ActorContext actor, String matchId, int stageId, GameInput input) { }
+    private record Pending(GameModule.ActorContext actor, String matchId, int stageId,
+            GameSnapshot.RoomVisit visit, GameInput input) { }
 
     private final String roomId;
     private final GameModule<S> module;
@@ -93,12 +94,17 @@ public final class RoomRuntime<S> {
     /** 검증된 게임 입력은 다음 틱까지 보관한다. OVERLOADED는 연결 종료를 요청하는 결과다. */
     public Status submit(String sessionId, long requestId, String targetRoomId,
             String targetMatchId, int stageId, GameInput input) {
+        return submit(sessionId, requestId, targetRoomId, targetMatchId, stageId, null, input);
+    }
+
+    public Status submit(String sessionId, long requestId, String targetRoomId,
+            String targetMatchId, int stageId, GameSnapshot.RoomVisit visit, GameInput input) {
         Status status = checkRequest(sessionId, requestId, targetRoomId);
         if (status != Status.OK) { return status; }
         if (state == null) { return Status.OK; }
         if (inputs.size() == MAX_PENDING_INPUTS) { return Status.OVERLOADED; }
 
-        inputs.addLast(new Pending(members.get(sessionId).actor, targetMatchId, stageId,
+        inputs.addLast(new Pending(members.get(sessionId).actor, targetMatchId, stageId, visit,
                 Objects.requireNonNull(input)));
         return Status.OK;
     }
@@ -128,8 +134,13 @@ public final class RoomRuntime<S> {
                     logRejectedInput(GameModule.GameError.STALE_MATCH);
                     continue;
                 }
-                if (module.snapshot(nextState).stageId() != pending.stageId()) {
+                GameSnapshot inputView = module.snapshot(nextState);
+                if (inputView.stageId() != pending.stageId()) {
                     logRejectedInput(GameModule.GameError.STALE_STAGE);
+                    continue;
+                }
+                if (!Objects.equals(inputView.roomVisit(), pending.visit())) {
+                    logRejectedInput(GameModule.GameError.STALE_ROOM);
                     continue;
                 }
                 StepResult<S> result = module.handle(nextState, pending.actor(), pending.input());
@@ -214,7 +225,7 @@ public final class RoomRuntime<S> {
         LOG.log(System.Logger.Level.ERROR, "Game module failed in room " + roomId + ", match " + matchId, failure);
         // 실패한 처리의 상태·이벤트 대신 마지막 공개 상태에서 취소를 확정한다.
         GameSnapshot aborted = new GameSnapshot(snapshot.tick(), GameSnapshot.Phase.ABORTED,
-                snapshot.stageId(), snapshot.players(), snapshot.monsters(), List.of());
+                snapshot.stageId(), snapshot.players(), snapshot.monsters(), List.of(), List.of(), snapshot.dungeon());
         return commit(null, aborted, List.of(new GameDomainEvent.MatchAborted(
                 aborted.stageId(), GameModule.AbortReason.INTERNAL_ERROR)));
     }

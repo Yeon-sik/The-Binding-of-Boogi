@@ -18,9 +18,9 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 # 같은 환경에서 한 번 더 실행하면 독립적인 두 번째 플레이어로 접속한다.
 ```
 
-기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v7**다. 첫 화면에서 회원가입하거나 로그인하면 설정된 서버에 연결한다. 로그인 화면의 **설정**에서 주소와 포트를 확인할 수 있다. 로그인 후 메인에서 **방 만들기**나 **방 참가**를 선택한다. 두 창에서 서로 다른 계정으로 같은 방에 들어가 준비한다. 방을 만들면 생성자가 자동 입장한다. WASD로 이동하고 방향키로 공격한다. 생성 방은 마지막 참가자가 나가면 제거된다.
+기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v8**이다. 첫 화면에서 회원가입하거나 로그인하면 설정된 서버에 연결한다. 로그인 화면의 **설정**에서 주소와 포트를 확인할 수 있다. 로그인 후 메인에서 **방 만들기**나 **방 참가**를 선택한다. 두 창에서 서로 다른 계정으로 같은 방에 들어가 준비하면 랜덤 던전이 시작된다. 방을 만들면 생성자가 자동 입장한다. WASD로 이동하고 방향키로 공격한다. 생성 방은 마지막 참가자가 나가면 제거된다.
 
-v7 계정은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 서버를 다시 실행해도 같은 계정으로 로그인할 수 있다. v7는 기본 2스테이지 전투를 실행한다. 지문 설정이 없거나 틀리면 접속을 거부하며 서버 인증서를 자동 신뢰하지 않는다. 기기 파일이나 접속 코드는 필요 없다.
+계정과 경기 골드는 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 서버를 다시 실행해도 같은 계정으로 로그인할 수 있다. 서버에 연결하려면 확인된 인증서 지문을 설정한다.
 
 | 값 | 환경변수 | JVM property | 기본값 |
 |---|---|---|---|
@@ -28,12 +28,12 @@ v7 계정은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 
 | 클라이언트 외부 port | `NETWORK_GAME_PORT` | `networkgame.port` | `5000` |
 | 인증서 SHA-256 지문 | `NETWORK_GAME_SERVER_FINGERPRINT` | `networkgame.fingerprint` | 없음; 필수 |
 | 서버 내부 listen port | `PORT` | `networkgame.listenPort` | `5000` |
-| 서버 프로토콜 | `NETWORK_GAME_PROTOCOL_VERSION` | `networkgame.protocolVersion` | `7` |
+| 서버 프로토콜 | `NETWORK_GAME_PROTOCOL_VERSION` | `networkgame.protocolVersion` | `8` |
 | 서버 데이터 상위 폴더 | `NETWORK_GAME_DATA_DIR` | `networkgame.dataDir` | 사용자 홈의 `.network-game` |
 | 서버 identity 폴더 | `NETWORK_GAME_IDENTITY_DIR` | `networkgame.identityDir` | 데이터 폴더의 `server-identity` |
 | 운영 identity 확인값 | `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY` | 없음 | 로컬 false; Railway는 true 필수 |
 
-중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 클라이언트의 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때만 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`의 GUI·서버는 기본 v7이며 `-ProtocolVersion 5`로 기존 v5를 명시할 수 있다. 콘솔 모드는 v5 전용이다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
+중앙 기본값은 `ConnectionSettings`에서 관리한다. JVM property가 환경변수보다 우선하며 클라이언트의 명시한 CLI 인수가 최우선이다. **서버 포트는 `PORT` 환경변수가 항상 최우선**이다. `PORT`가 없을 때는 `--port` → JVM property → 기본 5000 순서로 사용한다. `run.ps1`의 GUI·서버는 기본 v8이다. 콘솔 모드는 v5 전용이다. `PORT`가 설정된 터미널에서 로컬 포트를 바꾸려면 그 환경변수를 수정하거나 제거한다.
 
 로컬 개발에서는 운영 확인값을 설정할 필요가 없으며 사용자 홈이나 테스트용 디렉터리를 사용할 수 있다. `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`를 지정하면 identity는 `/data/server-identity`만 허용하고 서버는 `0.0.0.0`으로 실행한다. Railway 환경에서는 이 값이 필수이며 오타·누락·잘못된 경로는 시작 실패로 처리한다. Docker 시작 스크립트는 실제 `/data` 마운트가 있는지 검사한다. 자세한 운영 절차는 [RAILWAY.md](RAILWAY.md)를 따른다.
 
@@ -45,7 +45,7 @@ v7 계정은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 
 
 서버 종료는 `Ctrl+C` 또는 서버 콘솔의 `quit`다. JDK 탐색 실패 시 `-JdkHome '<JDK 경로>'`를 지정한다. LAN 개발 시 서버에는 실제 내부 IP의 `-BindAddress`, 클라이언트에는 같은 IP의 `-ServerHost`를 지정하고 서버 지문은 동일하게 설정한다.
 
-## v7와 기존 v5 실행
+## v7과 v5 실행
 
 ```powershell
 .\FinalGame\run.ps1 -Mode server -ProtocolVersion 7
@@ -55,7 +55,7 @@ v7 계정은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 
 .\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-v7 서버는 `PROTOCOL_VERSION=7`, `RULES_VERSION=mvp-gold-1`, `ACCOUNT_DB`, `LISTEN_PORT`, `SERVER_FINGERPRINT`를 출력한다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 `GameServer`를 직접 실행하려면 스크립트가 받은 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 실행 구성의 클래스패스에 추가한다. `GameClient`의 기본은 v7이며 v5 GUI의 직접 실행 옵션은 `GameClient --legacy`다. v5 서버에는 `-Dnetworkgame.protocolVersion=5`를 지정한다.
+서버 로그의 `PROTOCOL_VERSION`에 맞는 클라이언트로 접속한다. v7 규칙은 `mvp-gold-1`, v8 규칙은 `mvp-random-rooms-gold-1`이다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 또는 v8 `GameServer`를 직접 실행하려면 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 클래스패스에 추가한다. v7 서버와 GUI의 직접 실행 옵션은 각각 `-Dnetworkgame.protocolVersion=7`, `GameClient --v7`이다. v5에는 각각 `-Dnetworkgame.protocolVersion=5`, `GameClient --legacy`를 사용한다.
 
 ## Windows 배포본
 
@@ -73,7 +73,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 참가자는 `FinalGame/dist/`의 새 폴더에서 `GameClient.zip`을 받아 전체 압축을 풀고 `GameClient.exe`를 더블클릭한다. Java 설치나 터미널 설정 없이 로그인한 뒤 방을 만들거나 참가할 수 있다. `app/`, `runtime/`과 라이선스 파일을 같은 폴더에 둔다.
 
-접속 값은 클라이언트 런처의 JVM 옵션에 들어가며 수신 PC의 환경변수보다 우선한다. 수신 PC의 환경변수를 사용하려면 `-Railway`와 접속 옵션을 생략한다. 주소와 포트는 로그인 화면의 설정에서 변경할 수 있다. 인증서 지문이 바뀌면 확인된 새 지문으로 패키지를 다시 생성한다. 기본 생성물은 v7이며 기존 v5 배포본은 `-ProtocolVersion 5`로 생성한다.
+접속 값은 클라이언트 런처의 JVM 옵션에 들어가며 수신 PC의 환경변수보다 우선한다. 수신 PC의 환경변수를 사용하려면 `-Railway`와 접속 옵션을 생략한다. 주소와 포트는 로그인 화면의 설정에서 변경할 수 있다. 인증서 지문이 바뀌면 확인된 새 지문으로 패키지를 다시 생성한다. 기본 생성물은 v8이다. v7이나 v5 서버에 맞추려면 `-ProtocolVersion 7` 또는 `-ProtocolVersion 5`를 지정한다.
 
 로컬 서버는 `GameServer/GameServer.exe`를 더블클릭한다. 서버 콘솔에서 포트와 지문을 확인하고 `quit`로 종료한다. 기본 로컬 서버 identity는 사용자 홈에 저장된다. Railway에 접속할 참가자에게는 `GameClient.zip`만 전달하면 된다.
 
@@ -85,7 +85,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 새 인증서 유효기간은 3650일이다. 만료 전에 인증서를 계획적으로 교체하고 새 지문을 신뢰할 경로로 다시 배포한다. 볼륨 또는 두 파일을 잃으면 기존 identity를 복원할 수 없다. 지문은 비밀은 아니지만 신뢰 기준이므로 서버 로그 등 인증된 운영 경로로 확인해야 한다.
 
-v7는 회원가입·로그인과 중복 로그인 거절을 적용한다. 가입 자체는 공개되어 있으며 초대·관리자 승인 기능은 없다. v5에는 계정 인증이 없다. TLS 서버 인증은 서버 신원을 검증한다. 연결·요청 rate limit, 4096바이트 프레임 제한, 형식·문자 검증, 5초 handshake 기한, heartbeat, 최대 접속 제한은 유지한다.
+v7과 v8은 회원가입·로그인과 중복 로그인 거절을 적용한다. TLS에서 서버 신원을 검증한다. 연결·요청 rate limit, 4096바이트 프레임 제한, 형식·문자 검증, 5초 handshake 기한, heartbeat, 최대 접속 제한을 적용한다.
 
 | 조작 | 기능 |
 |---|---|
@@ -106,9 +106,9 @@ v7는 회원가입·로그인과 중복 로그인 거절을 적용한다. 가입
 .\FinalGame\test\run-presentation.ps1
 ```
 
-`run-lobby.ps1`은 실제 Swing 창·컨트롤과 로컬 TLS를 사용해 v7 로그인·방 생성·검색·입장·준비·퇴장·재접속·유휴 연결을 검사한다. `-Headless`는 창 없이 같은 컨트롤을 검사한다. `-Preview`는 검사 후 최소 크기 대기실과 로그인·목록 창을 유지하며 출력 폴더에 `close-preview` 파일을 만들면 종료한다. 자세한 결과와 범위는 [v7 클라이언트 문서](docs/V6_CLIENT_LOBBY.md)를 따른다.
+`run-lobby.ps1`은 로컬 TLS에서 실제 Swing 로그인·대기실·유휴 연결과 v8 랜덤방 화면을 검사한다. `-Headless`는 창 없이 같은 컨트롤을 검사한다. `-Preview`는 최소 크기 대기실과 로그인·목록 창을 유지하며 출력 폴더에 `close-preview` 파일을 만들면 종료한다.
 
-보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 기본 v7 서버와 `PORT` 우선순위·실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패도 검증한다. 기존 게임 테스트는 v5 전투·아이템·3웨이브 승패·원장·재접속·GUI를 검사한다. `test/smoke-packaged.py`는 `-ProtocolVersion 5`로 생성한 기존 v5 배포본 전용이다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
+보안 테스트는 실제 localhost TLS, 인증서 영속성, 잘못된 지문·버전, 입력 제한, 정지 연결, 동시 접속 상한, 두 Swing 클라이언트 및 30초 이상 유휴 heartbeat를 검사한다. 같은 스크립트에서 자식 JVM으로 기본 v8 서버와 `PORT` 우선순위·실제 listen 포트, 운영 설정 오류 시 파일 생성 전 실패도 검증한다. 기존 게임 테스트는 v5 전투·아이템·3웨이브 승패·원장·재접속·GUI를 검사한다. `test/smoke-packaged.py`는 `-ProtocolVersion 5`로 생성한 기존 v5 배포본 전용이다. 외부 Railway 연결은 [RAILWAY.md](RAILWAY.md)를 따른다.
 
 ## 현재 입력 규칙과 호환성
 
@@ -133,10 +133,11 @@ $env:NETWORK_GAME_PORT = '<external-port>'
 $env:NETWORK_GAME_SERVER_FINGERPRINT = '<64자리 SHA-256 지문>'
 ```
 
-저장소 루트에서 `.`으로 시작하는 아래 명령을 실행한다. 서버는 실행하지 않는다.
+저장소 루트에서 Railway 서버 버전에 맞는 명령으로 클라이언트만 실행한다.
 
 ```powershell
 .\FinalGame\run-railway-client.ps1
+.\FinalGame\run-railway-client.ps1 -ProtocolVersion 8
 ```
 
-이미 환경변수 세 개가 설정되어 있으면 로컬 설정 파일 없이도 실행할 수 있다. 로컬 설정 파일이 있으면 그 값을 우선 적용한다.
+첫 명령은 기존 v7 서버에 접속한다. 랜덤 던전을 배포한 v8 서버에는 두 번째 명령을 사용한다. 이미 환경변수 세 개가 설정되어 있으면 로컬 설정 파일 없이도 실행할 수 있다. 로컬 설정 파일이 있으면 그 값을 우선 적용한다.

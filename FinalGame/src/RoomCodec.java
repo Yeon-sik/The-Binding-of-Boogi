@@ -5,13 +5,15 @@ import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Base64;
 import java.util.List;
+import java.util.Set;
 import java.util.stream.Collectors;
 
-/** v7 UTF-8 줄 프레임과 공통 게임 타입 사이의 경계. */
+/** 계정·방 프로토콜의 UTF-8 줄 프레임과 공통 게임 타입 사이의 경계. */
 final class RoomCodec {
     static final String VERSION = "7";
-    static final int MAX_MONSTERS = 16;
-    static final int MAX_BULLETS = 16;
+    static final String DUNGEON_VERSION = "8";
+    static final int MAX_MONSTERS = GameSnapshot.MAX_MONSTERS;
+    static final int MAX_BULLETS = GameSnapshot.MAX_BULLETS;
     static final int MAX_ROOMS = 16;
     static final int MAX_PICKUPS = 16;
 
@@ -26,7 +28,8 @@ final class RoomCodec {
     record Leave(long id, String roomId) implements Request { }
     record Sync(long id, String roomId) implements Request { }
     record Ready(long id, String roomId, boolean ready) implements Request { }
-    record Input(long id, String roomId, String matchId, int stageId, GameInput input) implements Request { }
+    record Input(long id, String roomId, String matchId, int stageId,
+            GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
 
     record RoomInfo(String roomId, String name, int members, LobbySnapshot.Phase phase) {
         RoomInfo {
@@ -37,6 +40,8 @@ final class RoomCodec {
     }
 
     private RoomCodec() { }
+
+    static boolean supports(String version) { return VERSION.equals(version) || DUNGEON_VERSION.equals(version); }
 
     static Request request(String frame) {
         String[] f = fields(frame);
@@ -58,15 +63,30 @@ final class RoomCodec {
                 yield new Ready(id, ContractIds.room(f[2]), flag(f[3]));
             }
             case "MOVE_INPUT", "ATTACK" -> {
-                requireLength(f, 7);
+                if (f.length != 7 && f.length != 9) { throw badFormat(); }
                 int dx = integer(f[5]);
                 int dy = integer(f[6]);
                 GameInput input = f[0].equals("ATTACK") ? new GameInput.Attack(dx, dy) : new GameInput.Move(dx, dy);
+                GameSnapshot.RoomVisit visit = f.length == 9 ? visit(f[7], f[8]) : null;
                 yield new Input(id, ContractIds.room(f[2]), ContractIds.uuid(f[3], "match ID"),
-                        ContractIds.stage(integer(f[4])), input);
+                        ContractIds.stage(integer(f[4])), visit, input);
             }
             default -> throw badFormat();
         };
+    }
+
+    static String input(long requestId, VerifiedSnapshot view, GameInput input) {
+        String command;
+        int dx;
+        int dy;
+        switch (input) {
+            case GameInput.Move move -> { command = "MOVE_INPUT"; dx = move.dx(); dy = move.dy(); }
+            case GameInput.Attack attack -> { command = "ATTACK"; dx = attack.dx(); dy = attack.dy(); }
+        }
+        GameSnapshot.RoomVisit visit = view.game().roomVisit();
+        String context = visit == null ? "" : "|" + visit.roomId() + "|" + visit.number();
+        return checkedFrame(command + "|" + requestId + "|" + view.roomId() + "|" + view.matchId()
+                + "|" + view.game().stageId() + "|" + dx + "|" + dy + context);
     }
 
     static String credentials(String command, long id, String username, String password) {
@@ -125,33 +145,44 @@ final class RoomCodec {
         checkCounts(s);
         String players = s.players().stream().map(p -> id(p.playerId()) + "," + p.x() + "," + p.y()
                 + "," + p.hp() + "," + p.maxHp()).collect(Collectors.joining(";"));
-        String monsters = s.monsters().stream().map(m -> id(m.entityId()) + "," + m.kindId() + "," + m.x()
-                + "," + m.y() + "," + m.hp() + "," + m.maxHp()).collect(Collectors.joining(";"));
-        String bullets = s.bullets().stream().map(b -> id(b.entityId()) + "," + id(b.ownerPlayerId())
-                + "," + b.x() + "," + b.y()).collect(Collectors.joining(";"));
+        String monsters = s.monsters().stream().map(m -> {
+            String row = id(m.entityId()) + "," + m.kindId() + "," + m.x() + "," + m.y() + "," + m.hp() + "," + m.maxHp();
+            GameSnapshot.MonsterAttack attack = m.attack();
+            return attack == null ? row : row + "," + attack.facing() + "," + attack.frame();
+        }).collect(Collectors.joining(";"));
+        String bullets = s.bullets().stream().map(b -> {
+            String row = id(b.entityId()) + "," + id(b.ownerId()) + "," + b.x() + "," + b.y();
+            return b.hostile() ? row + "," + b.facing() : row;
+        }).collect(Collectors.joining(";"));
         String pickups = s.pickups().stream().map(p -> p.entityId() + "," + p.x() + "," + p.y()
                 + "," + p.gold()).collect(Collectors.joining(";"));
+        String dungeon = s.dungeon() == null ? "" : "|" + dungeon(s.dungeon());
         return checkedFrame("SNAPSHOT|" + view.schemaVersion() + "|" + id(view.roomId()) + "|" + view.matchId()
                 + "|" + view.rulesVersion() + "|" + view.sequence() + "|" + view.headHash() + "|" + s.tick()
-                + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets + "|" + pickups);
+                + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets
+                + "|" + pickups + dungeon);
     }
 
     static VerifiedSnapshot snapshot(String frame) {
         String[] f = fields(frame);
-        // v6에서 저장한 DB 체크포인트도 재시작 복구할 수 있어야 한다.
-        if (f.length != 13 && f.length != 14) { throw badFormat(); }
+        if (f.length < 13 || f.length > 15) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
             String[] p = columns(row, 5);
             return new GameSnapshot.Player(id(p[0]), integer(p[1]), integer(p[2]), integer(p[3]), integer(p[4]));
         }).toList();
         List<GameSnapshot.Monster> monsters = Arrays.stream(rows(f[11], MAX_MONSTERS)).map(row -> {
-            String[] m = columns(row, 6);
-            return new GameSnapshot.Monster(id(m[0]), m[1], integer(m[2]), integer(m[3]), integer(m[4]), integer(m[5]));
+            String[] m = row.split(",", -1);
+            if (m.length != 6 && m.length != 8) { throw badFormat(); }
+            GameSnapshot.MonsterAttack attack = m.length == 8
+                    ? new GameSnapshot.MonsterAttack(GameSnapshot.Facing.valueOf(m[6]), integer(m[7])) : null;
+            return new GameSnapshot.Monster(id(m[0]), m[1], integer(m[2]), integer(m[3]), integer(m[4]), integer(m[5]), attack);
         }).toList();
         List<GameSnapshot.Bullet> bullets = Arrays.stream(rows(f[12], MAX_BULLETS)).map(row -> {
-            String[] b = columns(row, 4);
-            return new GameSnapshot.Bullet(id(b[0]), id(b[1]), integer(b[2]), integer(b[3]));
+            String[] b = row.split(",", -1);
+            if (b.length != 4 && b.length != 5) { throw badFormat(); }
+            GameSnapshot.Facing facing = b.length == 5 ? GameSnapshot.Facing.valueOf(b[4]) : null;
+            return new GameSnapshot.Bullet(id(b[0]), id(b[1]), integer(b[2]), integer(b[3]), facing);
         }).toList();
         List<GameSnapshot.Pickup> pickups = f.length == 13 ? List.of()
                 : Arrays.stream(rows(f[13], MAX_PICKUPS)).map(row -> {
@@ -159,8 +190,31 @@ final class RoomCodec {
                     return new GameSnapshot.Pickup(p[0], integer(p[1]), integer(p[2]), Long.parseLong(p[3]));
                 }).toList();
         GameSnapshot game = new GameSnapshot(Long.parseLong(f[7]), GameSnapshot.Phase.valueOf(f[8]), integer(f[9]),
-                players, monsters, bullets, pickups);
+                players, monsters, bullets, pickups, f.length == 15 ? dungeon(f[14]) : null);
         return new VerifiedSnapshot(integer(f[1]), id(f[2]), f[3], f[4], Long.parseLong(f[5]), f[6], game);
+    }
+
+    private static GameSnapshot.RoomVisit visit(String roomId, String number) {
+        return new GameSnapshot.RoomVisit(roomId, Long.parseLong(number));
+    }
+
+    private static String dungeon(GameSnapshot.Dungeon dungeon) {
+        // The immutable layout is sent in STAGE_STARTED. Only progress is repeated in snapshots.
+        if (dungeon.visitedRooms().size() > DungeonLayout.MAX_ROOMS) { throw badFormat(); }
+        return dungeon.current().roomId() + "," + dungeon.current().number()
+                + "," + dungeon.visitedRooms().stream().sorted().collect(Collectors.joining(";"))
+                + "," + dungeon.clearedRooms().stream().sorted().collect(Collectors.joining(";"));
+    }
+
+    private static GameSnapshot.Dungeon dungeon(String field) {
+        String[] fields = columns(field, 4);
+        return new GameSnapshot.Dungeon(visit(fields[0], fields[1]), roomIds(fields[2]), roomIds(fields[3]));
+    }
+
+    private static Set<String> roomIds(String field) {
+        List<String> rooms = List.of(rows(field, DungeonLayout.MAX_ROOMS));
+        ContractIds.distinct(rooms, "dungeon room IDs");
+        return Set.copyOf(rooms);
     }
 
     private static void checkCounts(GameSnapshot snapshot) {
@@ -216,5 +270,5 @@ final class RoomCodec {
     }
 
     private static int integer(String value) { return Integer.parseInt(value); }
-    private static IllegalArgumentException badFormat() { return new IllegalArgumentException("Invalid v6 frame"); }
+    private static IllegalArgumentException badFormat() { return new IllegalArgumentException("Invalid room protocol frame"); }
 }

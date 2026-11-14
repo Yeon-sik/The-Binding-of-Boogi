@@ -29,9 +29,9 @@ final class MvpGamePresentation {
                 latest.players().stream().map(p -> new GameSnapshot.Player(p.playerId(),
                         x(p.playerId(), now), y(p.playerId(), now), p.hp(), p.maxHp())).toList(),
                 latest.monsters().stream().map(m -> new GameSnapshot.Monster(m.entityId(), m.kindId(),
-                        x(m.entityId(), now), y(m.entityId(), now), m.hp(), m.maxHp())).toList(),
-                latest.bullets().stream().map(b -> new GameSnapshot.Bullet(b.entityId(), b.ownerPlayerId(),
-                        x(b.entityId(), now), y(b.entityId(), now))).toList());
+                        x(m.entityId(), now), y(m.entityId(), now), m.hp(), m.maxHp(), m.attack())).toList(),
+                latest.bullets().stream().map(b -> new GameSnapshot.Bullet(b.entityId(), b.ownerId(),
+                        x(b.entityId(), now), y(b.entityId(), now), b.facing())).toList(), latest.pickups(), latest.dungeon());
     }
 
     private int x(String id, long now) { return tracks.get(id).x(now); }

@@ -1,4 +1,5 @@
 import java.awt.Graphics2D;
+import java.awt.RenderingHints;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
@@ -27,9 +28,12 @@ public final class MvpAssetsScreenTest {
                 monsters(sprites);
                 keyboard();
                 actualRenderer(sprites, artifacts);
+                boss(sprites, artifacts);
+                nyangSpit(sprites, artifacts);
+                nyangWalkingDirection(sprites);
             } catch (java.io.IOException error) { throw new AssertionError(error); }
         });
-        System.out.println("ALL MVP ASSET TESTS PASSED: 6 groups, 80 attack/gait combinations and 48 monster frames");
+        System.out.println("ALL MVP ASSET TESTS PASSED: 9 groups, including the cat's walk and attack sprites");
         System.out.println("ASSET_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -123,17 +127,21 @@ public final class MvpAssetsScreenTest {
         Path assets = Path.of(System.getProperty("mvp.assets", Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
         String[] names = {"cat", "chicken", "sangchi"};
         String[] folders = {"hansung-nyang-walk-v1/", "white-chicken-walk-v2/", "sangchi-run-v5/run-"};
-        int[] durations = {160, 130, 80};
+        int[][] frameStarts = {{0, 180, 320, 500, 640}, {0, 130, 260, 390, 520}, {0, 80, 160, 240, 320}};
         for (int kind = 0; kind < names.length; kind++) {
             for (String direction : new String[] {"down", "left", "right", "up"}) {
                 String assetDirection = direction.equals("down") ? "front" : direction;
                 for (int frame = 0; frame < 4; frame++) {
-                    BufferedImage actual = sprites.monster(names[kind], direction, ms((long) frame * durations[kind]));
+                    BufferedImage actual = sprites.monster(names[kind], direction, ms(frameStarts[kind][frame]));
                     Path path = assets.resolve("sprites/pixel-grid-v2/friends-monsters-v1/" + folders[kind] + assetDirection + "-" + frame + ".png");
                     BufferedImage expected = ImageIO.read(path.toFile());
                     check(actual != null && actual.getWidth() == 64 && actual.getHeight() == 64, "Each monster frame must load");
                     equalPixels(actual, expected, "Native monster file and animation timing");
+                    check(sprites.monster(names[kind], direction, ms(frameStarts[kind][frame + 1] - 1)) == actual,
+                            "The gait frame stays visible for its full duration");
                 }
+                check(sprites.monster(names[kind], direction, ms(frameStarts[kind][4])) == sprites.monster(names[kind], direction, 0),
+                        "The gait loops at the cycle boundary");
             }
         }
         pass("latest cat, chicken v2 and sangchi v5: forty-eight native frames");
@@ -177,14 +185,10 @@ public final class MvpAssetsScreenTest {
             check(renderer.playerPose(game.players().getFirst(), "P1", game.phase(), ms(160)).walkFrame() == 1,
                     "Rendering an attack does not freeze feet");
             GameSnapshot.Player p = game.players().getFirst();
-            for (int y = 0; y < 64; y++) {
-                for (int x = 0; x < 64; x++) {
-                    if ((expected.getRGB(x, y) >>> 24) != 0) {
-                        check(board.getRGB(p.x() + 14 - 32 + x, p.y() + 28 - 60 + y) == expected.getRGB(x, y),
-                                "B arena uses the native compositor and foot anchor");
-                    }
-                }
-            }
+            opaqueScaledPixels(board, expected, p.x() + 14, p.y() + 28, 60, 1.5);
+            GameSnapshot.Monster monster = game.monsters().getFirst();
+            BufferedImage enemy = sprites.monster(MvpSprites.appearance(dungeon), "down", ms(160));
+            opaqueScaledPixels(board, enemy, monster.x(), monster.y() + 14, 58, 1.5);
             BufferedImage paper = renderer.projectile("B1", ms(160));
             for (int y = 0; y < 16; y++) {
                 for (int x = 0; x < 16; x++) {
@@ -199,6 +203,201 @@ public final class MvpAssetsScreenTest {
         pass("actual B arena draws composed attacks, native rotating paper and all monster appearances");
     }
 
+    private static void boss(MvpSprites sprites, Path artifacts) throws java.io.IOException {
+        Path assets = Path.of(System.getProperty("mvp.assets", Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
+        Path boss = assets.resolve("sprites/pixel-grid-v2/bosses/vscode-v1");
+        MvpSprites.BossFrame idle = sprites.boss(false, 0);
+        check(idle != null && idle.footY() == 124 && idle.image().getWidth() == 128, "Boss idle frame and anchor");
+        equalPixels(idle.image(), ImageIO.read(boss.resolve("idle-front-128.png").toFile()), "Boss idle image");
+        BufferedImage sheet = ImageIO.read(boss.resolve("walk/walk-front-sheet.png").toFile());
+        for (int i = 0; i < 16; i++) {
+            MvpSprites.BossFrame frame = sprites.boss(true, ms(110L * i));
+            check(frame.footY() == 132 && frame.image().getWidth() == 144, "Boss walk frame and anchor");
+            equalPixels(frame.image(), sheet.getSubimage(i % 4 * 144, i / 4 * 144, 144, 144), "Boss walk frame and timing");
+        }
+        check(sprites.boss(true, ms(1760)) == sprites.boss(true, 0), "Boss animation loops");
+
+        MvpArenaRenderer renderer = new MvpArenaRenderer(sprites);
+        GameSnapshot standing = world(0, List.of());
+        renderer.accept(standing, "P1", 0);
+        checkBossRender(renderer, standing, idle, 0, artifacts.resolve("BOSS-idle.png"));
+        GameSnapshot moving = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, standing.players(),
+                List.of(new GameSnapshot.Monster("M1", "chaser", 500, 260, 40, 40)), List.of());
+        renderer.accept(moving, "P1", ms(50));
+        checkBossRender(renderer, moving, sprites.boss(true, 0), ms(50), artifacts.resolve("BOSS-walking.png"));
+        checkBossRender(renderer, moving, idle, ms(160), artifacts.resolve("BOSS-stopped.png"));
+
+        BufferedImage hits = ImageIO.read(boss.resolve("hit/hit-front-sheet.png").toFile());
+        for (int i = 0; i < 3; i++) {
+            var frame = sprites.bossHit(ms(i * 60L + 59));
+            check(frame != null && frame.footY() == 132, "Boss hit animation keeps its anchor for every frame");
+            equalPixels(frame.image(), hits.getSubimage(144 * i, 0, 144, 144), "Boss hit frame and timing");
+        }
+        check(sprites.bossHit(ms(180)) == null, "Hit flash ends in 180ms");
+        GameSnapshot struck = new GameSnapshot(2, GameSnapshot.Phase.RUNNING, 1, standing.players(),
+                List.of(new GameSnapshot.Monster("M1", "chaser", 500, 260, 30, 40)), List.of());
+        renderer.accept(struck, "P1", ms(170));
+        checkBossRender(renderer, struck, sprites.bossHit(ms(60)), ms(230), artifacts.resolve("BOSS-hit.png"));
+        renderer.accept(struck, "P1", ms(300));
+        checkBossRender(renderer, struck, idle, ms(350), artifacts.resolve("BOSS-hit-ended.png"));
+
+        BufferedImage death = ImageIO.read(boss.resolve("death/death-front-sheet.png").toFile());
+        BufferedImage sparks = ImageIO.read(boss.resolve("death/death-sparks-sheet.png").toFile());
+        long[] starts = {0, 90, 200, 310, 420, 510, 630};
+        for (int i = 0; i < starts.length; i++) {
+            BufferedImage expected = new BufferedImage(144, 144, BufferedImage.TYPE_INT_ARGB);
+            Graphics2D graphics = expected.createGraphics();
+            try {
+                graphics.drawImage(death.getSubimage(144 * i, 0, 144, 144), 0, 0, null);
+                graphics.drawImage(sparks.getSubimage(144 * i, 0, 144, 144), 0, 0, null);
+            } finally { graphics.dispose(); }
+            var frame = sprites.bossDeath(ms(starts[i]));
+            check(frame != null && frame.footY() == 132, "Boss defeat animation keeps its anchor for every frame");
+            equalPixels(frame.image(), expected, "Defeat frame, sparks and timing");
+        }
+        check(sprites.bossDeath(ms(770)) == sprites.bossDeath(ms(630)), "Defeated boss settles on the final pose");
+        renderer.resetForBossClear(ms(400));
+        check(renderer.bossDefeatMillisRemaining(ms(400)) == 770
+                && renderer.bossDefeatMillisRemaining(ms(1169)) == 1
+                && renderer.bossDefeatMillisRemaining(ms(1170)) == 0, "The result waits for the defeat animation");
+        var cleared = new GameSnapshot(3, GameSnapshot.Phase.CLEARED, 1, standing.players(), List.of(), List.of());
+        renderer.accept(cleared, "P1", ms(400));
+        checkBossRender(renderer, cleared, struck.monsters().getFirst(), sprites.bossDeath(ms(510)),
+                ms(910), artifacts.resolve("BOSS-defeat.png"));
+        renderer.reset();
+        check(renderer.bossDefeatMillisRemaining(ms(911)) == 0, "A room reset discards the previous boss defeat animation");
+        pass("boss room renders idle, walking, hit and defeat sprites at the same foot anchor");
+    }
+
+    private static void checkBossRender(MvpArenaRenderer renderer, GameSnapshot world, MvpSprites.BossFrame frame,
+            long now, Path path) throws java.io.IOException {
+        checkBossRender(renderer, world, world.monsters().getFirst(), frame, now, path);
+    }
+
+    private static void checkBossRender(MvpArenaRenderer renderer, GameSnapshot world, GameSnapshot.Monster monster,
+            MvpSprites.BossFrame frame, long now, Path path) throws java.io.IOException {
+        BufferedImage board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = board.createGraphics();
+        try { renderer.paint(graphics, world, "P1", now, metadata("BOSS")); }
+        finally { graphics.dispose(); }
+        opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), 1.25);
+        ImageIO.write(board, "png", path.toFile());
+    }
+
+    private static void nyangSpit(MvpSprites sprites, Path artifacts) throws java.io.IOException {
+        Path assets = Path.of(System.getProperty("mvp.assets", Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
+        Path nyang = assets.resolve("sprites/pixel-grid-v2/friends-monsters-v1/hansung-nyang-spit-v1");
+        for (GameSnapshot.Facing facing : GameSnapshot.Facing.values()) {
+            String direction = MvpSprites.facingKey(facing);
+            String assetDirection = facing == GameSnapshot.Facing.DOWN ? "front" : direction;
+            Path idlePath = facing == GameSnapshot.Facing.DOWN ? nyang.resolve("../01-hansung-nyang.png")
+                    : nyang.resolve("../hansung-nyang-walk-v1/idle-" + direction + ".png");
+            BufferedImage idle = sprites.nyangIdle(direction);
+            check(idle != null && idle.getWidth() == 64 && idle.getHeight() == 64, "Cat idle artwork in all directions");
+            equalPixels(idle, ImageIO.read(idlePath.toFile()), "Each cat direction uses its native idle frame");
+            for (int frame = 0; frame < 4; frame++) {
+                BufferedImage attack = sprites.nyangAttack(new GameSnapshot.MonsterAttack(facing, frame));
+                check(attack != null && attack.getWidth() == 64 && attack.getHeight() == 64, "Four native cat attack frames per direction");
+                equalPixels(attack, ImageIO.read(nyang.resolve(assetDirection + "-" + frame + ".png").toFile()),
+                        "Each cat direction uses its native attack frames");
+            }
+            BufferedImage spit = sprites.nyangSpit(facing);
+            check(spit != null && spit.getWidth() == 16 && spit.getHeight() == 16, "Native spit artwork in all directions");
+            String projectile = facing == GameSnapshot.Facing.UP ? "spit-up.png" : "spit-front.png";
+            equalPixels(spit, ImageIO.read(nyang.resolve(projectile).toFile()), "Side attacks share the frontal spit artwork");
+        }
+
+        var facing = GameSnapshot.Facing.LEFT;
+        var pose = new GameSnapshot.MonsterAttack(facing, 2);
+        var cat = new GameSnapshot.Monster("M1", MvpNyangAttack.KIND_ID, 510, 260, 40, 40, pose);
+        var shot = new GameSnapshot.Bullet("B1", cat.entityId(), 460, 250, facing);
+        GameSnapshot prior = world(0, List.of());
+        GameSnapshot firing = new GameSnapshot(1, prior.phase(), 1, prior.players(), List.of(cat), List.of(shot));
+        MvpGamePresentation presentation = new MvpGamePresentation();
+        presentation.accept(prior, 0);
+        presentation.accept(firing, ms(50));
+        GameSnapshot display = presentation.frame(ms(100));
+        check(display.monsters().getFirst().equals(cat) && display.bullets().getFirst().equals(shot),
+                "Interpolation preserves the server's attack frame and projectile owner");
+
+        MvpArenaRenderer renderer = new MvpArenaRenderer(sprites);
+        renderer.accept(prior, "P1", 0);
+        renderer.accept(firing, "P1", ms(50));
+        BufferedImage board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = board.createGraphics();
+        try { renderer.paint(graphics, display, "P1", ms(100), metadata("FIGHT_1")); }
+        finally { graphics.dispose(); }
+        opaqueScaledPixels(board, sprites.nyangAttack(pose), cat.x(), cat.y() + 14, 58, 1.5);
+        opaquePixels(board, sprites.nyangSpit(facing), shot.x() - 8, shot.y() - 8);
+        check(renderer.playerPose(prior.players().getFirst(), "P1", prior.phase(), ms(100)).attackFrame() == -1,
+                "Enemy projectiles do not trigger the player's attack animation");
+        ImageIO.write(board, "png", artifacts.resolve("nyang-spit.png").toFile());
+        pass("the arena draws the server-selected cat frame and native spit sprite");
+    }
+
+    private static void opaquePixels(BufferedImage board, BufferedImage image, int left, int top) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                int pixel = image.getRGB(x, y);
+                if ((pixel >>> 24) == 255) { check(board.getRGB(left + x, top + y) == pixel, "Native sprite at its anchor"); }
+            }
+        }
+    }
+
+    private static void opaqueScaledPixels(BufferedImage board, BufferedImage source, int centerX, int feet, int footY, double scale) {
+        int width = (int) Math.round(source.getWidth() * scale);
+        int height = (int) Math.round(source.getHeight() * scale);
+        BufferedImage expected = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = expected.createGraphics();
+        try {
+            graphics.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            graphics.drawImage(source, 0, 0, width, height, null);
+        } finally { graphics.dispose(); }
+        opaquePixels(board, expected, centerX - width / 2, feet - (int) Math.round(footY * scale));
+    }
+
+    private static void nyangWalkingDirection(MvpSprites sprites) {
+        MvpArenaRenderer renderer = new MvpArenaRenderer(sprites);
+        int x = 480, y = 220;
+        long tick = 0;
+        renderer.accept(nyangWalking(tick, x, y), "P1", 0);
+        int[][] rightThenDiagonal = {
+            {1, 0}, {1, 0}, {1, 0}, {1, 0}, {1, 1}, {0, 1}, {1, 1}, {1, 0}, {1, 1}, {0, 1}, {1, 1}, {1, 0}
+        };
+        for (int[] step : rightThenDiagonal) {
+            x += step[0];
+            y += step[1];
+            GameSnapshot game = nyangWalking(++tick, x, y);
+            renderer.accept(game, "P1", ms(tick * 50));
+            checkNyangWalkingSprite(sprites, renderer, game, "right");
+        }
+
+        for (int i = 0; i < 4; i++) {
+            renderer.accept(nyangWalking(++tick, x, ++y), "P1", ms(tick * 50));
+        }
+        checkNyangWalkingSprite(sprites, renderer, nyangWalking(tick, x, y), "down");
+        GameSnapshot diagonal = nyangWalking(++tick, x + 1, y + 1);
+        renderer.accept(diagonal, "P1", ms(tick * 50));
+        checkNyangWalkingSprite(sprites, renderer, diagonal, "down");
+        pass("cat keeps its walk direction through rounded diagonal steps and turns on sustained vertical movement");
+    }
+
+    private static GameSnapshot nyangWalking(long tick, int x, int y) {
+        return new GameSnapshot(tick, GameSnapshot.Phase.RUNNING, 1, List.of(),
+                List.of(new GameSnapshot.Monster("M1", MvpNyangAttack.KIND_ID, x, y, 40, 40)), List.of());
+    }
+
+    private static void checkNyangWalkingSprite(MvpSprites sprites, MvpArenaRenderer renderer, GameSnapshot game, String direction) {
+        long now = ms(game.tick() * 50);
+        BufferedImage board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = board.createGraphics();
+        try { renderer.paint(graphics, game, "P1", now, null); }
+        finally { graphics.dispose(); }
+        GameSnapshot.Monster cat = game.monsters().getFirst();
+        BufferedImage frame = sprites.monster(cat.kindId(), direction, now - ms(50));
+        opaqueScaledPixels(board, frame, cat.x(), cat.y() + 14, 58, 1.5);
+    }
+
     private static GameSnapshot world(long tick, List<GameSnapshot.Bullet> bullets) {
         return new GameSnapshot(tick, GameSnapshot.Phase.RUNNING, 1,
                 List.of(new GameSnapshot.Player("P1", 110, 150, 100, 100), new GameSnapshot.Player("P2", 240, 200, 80, 100)),
@@ -207,7 +406,8 @@ public final class MvpAssetsScreenTest {
 
     private static MvpDungeonView metadata(String current) {
         return new MvpDungeonView(1, 1, current, 1, MvpDungeonMap.ROOMS.stream().map(room -> new MvpDungeonView.Room(
-                room.id(), room.label(), room.kind(), room.mapX(), room.mapY(), true, false)).toList(), List.of());
+                room.id(), room.label(), room.kind(), room.mapX(), room.mapY(), true, false,
+                room.exits(), room.template())).toList(), List.of());
     }
 
     private static void equalPixels(BufferedImage a, BufferedImage b, String message) {

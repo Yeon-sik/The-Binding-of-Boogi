@@ -61,6 +61,7 @@ public final class RoomClientPanel extends JPanel {
     private final JPanel content = new JPanel(pages);
     private final transient Timer animation = new Timer(50, event -> content.repaint());
     private final transient Timer gameEntryTimer = new Timer(FRAME_DELAY_MS, event -> advanceGameEntry());
+    private final transient Timer returnToLobby;
     private final transient RoomMenuArt.LampAnimation lampAnimation =
             new RoomMenuArt.LampAnimation(System.nanoTime(), ThreadLocalRandom.current());
     private final JTextArea status = new JTextArea(2, 1);
@@ -109,10 +110,16 @@ public final class RoomClientPanel extends JPanel {
     public RoomClientPanel(String host, int port, String fingerprint) { this(host, port, fingerprint, null); }
 
     public RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen) {
+        this(host, port, fingerprint, gameScreen, RoomCodec.DUNGEON_VERSION);
+    }
+
+    RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version) {
         super(new BorderLayout());
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
-        session = new RoomClientSession(this::render);
+        session = new RoomClientSession(version, this::render);
+        returnToLobby = new Timer(0, event -> render(session.view()));
+        returnToLobby.setRepeats(false);
         setBackground(RoomMenuArt.BACKGROUND);
         setPreferredSize(new Dimension(1120, 672));
         hostField.setText(host);
@@ -505,9 +512,22 @@ public final class RoomClientPanel extends JPanel {
         updateJoinButton();
         updateGameScreen(view);
 
+        returnToLobby.stop();
         if (view.stage() == RoomClientSession.Stage.LOBBY) {
-            boolean playing = gameScreen != null && view.lobby() != null && view.lobby().phase() == LobbySnapshot.Phase.PLAYING
-                    && view.game() != null && !view.game().game().phase().terminal();
+            boolean playing = false;
+            if (gameScreen != null && view.lobby() != null && view.game() != null) {
+                if (view.game().game().phase().terminal()) {
+                    int delay = activePage == Page.GAME && gameEntry == GameEntry.NONE
+                            ? gameScreen.resultAnimationMillisRemaining() : 0;
+                    if (delay > 0) {
+                        playing = true;
+                        returnToLobby.setInitialDelay(delay);
+                        returnToLobby.start();
+                    }
+                } else {
+                    playing = view.lobby().phase() == LobbySnapshot.Phase.PLAYING;
+                }
+            }
             if (!playing || activePage != Page.GAME) { renderLobby(view); }
             updateMatchPage(playing);
         } else if (previous != null && previous != view.stage()) {

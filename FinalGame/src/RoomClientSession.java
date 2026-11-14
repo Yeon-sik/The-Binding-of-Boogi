@@ -9,7 +9,7 @@ import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
-/** v6 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
+/** 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST }
@@ -40,7 +40,12 @@ final class RoomClientSession {
     private VerifiedSnapshot game;
     private RoomMatchReplica replica;
 
-    RoomClientSession(Consumer<View> listener) { this.listener = listener; }
+    private final String version;
+
+    RoomClientSession(String version, Consumer<View> listener) {
+        this.version = version;
+        this.listener = listener;
+    }
 
     View view() {
         requireEdt();
@@ -56,7 +61,7 @@ final class RoomClientSession {
             fail("서버 지문 설정이 필요합니다. 실행 시 ServerFingerprint를 지정하세요."); return;
         }
         ConnectionEvents events = new ConnectionEvents(++generation);
-        client = new GameClient(host.strip(), port, fingerprint, RoomCodec.VERSION, events::frame, events::closed);
+        client = new GameClient(host.strip(), port, fingerprint, version, events::frame, events::closed);
         events.source = client;
         stage = Stage.CONNECTING;
         welcomed = false;
@@ -144,16 +149,8 @@ final class RoomClientSession {
         requireEdt();
         if (client == null || stage != Stage.LOBBY || game == null || pending != null
                 || game.game().phase() != GameSnapshot.Phase.RUNNING) { return false; }
-        String command;
-        int dx;
-        int dy;
-        switch (input) {
-            case GameInput.Move move -> { command = "MOVE_INPUT"; dx = move.dx(); dy = move.dy(); }
-            case GameInput.Attack attack -> { command = "ATTACK"; dx = attack.dx(); dy = attack.dy(); }
-        }
         long id = ++requestId;
-        if (!client.send(command + "|" + id + "|" + roomId + "|" + game.matchId() + "|" + game.game().stageId()
-                + "|" + dx + "|" + dy)) { return false; }
+        if (!client.send(RoomCodec.input(id, game, input))) { return false; }
         inputRequests.add(id);
         if (inputRequests.size() > 256) { inputRequests.remove(inputRequests.iterator().next()); }
         return true;
@@ -185,7 +182,7 @@ final class RoomClientSession {
         switch (fields[0]) {
             case "WELCOME" -> {
                 RoomCodec.requireLength(fields, 3);
-                if (welcomed || stage != Stage.CONNECTING || !fields[1].equals(RoomCodec.VERSION)) { throw invalid(); }
+                if (welcomed || stage != Stage.CONNECTING || !fields[1].equals(version)) { throw invalid(); }
                 ContractIds.uuid(fields[2], "session ID");
                 welcomed = true;
             }
@@ -211,7 +208,7 @@ final class RoomClientSession {
             case "SNAPSHOT" -> {
                 if (replica == null) { throw invalid(); }
                 VerifiedSnapshot incoming = RoomCodec.snapshot(frame);
-                if (replica.accept(incoming)) { game = incoming; changed(); }
+                if (replica.accept(incoming)) { game = replica.latest(); changed(); }
             }
             case "ERROR" -> {
                 RoomCodec.requireLength(fields, 2);
@@ -309,7 +306,7 @@ final class RoomClientSession {
     private void fail(String value) { error = true; message = value; changed(); }
     private void changed() { listener.accept(view()); }
     private static String encode(String text) { return RoomCodec.base64(text.getBytes(StandardCharsets.UTF_8)); }
-    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Unexpected v6 response"); }
+    private static IllegalArgumentException invalid() { return new IllegalArgumentException("Unexpected room response"); }
     private static void requireEdt() {
         if (!SwingUtilities.isEventDispatchThread()) { throw new IllegalStateException("EDT required"); }
     }
@@ -378,7 +375,7 @@ final class RoomClientSession {
                         } else {
                             error = true;
                             String reason = stage == Stage.CONNECTING
-                                    ? "서버 연결에 실패했습니다. 주소·포트·서버 지문과 v6 서버 실행 상태를 확인하세요."
+                                    ? "서버 연결에 실패했습니다. 주소·포트·서버 지문과 서버 실행 상태를 확인하세요."
                                     : "서버 연결이 종료되었습니다. 다시 연결하세요.";
                             disconnect(reason);
                         }

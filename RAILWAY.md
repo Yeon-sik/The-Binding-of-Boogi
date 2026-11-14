@@ -5,7 +5,7 @@
 ## 운영자가 설정할 항목
 
 1. `Network-Game` 서비스에 이 변경이 포함된 저장소 버전을 배포한다. Root Directory는 저장소 루트이며 별도 Start Command 없이 Docker ENTRYPOINT를 사용한다. 대시보드의 기존 build/start 설정과 충돌하지 않는지 확인한다.
-2. **Persistent Volume을 `/data`에 마운트하고 대시보드에서 실제 연결 상태를 확인**한다. identity는 `/data/server-identity/server.p12`와 `server.password`에, v7 계정은 `/data/accounts/accounts.db`에 저장된다.
+2. **Persistent Volume을 `/data`에 마운트하고 대시보드에서 실제 연결 상태를 확인**한다. identity는 `/data/server-identity/server.p12`와 `server.password`에, 계정과 골드는 `/data/accounts/accounts.db`에 저장된다.
 3. 확인 후 Variables에 **`NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`**, **`PORT=5000`**, `MAX_CLIENTS=8`, `NETWORK_GAME_DATA_DIR=/data`를 설정한다. 운영 identity 경로는 **`/data/server-identity`로 고정**된다. 이전 데이터 경로나 JVM identity 경로 설정이 있다면 정리한다. 컨테이너 기본 포트는 5000이며, 다른 포트를 쓸 때는 `PORT`와 TCP Proxy application port를 함께 바꾼다.
 4. Networking에서 **TCP Proxy**를 추가한다. **Application port = 서버의 실제 `$PORT` 값**, 위 설정에서는 **5000**이다. `$PORT` 문자열이 아니라 숫자를 입력한다. 과거에 사용한 8080을 유지하려면 `PORT=8080`과 application port 8080을 함께 설정한다.
 5. 복제본은 **1개**로 유지한다. 이 게임의 상태는 한 서버 메모리에 있으므로 단순 수평 확장으로 세션을 공유할 수 없다.
@@ -22,9 +22,9 @@ Docker 시작 스크립트는 `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`가
 
 ## 외부 주소와 내부 포트
 
-기본 서버·GUI는 v7다. 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=7`을 명시한다. 시작 로그의 `PROTOCOL_VERSION=7`, `RULES_VERSION=mvp-gold-1`, `ACCOUNT_DB=/data/accounts/accounts.db`를 확인한다. 기존 v7 클라이언트에는 TCP Proxy의 외부 주소·포트와 서버 지문을 사용한다. SQLite 적용 전 메모리에만 있던 계정은 한 번 재가입해야 한다.
+랜덤 던전을 배포할 때 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=8`을 지정하고 v8 클라이언트를 사용한다. 시작 로그의 `PROTOCOL_VERSION=8`, `RULES_VERSION=mvp-random-rooms-gold-1`, `ACCOUNT_DB=/data/accounts/accounts.db`를 확인한다. 기존 v7 운영은 `NETWORK_GAME_PROTOCOL_VERSION=7`과 `-ProtocolVersion 7` 클라이언트를 사용한다. 두 버전에서 같은 볼륨의 계정과 인증서를 사용한다.
 
-아래는 `NETWORK_GAME_PROTOCOL_VERSION=5`로 명시한 기존 v5 서버의 연결 흐름이다.
+아래는 v8 서버의 연결 흐름이다.
 
 ```text
 GameClient
@@ -32,7 +32,7 @@ GameClient
   → Railway TCP Proxy
   → 컨테이너 0.0.0.0:$PORT                 (내부 listen 포트)
   → TLS 1.3: 클라이언트가 서버 SHA-256 fingerprint 검증
-  → HELLO|5 / WELCOME|5|<player-id>
+  → HELLO|8 / WELCOME|8|<session-id>
   → 게임
 ```
 
@@ -44,7 +44,7 @@ GameClient
 $env:NETWORK_GAME_HOST = '<host>.proxy.rlwy.net'
 $env:NETWORK_GAME_PORT = '<external-port>'
 $env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
-.\FinalGame\run.ps1 -Mode client
+.\FinalGame\run.ps1 -Mode client -ProtocolVersion 8
 ```
 
 기본값을 포함한 Windows 클라이언트 배포 방법과 JVM 설정은 [RUN.md](RUN.md)를 참고한다. endpoint와 지문은 코드에 하드코딩하지 않는다. 참가 코드, 기기 등록/승인 파일, 등록 폴더는 사용하지 않는다.
@@ -53,7 +53,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<SERVER_FINGERPRINT 값>'
 
 ### 2.2 입력 보관·방향 공격: 서버와 클라이언트 동시 갱신
 
-2.2의 프로토콜은 **v5**다. 현재 기본 v7와 별개인 기존 게임 경로다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
+2.2의 프로토콜은 **v5**다. `ATTACK`의 두 숫자가 목표 좌표에서 상하좌우 방향으로 바뀌었으므로
 v4 클라이언트·서버와 섞어서 사용할 수 없다. 변경 소스가 포함된 저장소 버전을 Railway에 배포한 뒤
 2.2 클라이언트로 접속한다. Windows GameServer.exe는 로컬 시험용이며 Railway에는 소스를 배포한다.
 
@@ -69,6 +69,6 @@ v4 클라이언트·서버와 섞어서 사용할 수 없다. 변경 소스가 �
 - 실제 TCP Proxy endpoint로 두 클라이언트를 동시에 연결해 채팅·이동·준비·전투를 확인한다.
 - 잘못된 지문은 TLS 단계에서 거부되는지 확인한다.
 - Railway에서 재시작하고 로그의 지문이 동일한지, 클라이언트가 기존 설정으로 재접속되는지 확인한다.
-- 재시작하면 방·경기 상태는 초기화된다. 기존 v7 EXE에서 재가입 없이 같은 계정으로 로그인해 계정 영속성을 검증한다.
+- 재시작 후 같은 버전의 클라이언트에서 기존 계정으로 로그인하고, 랜덤 던전 배포 시 두 클라이언트가 같은 미니맵을 받는지 확인한다.
 - `server.p12`와 `server.password`를 함께 안전하게 백업한다. private key나 암호 파일은 로그·Git·클라이언트에 노출하지 않는다.
 - 손상·부분 누락·만료된 identity에서는 서버가 실패한다. 백업을 복구하거나 운영자가 명시적으로 새 identity를 만들고 모든 클라이언트의 지문을 갱신한다. 자동 회전은 하지 않는다.

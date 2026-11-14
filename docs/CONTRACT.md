@@ -1,8 +1,16 @@
-# 병렬 개발 공통 계약 v0.5 — v6 인증·방·클라이언트
+# 병렬 개발 공통 계약
 
-현재 추가 계약: 기본 서버·클라이언트는 **v7**이며 기본 규칙은 `mvp-gold-1`이다. `GameSnapshot`에 `pickups` 목록(`G<n>,x,y,gold`)을 추가한다. `SNAPSHOT`의 마지막 14번째 필드에 세미콜론으로 구분해 전송한다. 골드 좌표는 중심이며 양수 골드만 허용한다. 서버가 접촉을 판정하고 `RewardGrant`를 반환한다. 원장 이벤트 스키마는 1을 유지하며 기존 v6 DB의 13필드 스냅샷은 복구용으로 읽는다. [저장·정산 규칙](ACCOUNT_SETTLEMENT.md)을 따른다. 아래 v6 설명은 인증·방 기반 계약의 이력이다.
+기본 서버·클라이언트는 **v8**이며 랜덤 던전 규칙은 `mvp-random-rooms-gold-1`이다. `-ProtocolVersion 7`은 `mvp-gold-1`의 선형 전투를 실행한다. 두 버전 모두 `SNAPSHOT`의 14번째 필드에 `pickups` 목록(`G<n>,x,y,gold`)을 세미콜론으로 구분해 전송한다. 골드 좌표는 중심이며 접촉과 지급량은 서버가 정한다. DB 복구는 기존 v6의 13필드, v7의 14필드, v8의 15필드 스냅샷을 읽는다. [저장·정산 규칙](ACCOUNT_SETTLEMENT.md)
 
-상태: v6 인증·방·원장과 기본 2스테이지 `MvpGameModule`·`MvpGameScreen`을 연결했다. 기본 서버·GUI는 v6이며 기존 v5는 명시적으로 선택한다. v6 개발 중에는 서버와 클라이언트를 같은 커밋으로 실행한다. 현재 검증 범위는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md), M0 당시 경계와 소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)를 따른다.
+## v8 탐험 방 전송
+
+- `STAGE_STARTED`의 정의 ID 뒤에 방 수와 방별 ID·종류·격자 좌표·부모 인덱스·내부 구조 ID를 기록한다. 원장 스키마 1과 기존 이벤트의 직렬화는 그대로 사용한다. 시작방 입장과 클리어는 스테이지가 시작된 틱에 기록한다.
+- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어는 스테이지 완료로 이어진다.
+- `SNAPSHOT`의 15번째 필드는 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. 방 ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 클라이언트는 원장의 스테이지 지도와 방문 상태를 검증한 뒤 화면에 전달한다.
+- `MOVE_INPUT`과 `ATTACK`의 끝에 `dungeonRoomId|roomVisit`을 붙인다. 서버는 현재 방 ID나 방문 회차가 일치하지 않는 입력을 `STALE_ROOM`으로 버린다.
+- 공격 중인 몬스터 행의 뒤에 `facing,frame`을 붙인다. 적 탄환 행은 소유자 칸에 몬스터 ID를 넣고 행의 뒤에 `facing`을 붙인다.
+
+아래의 v6 기반 계약에 위 변경 사항을 적용한다. M0 경계와 소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 기록되어 있다.
 
 이 문서는 A/B의 공통 경계다. 구현 순서와 완료 증거는 [MVP_PLAN.md](MVP_PLAN.md)에 정리한다. 이하 수치는 MVP의 기본값이며 최종 게임의 밸런스 확정값은 아니다. 변경 이력은 9절에 정리한다.
 

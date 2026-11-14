@@ -28,6 +28,9 @@ import javax.swing.text.JTextComponent;
 public final class MvpGameScreen implements GameScreen {
     private static final long MOVE_INTERVAL = 50_000_000L;
     private static final long ATTACK_INTERVAL = 150_000_000L;
+    private static final int ARENA_SIDE_MARGIN = 32;
+    private static final int ARENA_HEADROOM = 74;
+    private static final int ARENA_FOOTROOM = 18;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
@@ -68,7 +71,7 @@ public final class MvpGameScreen implements GameScreen {
         root.setName("mvpGameScreen");
         root.setBackground(BACKGROUND);
         root.setBorder(BorderFactory.createEmptyBorder(18, 20, 12, 20));
-        root.setPreferredSize(new Dimension(960, 680));
+        root.setPreferredSize(new Dimension(1040, 726));
         root.setMinimumSize(new Dimension(760, 560));
         root.setFocusable(true);
         JPanel header = new JPanel(new BorderLayout(0, 14));
@@ -141,10 +144,10 @@ public final class MvpGameScreen implements GameScreen {
 
     @Override
     public void showGame(VerifiedSnapshot next) {
-        showGameState(next, null);
+        showGameState(next, MvpDungeonView.from(next.game()));
     }
 
-    /** B 로컬 고정 지도용 부가 사본. A의 실제 전송 연결에는 별도 계약 반영이 필요하다. */
+    /** 화면 검사에서 게임과 지도 사본을 별도로 주입한다. */
     public void showDungeon(VerifiedSnapshot next, MvpDungeonView view) {
         Objects.requireNonNull(next); Objects.requireNonNull(view);
         if (view.tick() != next.game().tick() || view.stageId() != next.game().stageId()) {
@@ -162,21 +165,36 @@ public final class MvpGameScreen implements GameScreen {
                     || next.game().tick() == latest.game().tick() && next.sequence() == latest.sequence())) { return; }
         if (latest != null && latest.matchId().equals(next.matchId()) && dungeon != null && nextDungeon != null
                 && nextDungeon.roomVisit() < dungeon.roomVisit()) { return; }
-        boolean boundary = latest == null || !latest.matchId().equals(next.matchId())
-                || latest.game().stageId() != next.game().stageId() || latest.game().phase() != next.game().phase()
+        boolean roomChanged = latest == null || !latest.matchId().equals(next.matchId())
+                || latest.game().stageId() != next.game().stageId()
                 || (dungeon == null) != (nextDungeon == null)
                 || dungeon != null && nextDungeon != null && dungeon.roomVisit() != nextDungeon.roomVisit();
-        if (boundary) { clearInput(false); presentation.reset(); renderer.reset(); }
+        long now = clock.getAsLong();
+        if (roomChanged || latest.game().phase() != next.game().phase()) {
+            clearInput(false);
+            presentation.reset();
+            var phase = next.game().phase();
+            if (!roomChanged && nextDungeon != null && nextDungeon.currentRoom().kind() == DungeonLayout.Kind.BOSS
+                    && next.game().monsters().isEmpty()
+                    && (phase == GameSnapshot.Phase.TRANSITION || phase == GameSnapshot.Phase.CLEARED)) {
+                renderer.resetForBossClear(now);
+            } else { renderer.reset(); }
+        }
         latest = next;
         dungeon = nextDungeon;
         controls.setText(dungeon == null ? CONTROL_HINT : CONTROL_HINT + "     열린 문으로 이동");
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
-        long now = clock.getAsLong();
         presentation.accept(next.game(), now);
         renderer.accept(next.game(), self, now);
         updateLabels();
         root.repaint();
+    }
+
+    @Override
+    public int resultAnimationMillisRemaining() {
+        requireEdt();
+        return renderer.bossDefeatMillisRemaining(clock.getAsLong());
     }
 
     @Override
@@ -308,8 +326,9 @@ public final class MvpGameScreen implements GameScreen {
     private void updateLabels() {
         GameSnapshot game = latest == null ? null : latest.game();
         stageLabel.setText(game == null ? "STAGE —" : "STAGE " + game.stageId());
-        dungeonLabel.setText(dungeon == null ? "" : dungeon.currentRoom().label()
-                + (dungeon.currentRoom().cleared() ? " · 정리 완료" : " · 문 잠김"));
+        MvpDungeonView.Room room = dungeon == null ? null : dungeon.currentRoom();
+        dungeonLabel.setText(room == null ? "" : room.label()
+                + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김"));
         healthLabel.setText(game == null ? "체력 —" : game.players().stream().filter(p -> p.playerId().equals(self))
                 .map(p -> "체력 " + p.hp() + " / " + p.maxHp()).findFirst().orElse("체력 —"));
         phaseLabel.setText(game == null ? "게임 대기 중" : switch (game.phase()) {
@@ -345,10 +364,17 @@ public final class MvpGameScreen implements GameScreen {
             Graphics2D g = (Graphics2D) graphics.create();
             try {
                 g.setColor(BACKGROUND); g.fillRect(0, 0, getWidth(), getHeight());
-                double scale = Math.min(getWidth() / 720.0, getHeight() / 420.0);
-                g.translate((getWidth() - 720 * scale) / 2, (getHeight() - 420 * scale) / 2);
+                long now = clock.getAsLong();
+                GameSnapshot world = presentation.frame(now);
+                MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
+                int displayWidth = room.width() + ARENA_SIDE_MARGIN * 2;
+                int displayHeight = room.height() + ARENA_HEADROOM + ARENA_FOOTROOM;
+                double scale = Math.min((double) getWidth() / displayWidth, (double) getHeight() / displayHeight);
+                // 위쪽 문에 서도 머리와 이름이 화면 안에 들어오도록 바닥 위 공간을 둔다.
+                g.translate((getWidth() - room.width() * scale) / 2,
+                        (getHeight() - displayHeight * scale) / 2 + ARENA_HEADROOM * scale);
                 g.scale(scale, scale);
-                renderer.paint(g, presentation.frame(clock.getAsLong()), self, clock.getAsLong(), dungeon);
+                renderer.paint(g, world, self, now, dungeon);
             } finally { g.dispose(); }
         }
     }

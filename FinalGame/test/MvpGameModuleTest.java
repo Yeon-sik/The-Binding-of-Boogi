@@ -13,6 +13,7 @@ public final class MvpGameModuleTest {
         setupAndReadiness();
         movementLimits();
         shortInputAndExpiry();
+        dungeonInertia();
         attackDirectionAndCooldown();
         firstMonsterKill();
         glancingHit();
@@ -21,7 +22,7 @@ public final class MvpGameModuleTest {
         contactDamageAndFailure();
         rejectionAndCancellation();
         sharedModuleAndSnapshot();
-        System.out.println("ALL MVP GAME TESTS PASSED: 11 groups (java.base only; no sockets, DB or Swing)");
+        System.out.println("ALL MVP GAME TESTS PASSED: 12 groups (java.base only; no sockets, DB or Swing)");
     }
 
     private static void setupAndReadiness() {
@@ -39,7 +40,7 @@ public final class MvpGameModuleTest {
         expect(IllegalArgumentException.class, () -> module.start(
                 new MatchPlan("unknown", List.of("stage-1")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
         expect(IllegalArgumentException.class, () -> module.start(
-                new MatchPlan(MvpGameModule.PLAN.rulesVersion(), List.of("unknown")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
+                new MatchPlan("mvp-1", List.of("unknown")).setup("R1", matchId(), List.of("P1", "P2"), 0)));
         pass("ready, configuration validation and ordered start");
     }
 
@@ -93,6 +94,62 @@ public final class MvpGameModuleTest {
         driver.step();
         check(player(view(driver), "P1").y() == stopped, "Lost input refresh expires after six ticks");
         pass("short press preserved once, stale held input expires");
+    }
+
+    private static void dungeonInertia() {
+        var driver = driver(MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, 0);
+        ready(driver);
+        GameSnapshot.Player partner = player(view(driver), "P2");
+        int x = player(view(driver), "P1").x();
+        driver.submit("P1", new GameInput.Move(1, 0));
+        for (int distance : new int[] {12, 15, 16}) {
+            driver.step();
+            x += distance;
+            check(player(view(driver), "P1").x() == x, "A held key quickly builds up to full speed");
+        }
+        driver.submit("P1", new GameInput.Move(0, 0));
+        for (int distance : new int[] {6, 2, 1, 0}) {
+            driver.step();
+            x += distance;
+            check(player(view(driver), "P1").x() == x, "Releasing the key brakes over a short, bounded distance");
+        }
+        check(player(view(driver), "P2").equals(partner), "Momentum belongs to the player who moved");
+
+        driver.submit("P1", new GameInput.Move(1, 1));
+        for (int i = 0; i < 3; i++) {
+            GameSnapshot.Player before = player(view(driver), "P1");
+            driver.step();
+            GameSnapshot.Player after = player(view(driver), "P1");
+            double distance = Math.hypot(after.x() - before.x(), after.y() - before.y());
+            check(after.x() > before.x() && after.y() > before.y() && distance <= MvpGameRules.MOVE_SPEED,
+                    "Diagonal acceleration respects the same distance cap");
+        }
+        GameSnapshot.Player beforeTurn = player(view(driver), "P1");
+        driver.submit("P1", new GameInput.Move(0, 1));
+        driver.step();
+        GameSnapshot.Player corner = player(view(driver), "P1");
+        check(corner.x() > beforeTurn.x() && corner.y() > beforeTurn.y(), "The old axis carries momentum into a turn");
+
+        // Use a full-speed straight run to check a direct reversal.
+        driver.submit("P1", new GameInput.Move(1, 0));
+        for (int i = 0; i < 5; i++) { driver.step(); }
+        beforeTurn = player(view(driver), "P1");
+        driver.submit("P1", new GameInput.Move(-1, 0));
+        driver.step();
+        GameSnapshot.Player carrying = player(view(driver), "P1");
+        check(carrying.x() == beforeTurn.x() + 6 && carrying.y() == beforeTurn.y(),
+                "At full speed a reversal briefly carries the previous direction");
+        driver.step();
+        GameSnapshot.Player turned = player(view(driver), "P1");
+        check(turned.x() < carrying.x() && turned.x() > carrying.x() - MvpGameRules.MOVE_SPEED,
+                "The player begins moving back on the next tick");
+
+        driver.submit("P1", new GameInput.Move(-1, -1));
+        for (int i = 0; i < MvpGameRules.INPUT_TTL + 3; i++) { driver.step(); }
+        GameSnapshot.Player stopped = player(view(driver), "P1");
+        driver.step();
+        check(player(view(driver), "P1").equals(stopped), "Expired input brakes to a complete stop");
+        pass("dungeon movement accelerates, coasts on release, and carries momentum through turns");
     }
 
     private static void attackDirectionAndCooldown() {

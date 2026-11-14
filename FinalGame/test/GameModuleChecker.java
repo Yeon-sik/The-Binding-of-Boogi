@@ -1,5 +1,8 @@
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 
 /**
@@ -20,6 +23,10 @@ public final class GameModuleChecker {
     private final Set<String> spawned = new HashSet<>(); // 이 경기에서 MONSTER_SPAWNED로 알린 몬스터
     private final Set<String> alive = new HashSet<>();   // 생성됐고 아직 처치되지 않은 몬스터
     private final Set<String> downed = new HashSet<>();  // PLAYER_DOWN을 받은 참가자
+    private final Map<String, GameSnapshot.RoomVisit> discoveredRooms = new HashMap<>();
+    private final Set<String> clearedRooms = new HashSet<>();
+    private DungeonLayout layout;
+    private long lastDiscovery;
     private int stage;                    // 마지막 STAGE_STARTED 번호. 전환 중에는 이전 스테이지가 남는다
     private int clearedStage;             // 마지막 STAGE_CLEARED 번호
     private GameSnapshot.Phase endPhase;  // 종료 이벤트가 정한 종료 상태. 진행 중이면 null
@@ -90,6 +97,24 @@ public final class GameModuleChecker {
                     require(e.definitionId().equals(setup.stageDefinitionIds().get(e.stageId() - 1)),
                             "[CONTRACT 4] stage definition must follow MatchSetup.stageDefinitionIds: " + e);
                     stage = e.stageId();
+                    layout = e.layout();
+                    discoveredRooms.clear();
+                    clearedRooms.clear();
+                }
+                case GameDomainEvent.DungeonRoomDiscovered e -> {
+                    current(e);
+                    require(clearedStage < stage && alive.isEmpty() && clearedRooms.size() == discoveredRooms.size()
+                                    && e.visit().number() > lastDiscovery
+                                    && discoveredRooms.putIfAbsent(e.visit().roomId(), e.visit()) == null,
+                            "[CONTRACT 6] dungeon rooms are discovered once with increasing visits: " + e);
+                    lastDiscovery = e.visit().number();
+                }
+                case GameDomainEvent.DungeonRoomCleared e -> {
+                    current(e);
+                    require(clearedStage < stage && alive.isEmpty()
+                                    && e.visit().equals(discoveredRooms.get(e.visit().roomId()))
+                                    && clearedRooms.add(e.visit().roomId()),
+                            "[CONTRACT 6] a discovered dungeon room clears once after its monsters are defeated: " + e);
                 }
                 case GameDomainEvent.MonsterSpawned e -> {
                     current(e);
@@ -141,6 +166,11 @@ public final class GameModuleChecker {
         require(view.tick() == tick, "[CONTRACT 6] snapshot tick after " + operation + " must be " + tick + ", was " + view.tick());
         require(view.stageId() == stage, "[CONTRACT 5] snapshot stageId must stay at the last started stage " + stage
                 + ", was " + view.stageId());
+        require(discoveredRooms.isEmpty() ? view.dungeon() == null
+                        : view.dungeon() != null && view.dungeon().visitedRooms().equals(discoveredRooms.keySet())
+                                && view.dungeon().clearedRooms().equals(clearedRooms) && view.roomVisit().number() >= lastDiscovery
+                                && Objects.equals(view.dungeon().layout(), layout),
+                "[CONTRACT 6] dungeon snapshot agrees with the room events");
         if (endPhase != null) {
             require(view.phase() == endPhase, "[CONTRACT 6] phase must be " + endPhase + " after its end event, was " + view.phase());
         } else {

@@ -60,7 +60,7 @@ public final class MvpDungeonScreenTest {
     private static void explore(Path artifacts) {
         AtomicLong clock = new AtomicLong();
         MvpGameScreen screen = new MvpGameScreen(clock::get, false);
-        MvpLocalPreview.Session local = new MvpLocalPreview.Session(screen);
+        MvpLocalPreview.Session local = new MvpLocalPreview.Session(screen, true);
         local.restart();
         save(screen, artifacts.resolve("locked.png"));
         fight(screen, local, clock);
@@ -78,13 +78,15 @@ public final class MvpDungeonScreenTest {
         travel(screen, local, clock, MvpDungeonMap.Direction.UP);
         check(local.snapshot().monsters().isEmpty(), "Returning to a cleared room stays peaceful");
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
-        check(local.dungeon().currentRoom().kind() == MvpDungeonMap.Kind.BOSS
+        check(local.dungeon().currentRoom().kind() == DungeonLayout.Kind.BOSS
                 && local.snapshot().monsters().getFirst().kindId().equals("chaser"), "Boss room displays the normal placeholder enemy");
         save(screen, artifacts.resolve("boss.png"));
         fight(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Only the boss starts the stage transition");
+        check(screen.resultAnimationMillisRemaining() == 770, "The stage-one clear snapshot starts the boss defeat animation");
         for (int i = 0; i < 40; i++) { clock.addAndGet(50_000_000L); screen.pulse(); local.step(); }
         check(local.snapshot().stageId() == 2 && local.dungeon().currentRoomId().equals("FIGHT_1"), "Stage two starts on the same fixed map");
+        check(screen.resultAnimationMillisRemaining() == 0, "Stage two discards the previous boss animation");
         save(screen, artifacts.resolve("stage2.png"));
         fight(screen, local, clock);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
@@ -93,6 +95,9 @@ public final class MvpDungeonScreenTest {
         fight(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.CLEARED && label(screen.component(), "phaseLabel").equals("클리어"),
                 "Keyboard -> local game -> both stages -> final screen");
+        check(screen.resultAnimationMillisRemaining() == 770, "The final clear snapshot starts the boss defeat animation");
+        clock.addAndGet(770_000_000L);
+        check(screen.resultAnimationMillisRemaining() == 0, "The result becomes available when the animation ends");
         save(screen, artifacts.resolve("cleared.png"));
         local.restart();
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
@@ -152,7 +157,8 @@ public final class MvpDungeonScreenTest {
 
     private static MvpDungeonView metadata(long tick, String current, long visit) {
         return new MvpDungeonView(tick, 1, current, visit, MvpDungeonMap.ROOMS.stream().map(room -> new MvpDungeonView.Room(
-                room.id(), room.label(), room.kind(), room.mapX(), room.mapY(), true, true)).toList(), List.of());
+                room.id(), room.label(), room.kind(), room.mapX(), room.mapY(), true, true,
+                room.exits(), room.template())).toList(), List.of());
     }
 
     private static void save(MvpGameScreen screen, Path file) {
