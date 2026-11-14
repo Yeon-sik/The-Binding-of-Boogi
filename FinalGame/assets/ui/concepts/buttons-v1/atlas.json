@@ -82,7 +82,7 @@
       "id": "signup",
       "label": "회원가입",
       "screen": "login",
-      "position": [300,702],
+      "position": [363,702],
       "width": 92,
       "height": 18,
       "tone": "paper",
@@ -110,6 +110,17 @@
       "tone": "parchment",
       "previewState": "normal",
       "icon": ["...........", "...........", "...........", "....#......", "...##......", "..#######..", "...##......", "....#......", "...........", "...........", "..........."]
+    },
+    {
+      "id": "auth-settings",
+      "label": "설정",
+      "screen": "login",
+      "position": [237, 702],
+      "width": 40,
+      "height": 18,
+      "tone": "paper",
+      "previewState": "normal",
+      "icon": []
     }
   ]
 }

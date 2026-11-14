@@ -117,7 +117,7 @@ function Get-GameRailwayClientSettings {
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
     param([string]$ProjectRoot)
     $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'GameDomainEvent',
-        'StepResult', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
+        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
     $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
     $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
     $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })
@@ -160,6 +160,13 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         'scene-layers-v1/entrance/lamp-glow.png',
         'scene-layers-v1/entrance/boogi-shadow.png',
         'scene-layers-v1/entrance/lamp-on.png',
+        'scene-layers-v1/dungeon/background.png',
+        'scene-layers-v1/dungeon/boogi.png',
+        'scene-layers-v1/dungeon/boogi-light.png',
+        'scene-layers-v1/dungeon/lamp.png',
+        'scene-layers-v1/dungeon/lamp-light.png',
+        'scene-layers-v1/dungeon/light.png',
+        'scene-layers-v1/dungeon/foreground.png',
         'scene-layers-v1/memo-board.png',
         'scene-layers-v1/notes/lower-note.png',
         'scene-layers-v1/notes/menu-paper.png',

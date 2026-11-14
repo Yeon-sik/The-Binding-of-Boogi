@@ -19,21 +19,21 @@ public final class WeeklyGoalTest {
 
     public static void main(String[] args) throws Exception {
         codecAndLedger();
-        System.out.println("[PASS] v6 codec, canonical hash, duplicate, gap, tamper and checkpoint checks");
+        System.out.println("[PASS] v7 codec, canonical hash, duplicate, gap, tamper and checkpoint checks");
         Path work = Path.of(args[0]).toAbsolutePath();
-        Path logFile = work.resolve("v6-server.log");
+        Path logFile = work.resolve("v7-server.log");
         Endpoint endpoint;
         String account;
         Process server = startServer(work, logFile);
         try {
             endpoint = awaitStartup(server, logFile);
             rejectOldVersion(endpoint);
-            account = flow(endpoint);
+            account = flow(endpoint, work.resolve("accounts/accounts.db"));
             quitServer(server);
         } finally {
             if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
         }
-        Path restartLog = work.resolve("v6-restarted-server.log");
+        Path restartLog = work.resolve("v7-restarted-server.log");
         Process restarted = startServer(work, restartLog);
         try {
             Endpoint afterRestart = awaitStartup(restarted, restartLog);
@@ -43,6 +43,9 @@ public final class WeeklyGoalTest {
                         "login without signing up again returns the same account ID");
                 client.credentials("SIGNUP", "duplicate_user", "ACCOUNT_EXISTS");
             }
+            check(sqlNumber(work.resolve("accounts/accounts.db"),
+                    "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
+                    "earned gold survives a fresh server process without duplicate credit");
             quitServer(restarted);
         } finally {
             if (restarted.isAlive()) { restarted.destroyForcibly(); restarted.waitFor(5, TimeUnit.SECONDS); }
@@ -53,14 +56,14 @@ public final class WeeklyGoalTest {
 
     private static Process startServer(Path work, Path log) throws IOException {
         return ProtocolTestSupport.launch(log, Map.of(
-                "NETWORK_GAME_PROTOCOL_VERSION", "6", "NETWORK_GAME_DATA_DIR", work.toString()),
+                "NETWORK_GAME_PROTOCOL_VERSION", RoomCodec.VERSION, "NETWORK_GAME_DATA_DIR", work.toString()),
                 List.of("-Djava.awt.headless=true"), "GameServer", "--port", "0", "--max-clients", "4");
     }
 
     private static void quitServer(Process server) throws IOException, InterruptedException {
         server.getOutputStream().write("quit\n".getBytes(StandardCharsets.UTF_8));
         server.getOutputStream().flush();
-        check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v6 server process shuts down cleanly");
+        check(server.waitFor(5, TimeUnit.SECONDS) && server.exitValue() == 0, "v7 server process shuts down cleanly");
     }
 
     private static Endpoint awaitStartup(Process server, Path logFile) throws Exception {
@@ -69,25 +72,25 @@ public final class WeeklyGoalTest {
         do {
             log = Files.readString(logFile, StandardCharsets.UTF_8);
             if (log.lines().anyMatch("REQUIRE_PERSISTENT_IDENTITY=false"::equals)) {
-                check(log.lines().anyMatch("PROTOCOL_VERSION=6"::equals), "server process selects v6");
+                check(log.lines().anyMatch(("PROTOCOL_VERSION=" + RoomCodec.VERSION)::equals), "server process selects v7");
                 check(log.lines().anyMatch(("RULES_VERSION=" + MvpGameModule.PLAN.rulesVersion())::equals),
                         "server process reports the integrated MVP rules");
                 int port = Integer.parseInt(logValue(log, "LISTEN_PORT="));
                 String fingerprint = ContractIds.sha256(logValue(log, "SERVER_FINGERPRINT="), "server fingerprint");
-                System.out.println("[PASS] GameServer main starts v6 and publishes its TLS endpoint");
+                System.out.println("[PASS] GameServer main starts v7 and publishes its TLS endpoint");
                 return new Endpoint(port, fingerprint);
             }
-            check(server.isAlive(), "v6 server exited during startup: " + log);
+            check(server.isAlive(), "v7 server exited during startup: " + log);
             Thread.sleep(30);
         } while (System.nanoTime() < deadline);
-        throw new AssertionError("v6 server startup timed out: " + log);
+        throw new AssertionError("v7 server startup timed out: " + log);
     }
 
     private static String logValue(String log, String prefix) {
         return log.lines().filter(line -> line.startsWith(prefix)).findFirst().orElseThrow().substring(prefix.length());
     }
 
-    private static String flow(Endpoint server) throws Exception {
+    private static String flow(Endpoint server, Path database) throws Exception {
         try (Client one = new Client(server); Client two = new Client(server); Client other = new Client(server)) {
             check(!one.sessionId.equals(two.sessionId), "same PC receives separate sessions");
             one.request("LIST_ROOMS", "", "NOT_AUTHENTICATED");
@@ -129,17 +132,34 @@ public final class WeeklyGoalTest {
             other.request("JOIN_ROOM", "|R1", "ROOM_PLAYING");
             other.join("R2");
 
+            one.collectGold();
             one.finishStage();
             one.await(() -> one.hasPhase(GameSnapshot.Phase.TRANSITION, 1));
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 1,
+                    "stage one reward is durable before stage two");
+            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 0,
+                    "stage one reward waits for match settlement");
+            System.out.println("[PASS] gold pickup and stage-one checkpoint committed before publication");
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
             check(match.equals(one.view.matchId()), "stage transition keeps match ID");
             one.input("ATTACK", 1, 1, 0); // 이전 스테이지에 대한 요청은 처리되지 않는다.
             two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 2));
+            two.collectGold();
             two.finishStage();
             one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == 2
                     && one.count(GameDomainEvent.MatchCleared.class) == 1, "each stage clears once on the same match");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 2,
+                    "exactly one gold grant per stage");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "' AND gold=10") == 2,
+                    "both collectors receive exactly ten gold");
+            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
+                    "actual account gold stored");
+            one.request("SYNC_REQUEST", "|R1", "ALREADY_SYNCED");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "'") == 2,
+                    "repeated sync cannot double settlement");
+            System.out.println("[PASS] final clear stores two gold grants and two account settlements exactly once");
             other.request("LIST_ROOMS", "", "OK");
             check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
             System.out.println("[PASS] signup/login, room selection, two ready players and two-stage clear over TLS");
@@ -158,6 +178,18 @@ public final class WeeklyGoalTest {
             check(one.count(GameDomainEvent.MatchAborted.class) == 1, "remaining player receives cancellation once");
             System.out.println("[PASS] room isolation, restart and leave cancellation over TLS");
             return account;
+        }
+    }
+
+    private static long sqlNumber(Path database, String sql) throws Exception {
+        try (var connection = java.sql.DriverManager.getConnection("jdbc:sqlite:file:" +
+                database.toAbsolutePath().toString().replace('\\', '/') + "?mode=ro");
+                var query = connection.createStatement()) {
+            query.execute("PRAGMA busy_timeout=3000");
+            try (var row = query.executeQuery(sql)) {
+                check(row.next(), "missing DB evidence");
+                return row.getLong(1);
+            }
         }
     }
 
@@ -191,6 +223,15 @@ public final class WeeklyGoalTest {
                         Integer.MIN_VALUE, Integer.MIN_VALUE)).toList();
         GameSnapshot game = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, players, monsters, bullets);
         VerifiedSnapshot view = source.checkpoint(game);
+        String currentFrame = RoomCodec.snapshot(view);
+        check(RoomCodec.snapshot(currentFrame.substring(0, currentFrame.length() - 1)).equals(view),
+                "legacy v6 thirteen-field DB checkpoints remain readable");
+        var pickupGame = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, players, List.of(), List.of(),
+                List.of(new GameSnapshot.Pickup("G1", 240, 114, 10)));
+        var pickupView = source.checkpoint(pickupGame);
+        check(RoomCodec.snapshot(RoomCodec.snapshot(pickupView)).equals(pickupView), "pickup round trip");
+        rejects(() -> RoomCodec.snapshot(RoomCodec.snapshot(pickupView).replace("G1,240,114,10", "G1,240,114,-10")),
+                "negative pickup rejected");
         rejects(() -> replica.accept(new VerifiedSnapshot(1, "R1", key.match(), key.rules(), 2, "0".repeat(64), game)),
                 "mismatched checkpoint");
         check(replica.accept(RoomCodec.snapshot(RoomCodec.snapshot(view))), "max snapshot fits one frame and verifies");
@@ -208,9 +249,9 @@ public final class WeeklyGoalTest {
 
     private static void rejectOldVersion(Endpoint server) throws Exception {
         try (SSLSocket socket = socket(server); var writer = writer(socket)) {
-            writer.write("HELLO|5\n");
+            writer.write("HELLO|6\n");
             writer.flush();
-            check("ERROR|PROTOCOL_MISMATCH".equals(new BoundedLineReader(socket).readLine(5000)), "v5 rejected by v6");
+            check("ERROR|PROTOCOL_MISMATCH".equals(new BoundedLineReader(socket).readLine(5000)), "v6 rejected by v7");
         }
     }
 
@@ -252,9 +293,9 @@ public final class WeeklyGoalTest {
             try {
                 reader = new BoundedLineReader(socket);
                 writer = writer(socket);
-                send("HELLO|6");
+                send("HELLO|" + RoomCodec.VERSION);
                 String[] welcome = RoomCodec.fields(reader.readLine(5000));
-                check(welcome.length == 3 && welcome[0].equals("WELCOME") && welcome[1].equals("6"), "v6 welcome");
+                check(welcome.length == 3 && welcome[0].equals("WELCOME") && welcome[1].equals(RoomCodec.VERSION), "v7 welcome");
                 sessionId = ContractIds.uuid(welcome[2], "session ID");
             } catch (Exception | AssertionError e) {
                 socket.close();
@@ -307,6 +348,23 @@ public final class WeeklyGoalTest {
 
         private void input(String command, int stage, int dx, int dy) throws IOException {
             send(command + "|" + ++id + "|" + room + "|" + view.matchId() + "|" + stage + "|" + dx + "|" + dy);
+        }
+
+        private void collectGold() throws IOException {
+            int stage = view.game().stageId();
+            check(view.game().pickups().size() == 1, "one visible gold object");
+            long start = view.game().tick();
+            while (!view.game().pickups().isEmpty() && view.game().tick() - start < 60) {
+                GameSnapshot game = view.game();
+                var self = game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
+                var gold = game.pickups().getFirst();
+                int dx = gold.x() - self.x() - 14, dy = gold.y() - self.y() - 14;
+                input("MOVE_INPUT", stage, Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                        Math.abs(dy) > 8 ? Integer.signum(dy) : 0);
+                await(() -> view.game().tick() > game.tick());
+            }
+            input("MOVE_INPUT", stage, 0, 0);
+            check(view.game().pickups().isEmpty(), "server confirms pickup disappearance");
         }
 
         private void finishStage() throws IOException {

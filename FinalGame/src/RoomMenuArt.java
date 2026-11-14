@@ -6,6 +6,7 @@ import java.awt.Font;
 import java.awt.FontFormatException;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
@@ -15,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.BooleanSupplier;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -35,10 +37,11 @@ final class RoomMenuArt {
 
     private static final String SCENE = "scene-layers-v1/";
     private static final String ENTRANCE = SCENE + "entrance/";
-    private static final BufferedImage BACKDROP = image(SCENE + "dungeon-background.png");
+    private static final DungeonLayers DUNGEON = DungeonLayers.load();
+    private static final BufferedImage BACKDROP = DUNGEON == null ? image(SCENE + "dungeon-background.png") : null;
     private static final BufferedImage BOARD = image(SCENE + "memo-board.png");
     // The order and native positions match scene-layers-v1/entrance/atlas.json.
-    private static final List<Layer> ENTRANCE_LAYERS = List.of(
+    private static final List<Layer> ENTRANCE_LAYERS = DUNGEON != null ? List.of() : List.of(
             new Layer(ENTRANCE + "lamp-glow.png", 334, 13),
             new Layer(ENTRANCE + "boogi-shadow.png", 366, 258),
             new Layer(readImage("sprites/pixel-grid-v2/boogi-idle-64.png"), 364, 148, 2),
@@ -65,6 +68,30 @@ final class RoomMenuArt {
 
     enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY }
 
+    private record DungeonLayers(BufferedImage background, BufferedImage light, BoogiMenuArt boogi,
+                                 BufferedImage lamp, BufferedImage lampLight, BufferedImage foreground) {
+        static DungeonLayers load() {
+            BufferedImage background = layer("background");
+            BufferedImage light = layer("light");
+            BufferedImage boogi = layer("boogi");
+            BufferedImage boogiLight = layer("boogi-light");
+            BufferedImage lamp = layer("lamp");
+            BufferedImage lampLight = layer("lamp-light");
+            BufferedImage foreground = layer("foreground");
+            if (background == null || light == null || boogi == null || boogiLight == null
+                    || lamp == null || lampLight == null || foreground == null) {
+                return null;
+            }
+            return new DungeonLayers(background, light, new BoogiMenuArt(boogi, boogiLight), lamp, lampLight, foreground);
+        }
+
+        private static BufferedImage layer(String name) {
+            BufferedImage layer = image(SCENE + "dungeon/" + name + ".png");
+            return layer != null && layer.getWidth() == SCENE_WIDTH && layer.getHeight() == SCENE_HEIGHT
+                    ? layer : null;
+        }
+    }
+
     private enum ButtonAtlas { ANIMATED, STATIC, POPUP }
 
     private record Layer(BufferedImage art, int x, int y, int scale) {
@@ -81,8 +108,9 @@ final class RoomMenuArt {
         EXIT(3, 96, 20, 4, 1), LOGIN(4, 134, 20, 4, 1), SIGNUP(5, 92, 18, 3, 0),
         DISCONNECT(ButtonAtlas.STATIC, 6, 134, 23, -1, 0),
         SETTINGS_BACK(ButtonAtlas.STATIC, 7, 96, 20, -1, 0),
+        AUTH_SETTINGS(ButtonAtlas.STATIC, 8, 40, 18, -1, 0),
         BACK(2, 52, 20), JOIN(3, 82, 20), LEAVE(4, 52, 20), READY(5, 82, 20),
-        CANCEL_READY(6, 82, 20);
+        CANCEL_READY(6, 82, 20), REFRESH(8, 56, 17);
 
         private final ButtonAtlas atlas;
         private final int row;
@@ -112,10 +140,12 @@ final class RoomMenuArt {
         private record Placement(JComponent component, Rectangle bounds, Font font) { }
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
+        private final transient BooleanSupplier lampOn;
 
-        PaperPage(Decorations decorations) {
+        PaperPage(Decorations decorations, BooleanSupplier lampOn) {
             super(null);
             this.decorations = decorations;
+            this.lampOn = lampOn;
             setBackground(BACKGROUND);
         }
 
@@ -150,6 +180,14 @@ final class RoomMenuArt {
             return new Rectangle((getWidth() - width) / 2, (getHeight() - height) / 2, width, height);
         }
 
+        private BoogiMenuArt.Gaze gaze(Rectangle canvas) {
+            Point mouse = isShowing() ? getMousePosition(true) : null;
+            if (mouse == null || canvas.isEmpty()) { return BoogiMenuArt.FORWARD; }
+            double sceneX = (mouse.x - canvas.x) * (double) SCENE_WIDTH / canvas.width;
+            double sceneY = (mouse.y - canvas.y) * (double) SCENE_HEIGHT / canvas.height;
+            return BoogiMenuArt.lookAt(sceneX, sceneY);
+        }
+
         @Override protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);
             Graphics2D g = pixelGraphics(graphics);
@@ -157,7 +195,7 @@ final class RoomMenuArt {
                 Rectangle canvas = viewport();
                 g.translate(canvas.x, canvas.y);
                 g.scale(canvas.width / (double) SCENE_WIDTH, canvas.height / (double) SCENE_HEIGHT);
-                paintScene(g, decorations);
+                paintScene(g, decorations, lampOn.getAsBoolean() ? 1f : 0f, gaze(canvas));
             } finally { g.dispose(); }
         }
     }
@@ -254,12 +292,36 @@ final class RoomMenuArt {
         return g;
     }
 
-    private static void paintScene(Graphics2D g, Decorations decorations) {
-        if (!tile(g, BACKDROP, 0, 0, SCENE_WIDTH, SCENE_HEIGHT, 0, 0, SCENE_WIDTH, SCENE_HEIGHT)) {
-            g.setColor(BACKGROUND);
-            g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+    /** 같은 장면 좌표에서 지하실, 캐릭터와 조명, 전경 소품을 차례로 그린다. */
+    static void paintDungeon(Graphics2D g, float lightLevel, BoogiMenuArt.Gaze gaze) {
+        if (DUNGEON == null) {
+            if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
+            else {
+                g.setColor(BACKGROUND);
+                g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
+            }
+            for (Layer layer : ENTRANCE_LAYERS) { layer.paint(g); }
+            return;
         }
-        for (Layer layer : ENTRANCE_LAYERS) { layer.paint(g); }
+
+        g.drawImage(DUNGEON.background(), 0, 0, null);
+        Graphics2D illumination = lightLevel > 0f ? (Graphics2D) g.create() : null;
+        try {
+            if (illumination != null) {
+                illumination.setComposite(AlphaComposite.SrcOver.derive(Math.min(1f, lightLevel)));
+                illumination.drawImage(DUNGEON.light(), 0, 0, null);
+            }
+            DUNGEON.boogi().paint(g, illumination, gaze);
+            g.drawImage(DUNGEON.lamp(), 0, 0, null);
+            if (illumination != null) {
+                illumination.drawImage(DUNGEON.lampLight(), 0, 0, null);
+            }
+        } finally { if (illumination != null) { illumination.dispose(); } }
+        g.drawImage(DUNGEON.foreground(), 0, 0, null);
+    }
+
+    private static void paintScene(Graphics2D g, Decorations decorations, float lightLevel, BoogiMenuArt.Gaze gaze) {
+        paintDungeon(g, lightLevel, gaze);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);

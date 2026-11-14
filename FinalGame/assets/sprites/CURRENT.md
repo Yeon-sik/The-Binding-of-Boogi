@@ -22,7 +22,7 @@
 - VS Code 보스 케이블 가로 휘두르기는 `pixel-grid-v2/bosses/vscode-v1/sweep/`에 있습니다. 144×144 정면 프레임 7장, 전방 바닥 예고 2장과 충격파 3장, 32×32 타격 스파크를 제공합니다.
 - VS Code 보스 정면 피격은 `pixel-grid-v2/bosses/vscode-v1/hit/`에 있습니다. 모니터 점멸을 담은 144×144 투명 프레임 3장, 180ms 재생, 스프라이트 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.
-- 메인 화면 시안: `../ui/concepts/main-menu-v4.png` (실제 갈무리11 Bold 적용, 재출력 스크립트와 폰트·OFL 라이선스 포함)
+- 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
 - 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (게시된 이미지·모션과 간단 설명)
 - 팀 문서: [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit?usp=drivesdk)
 

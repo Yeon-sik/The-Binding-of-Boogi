@@ -8,8 +8,8 @@ import java.util.Set;
 
 /** B의 서버 전투 모듈. 경기마다 별도 State를 사용하며 소켓·원장·화면을 참조하지 않는다. */
 public final class MvpGameModule implements GameModule<MvpGameModule.State> {
-    public static final MatchPlan PLAN = new MatchPlan("mvp-1", List.of("stage-1", "stage-2"));
-    public static final MatchPlan DUNGEON_PLAN = new MatchPlan("mvp-fixed-rooms-1", List.of("stage-1", "stage-2"));
+    public static final MatchPlan PLAN = new MatchPlan("mvp-gold-1", List.of("stage-1", "stage-2"));
+    public static final MatchPlan DUNGEON_PLAN = new MatchPlan("mvp-fixed-rooms-gold-1", List.of("stage-1", "stage-2"));
     private final boolean fixedRooms;
 
     public MvpGameModule() { this(false); }
@@ -36,6 +36,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private long nextStageTick;
         private long monsterCounter;
         private long bulletCounter;
+        private boolean goldCollected;
 
         private State(MatchSetup setup, List<MvpGameRules.Stage> stages, boolean fixedRooms) {
             this.stages = stages;
@@ -163,6 +164,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         }
         state.tick = nextTick;
         List<GameDomainEvent> events = new ArrayList<>();
+        List<RewardGrant> rewards = new ArrayList<>();
         if (state.phase == GameSnapshot.Phase.TRANSITION) {
             if (nextTick >= state.nextStageTick) {
                 state.stageId++;
@@ -170,6 +172,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             }
         } else if (state.phase == GameSnapshot.Phase.RUNNING) {
             movePlayers(state);
+            collectGold(state, rewards);
             firePendingShots(state);
             updateBullets(state, events);
             updateMonsters(state, events);
@@ -188,7 +191,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 clearStage(state, events);
             }
         }
-        return StepResult.accepted(state, events);
+        return StepResult.accepted(state, events, rewards);
     }
 
     @Override
@@ -209,7 +212,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                         m.hp, MvpGameRules.MONSTER_HP)).toList();
         List<GameSnapshot.Bullet> bullets = state.bullets.stream().map(b ->
                 new GameSnapshot.Bullet(b.id, b.owner, (int) Math.round(b.x), (int) Math.round(b.y))).toList();
-        return new GameSnapshot(state.tick, state.phase, state.stageId, players, monsters, bullets);
+        List<GameSnapshot.Pickup> pickups = goldVisible(state)
+                ? List.of(new GameSnapshot.Pickup("G" + state.stageId, MvpGameRules.GOLD_X,
+                        MvpGameRules.GOLD_Y, MvpGameRules.TEST_GOLD)) : List.of();
+        return new GameSnapshot(state.tick, state.phase, state.stageId, players, monsters, bullets, pickups);
     }
 
     public MvpDungeonView dungeonSnapshot(State state) {
@@ -232,6 +238,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     private static void beginStage(State state, List<GameDomainEvent> events) {
         state.phase = GameSnapshot.Phase.RUNNING;
         state.nextStageTick = 0;
+        state.goldCollected = false;
         clearControls(state);
         int slot = 0;
         for (Fighter fighter : state.fighters.values()) {
@@ -258,6 +265,28 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         state.monsters.put(monster.id, monster);
         events.add(new GameDomainEvent.MonsterSpawned(state.stageId, monster.id, "chaser",
                 stage.monsterX(), stage.monsterY(), MvpGameRules.MONSTER_HP));
+    }
+
+    private static boolean goldVisible(State state) {
+        return state.phase == GameSnapshot.Phase.RUNNING && !state.goldCollected
+                && (!state.fixedRooms || MvpDungeonMap.FIRST_ROOM.equals(state.dungeonRoomId));
+    }
+
+    private static void collectGold(State state, List<RewardGrant> rewards) {
+        if (!goldVisible(state)) { return; }
+        // 고정 참가자 순서로 하나만 판정한다. 클라이언트는 수령자나 지급량을 지정하지 않는다.
+        for (Fighter fighter : state.fighters.values()) {
+            if (fighter.hp == 0) { continue; }
+            int closestX = Math.clamp(MvpGameRules.GOLD_X, fighter.x, fighter.x + MvpGameRules.PLAYER_SIZE);
+            int closestY = Math.clamp(MvpGameRules.GOLD_Y, fighter.y, fighter.y + MvpGameRules.PLAYER_SIZE);
+            if (Math.hypot(closestX - MvpGameRules.GOLD_X, closestY - MvpGameRules.GOLD_Y)
+                    <= MvpGameRules.GOLD_RADIUS) {
+                state.goldCollected = true;
+                rewards.add(new RewardGrant("stage-" + state.stageId + "-gold", fighter.id,
+                        MvpGameRules.TEST_GOLD, Map.of()));
+                return;
+            }
+        }
     }
 
     private static void clearStage(State state, List<GameDomainEvent> events) {
