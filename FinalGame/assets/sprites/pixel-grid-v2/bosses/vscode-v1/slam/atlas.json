@@ -1,0 +1,83 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-cable-slam-front",
+  "facing": "front",
+  "frameWidth": 144,
+  "frameHeight": 144,
+  "columns": 7,
+  "rows": 1,
+  "frames": 7,
+  "totalDurationMs": 1280,
+  "loop": false,
+  "anchor": [
+    72,
+    132
+  ],
+  "impactFrame": 4,
+  "impactAtMs": 800,
+  "impactPoint": [
+    119,
+    127
+  ],
+  "source": "../source/idle-front.grid.txt",
+  "sheet": "slam-front-sheet.png",
+  "preview": "slam-front-preview.gif",
+  "previewScale": 3,
+  "poses": [
+    {"phase": "lift", "source": "source/front-0.grid.txt", "durationMs": 160},
+    {"phase": "raise", "source": "source/front-1.grid.txt", "durationMs": 180},
+    {"phase": "windup", "source": "source/front-2.grid.txt", "durationMs": 200},
+    {"phase": "ready", "source": "source/front-3.grid.txt", "durationMs": 260},
+    {"phase": "impact", "source": "source/front-4.grid.txt", "durationMs": 80},
+    {"phase": "rebound", "source": "source/front-5.grid.txt", "durationMs": 200},
+    {"phase": "recover", "source": "source/front-6.grid.txt", "durationMs": 200}
+  ],
+  "effect": {
+    "file": "slam-impact.png",
+    "source": "source/impact.grid.txt",
+    "width": 32,
+    "height": 32,
+    "anchor": [
+      16,
+      21
+    ]
+  },
+  "groundEffects": {
+    "frameWidth": 56,
+    "frameHeight": 64,
+    "anchor": [28, 34],
+    "footprint": {
+      "shape": "circle",
+      "radius": 24
+    },
+    "warning": {
+      "sheet": "slam-warning-sheet.png",
+      "startAtMs": 0,
+      "frameDurationMs": 400,
+      "source": ["source/warning-0.grid.txt", "source/warning-1.grid.txt"]
+    },
+    "shockwave": {
+      "sheet": "slam-shockwave-sheet.png",
+      "startAtMs": 800,
+      "frameDurationMs": 80,
+      "source": [
+        "source/shockwave-0.grid.txt",
+        "source/shockwave-1.grid.txt",
+        "source/shockwave-2.grid.txt",
+        "source/shockwave-3.grid.txt",
+        "source/shockwave-4.grid.txt",
+        "source/shockwave-5.grid.txt"
+      ]
+    }
+  },
+  "previewScene": {
+    "size": [
+      192,
+      168
+    ],
+    "bodyOffset": [
+      16,
+      4
+    ]
+  }
+}

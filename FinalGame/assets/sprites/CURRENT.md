@@ -17,6 +17,11 @@
 - 클로드 보스 정면 대기 시안: `pixel-grid-v2/bosses/claude-v1/` (128×128·20색 투명 PNG, 원본 픽셀 격자·8배 확대·플레이어와 같은 배율 비교)
 - VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - VS Code 보스 정면 걷기는 `pixel-grid-v2/bosses/vscode-v1/walk/`에 있습니다. 144×144 프레임 16장, 1.76초 반복, 투명 PNG 시트와 GIF를 제공합니다.
+- VS Code 보스 정면 오류탄 공격은 `pixel-grid-v2/bosses/vscode-v1/attack/`에 있습니다. 144×144 프레임 7장과 24×24 투사체, 발사 좌표를 제공합니다.
+- VS Code 보스 케이블 내려찍기는 `pixel-grid-v2/bosses/vscode-v1/slam/`에 있습니다. 144×144 정면 프레임 7장, 32×32 타격 효과, 56×64 원형 바닥 예고 2장과 폭발 충격파 6장을 제공합니다.
+- VS Code 보스 케이블 가로 휘두르기는 `pixel-grid-v2/bosses/vscode-v1/sweep/`에 있습니다. 144×144 정면 프레임 7장, 전방 바닥 예고 2장과 충격파 3장, 32×32 타격 스파크를 제공합니다.
+- VS Code 보스 정면 피격은 `pixel-grid-v2/bosses/vscode-v1/hit/`에 있습니다. 모니터 점멸을 담은 144×144 투명 프레임 3장, 180ms 재생, 스프라이트 시트와 GIF를 제공합니다.
+- VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.
 - 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
 - 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (게시된 이미지·모션과 간단 설명)
 - 팀 문서: [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit?usp=drivesdk)

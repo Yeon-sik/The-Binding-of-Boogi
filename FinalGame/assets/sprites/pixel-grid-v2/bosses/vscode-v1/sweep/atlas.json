@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-cable-sweep-front",
+  "facing": "front",
+  "frameWidth": 144,
+  "frameHeight": 144,
+  "columns": 7,
+  "rows": 1,
+  "frames": 7,
+  "totalDurationMs": 1280,
+  "loop": false,
+  "anchor": [
+    72,
+    132
+  ],
+  "impactFrame": 4,
+  "impactAtMs": 800,
+  "impactPoint": [
+    123,
+    115
+  ],
+  "source": "../source/idle-front.grid.txt",
+  "sheet": "sweep-front-sheet.png",
+  "preview": "sweep-front-preview.gif",
+  "previewScale": 3,
+  "poses": [
+    {
+      "phase": "brace",
+      "source": "source/front-0.grid.txt",
+      "durationMs": 160
+    },
+    {
+      "phase": "extend",
+      "source": "source/front-1.grid.txt",
+      "durationMs": 180
+    },
+    {
+      "phase": "windup",
+      "source": "source/front-2.grid.txt",
+      "durationMs": 200
+    },
+    {
+      "phase": "ready",
+      "source": "source/front-3.grid.txt",
+      "durationMs": 260
+    },
+    {
+      "phase": "impact",
+      "source": "source/front-4.grid.txt",
+      "durationMs": 80
+    },
+    {
+      "phase": "retract",
+      "source": "source/front-5.grid.txt",
+      "durationMs": 200
+    },
+    {
+      "phase": "recover",
+      "source": "source/front-6.grid.txt",
+      "durationMs": 200
+    }
+  ],
+  "effect": {
+    "file": "sweep-flash.png",
+    "source": "source/flash.grid.txt",
+    "width": 32,
+    "height": 32,
+    "anchor": [
+      12,
+      17
+    ]
+  },
+  "groundEffects": {
+    "point": [
+      72,
+      127
+    ],
+    "frameWidth": 168,
+    "frameHeight": 88,
+    "anchor": [
+      84,
+      18
+    ],
+    "warning": {
+      "sheet": "sweep-warning-sheet.png",
+      "startAtMs": 0,
+      "frameDurationMs": 400,
+      "source": [
+        "source/warning-0.grid.txt",
+        "source/warning-1.grid.txt"
+      ]
+    },
+    "trail": {
+      "sheet": "sweep-trail-sheet.png",
+      "startAtMs": 800,
+      "frameDurationMs": 160,
+      "source": [
+        "source/trail-0.grid.txt",
+        "source/trail-1.grid.txt",
+        "source/trail-2.grid.txt"
+      ]
+    }
+  },
+  "previewScene": {
+    "size": [
+      192,
+      216
+    ],
+    "bodyOffset": [
+      24,
+      4
+    ]
+  }
+}

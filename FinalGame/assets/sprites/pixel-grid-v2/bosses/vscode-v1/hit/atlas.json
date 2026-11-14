@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-hit-front",
+  "facing": "front",
+  "frameWidth": 144,
+  "frameHeight": 144,
+  "columns": 3,
+  "rows": 1,
+  "frames": 3,
+  "totalDurationMs": 180,
+  "loop": false,
+  "anchor": [
+    72,
+    132
+  ],
+  "source": "../source/idle-front.grid.txt",
+  "sheet": "hit-front-sheet.png",
+  "preview": "hit-front-preview.gif",
+  "previewScale": 3,
+  "poses": [
+    {
+      "phase": "flash",
+      "source": "source/front-0.grid.txt",
+      "durationMs": 60
+    },
+    {
+      "phase": "dim",
+      "source": "source/front-1.grid.txt",
+      "durationMs": 60
+    },
+    {
+      "phase": "recover",
+      "source": "source/front-2.grid.txt",
+      "durationMs": 60
+    }
+  ],
+  "previewScene": {
+    "size": [
+      144,
+      144
+    ],
+    "bodyOffset": [
+      0,
+      0
+    ],
+    "idleHoldMs": 720
+  }
+}
