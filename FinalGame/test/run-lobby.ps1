@@ -10,4 +10,4 @@ $testArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.enco
 if ($Preview) { $testArgs += '--preview' }
 Write-Output "Lobby artifacts: $testBuild"
 & (Join-Path $testJdk 'bin/java.exe') @testArgs
-if ($LASTEXITCODE -ne 0) { throw 'V6 client acceptance test failed.' }
+if ($LASTEXITCODE -ne 0) { throw 'V7 client acceptance test failed.' }

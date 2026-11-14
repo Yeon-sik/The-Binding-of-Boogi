@@ -1,3 +1,4 @@
+import java.awt.AlphaComposite;
 import java.awt.BorderLayout;
 import java.awt.CardLayout;
 import java.awt.Color;
@@ -18,6 +19,7 @@ import java.awt.event.WindowEvent;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.ThreadLocalRandom;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
@@ -39,20 +41,28 @@ import javax.swing.event.DocumentListener;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 
-/** 타이틀·로그인·방 목록·대기실을 서버가 확정한 v6 상태에 연결한다. */
+/** 타이틀·로그인·방 목록·대기실을 서버가 확정한 상태에 연결한다. */
 public final class RoomClientPanel extends JPanel {
     private static final long serialVersionUID = 1L;
     private static final Color ERROR = new Color(0xFFB6BA);
+    private static final int FRAME_DELAY_MS = 16;
+    private static final long FADE_OUT_NANOS = 700_000_000L;
+    private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
+    private static final long FADE_IN_NANOS = 850_000_000L;
 
     private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
+    private enum GameEntry { NONE, DARKENING, REVEALING }
 
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
-    private final transient Timer animation = new Timer(70, event -> content.repaint());
+    private final transient Timer animation = new Timer(50, event -> content.repaint());
+    private final transient Timer gameEntryTimer = new Timer(FRAME_DELAY_MS, event -> advanceGameEntry());
+    private final transient RoomMenuArt.LampAnimation lampAnimation =
+            new RoomMenuArt.LampAnimation(System.nanoTime(), ThreadLocalRandom.current());
     private final JTextArea status = new JTextArea(2, 1);
     private final JTextField hostField = field("serverHost");
     private final JTextField portField = field("serverPort");
@@ -86,6 +96,9 @@ public final class RoomClientPanel extends JPanel {
     private final MemberSlot selfSlot = new MemberSlot("나");
     private final MemberSlot teamSlot = new MemberSlot("팀원");
     private transient RoomClientSession.View current;
+    private GameEntry gameEntry = GameEntry.NONE;
+    private long entryPhaseStartedAt;
+    private float blackout;
     private Page activePage;
     private AuthAction recentAuth;
     private AuthAction authAfterConnect;
@@ -181,7 +194,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage paperPage(RoomMenuArt.Decorations decorations) {
-        return new RoomMenuArt.PaperPage(decorations, () -> current != null && !current.username().isEmpty());
+        return new RoomMenuArt.PaperPage(decorations, this::menuLamp);
     }
 
     private RoomMenuArt.PaperPage mainPage() {
@@ -208,7 +221,7 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage settingsPage() {
         var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
-        page.place(title("설정"), 76, 116, 140, 22);
+        page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 121, 140, 16);
         page.place(settingsDisconnect, 79, 157, 134, 23);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
         back.addActionListener(event -> showPage(Page.HOME));
@@ -325,6 +338,7 @@ public final class RoomClientPanel extends JPanel {
 
     private void showPage(Page page) {
         if (activePage == page) { return; }
+        if (page != Page.GAME) { clearGameEntry(); }
         if (activePage == Page.AUTH) {
             passwordField.setText("");
             authAfterConnect = null;
@@ -353,8 +367,84 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private void updateAnimation() {
-        if (isShowing() && activePage != Page.GAME) { animation.start(); }
+        if (isShowing() && activePage != Page.GAME && gameEntry == GameEntry.NONE) { animation.start(); }
         else { animation.stop(); }
+    }
+
+    private RoomMenuArt.Lamp menuLamp() {
+        long now = System.nanoTime();
+        if (gameEntry == GameEntry.DARKENING) {
+            long elapsed = now - entryPhaseStartedAt;
+            if (elapsed >= FADE_OUT_NANOS) { return RoomMenuArt.Lamp.OFF; }
+            if (elapsed >= FADE_OUT_NANOS - RoomMenuArt.LampAnimation.DIM_NANOS) { return RoomMenuArt.Lamp.DIM; }
+        }
+        return lampAnimation.frame(now);
+    }
+
+    private void updateMatchPage(boolean showGame) {
+        if (showGame && activePage != Page.GAME) {
+            if (gameEntry != GameEntry.NONE) { return; }
+            showPage(Page.LOBBY);
+            gameEntry = GameEntry.DARKENING;
+            entryPhaseStartedAt = System.nanoTime();
+            updateAnimation();
+            gameEntryTimer.start();
+            return;
+        }
+        if (!showGame) { clearGameEntry(); }
+        showPage(showGame ? Page.GAME : Page.LOBBY);
+    }
+
+    private void advanceGameEntry() {
+        long now = System.nanoTime();
+        long elapsed = now - entryPhaseStartedAt;
+        switch (gameEntry) {
+            case DARKENING -> {
+                blackout = easedProgress(elapsed, FADE_OUT_NANOS);
+                if (elapsed >= FADE_OUT_NANOS + BLACKOUT_HOLD_NANOS) {
+                    gameEntry = GameEntry.REVEALING;
+                    entryPhaseStartedAt = now;
+                    showPage(Page.GAME);
+                }
+            }
+            case REVEALING -> {
+                blackout = 1f - easedProgress(elapsed, FADE_IN_NANOS);
+                if (elapsed >= FADE_IN_NANOS) {
+                    clearGameEntry();
+                    focusActiveGame();
+                }
+            }
+            case NONE -> { return; }
+        }
+        repaint();
+    }
+
+    private static float easedProgress(long elapsed, long duration) {
+        float t = Math.clamp((float) elapsed / duration, 0f, 1f);
+        return t * t * (3f - 2f * t);
+    }
+
+    private void clearGameEntry() {
+        if (gameEntry == GameEntry.NONE) { return; }
+        gameEntry = GameEntry.NONE;
+        blackout = 0f;
+        gameEntryTimer.stop();
+        updateAnimation();
+        repaint();
+    }
+
+    @Override protected boolean isPaintingOrigin() { return gameEntry != GameEntry.NONE; }
+
+    @Override protected void paintChildren(Graphics graphics) {
+        super.paintChildren(graphics);
+        if (blackout <= 0f) { return; }
+        // Paint after the cards and controls so the whole client reaches black together.
+        Graphics2D overlay = (Graphics2D) graphics.create();
+        try {
+            overlay.setComposite(AlphaComposite.SrcOver.derive(blackout));
+            overlay.setColor(Color.BLACK);
+            overlay.fillRect(0, 0, getWidth(), getHeight());
+        } finally { overlay.dispose(); }
     }
 
     private void connect() {
@@ -391,6 +481,7 @@ public final class RoomClientPanel extends JPanel {
     private void render(RoomClientSession.View view) {
         RoomClientSession.Stage previous = current == null ? null : current.stage();
         List<RoomCodec.RoomInfo> previousRooms = current == null ? null : current.rooms();
+        lampAnimation.setOn(!view.username().isEmpty(), System.nanoTime());
         current = view;
         boolean idle = !view.busy();
         boolean disconnected = view.stage() == RoomClientSession.Stage.DISCONNECTED;
@@ -412,12 +503,13 @@ public final class RoomClientPanel extends JPanel {
         leaveGameButton.setEnabled(idle);
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
+        updateGameScreen(view);
 
         if (view.stage() == RoomClientSession.Stage.LOBBY) {
             boolean playing = gameScreen != null && view.lobby() != null && view.lobby().phase() == LobbySnapshot.Phase.PLAYING
                     && view.game() != null && !view.game().game().phase().terminal();
             if (!playing || activePage != Page.GAME) { renderLobby(view); }
-            showPage(playing ? Page.GAME : Page.LOBBY);
+            updateMatchPage(playing);
         } else if (previous != null && previous != view.stage()) {
             switch (view.stage()) {
                 case DISCONNECTED -> { if (activePage != Page.CONNECTION) { showPage(Page.AUTH); } }
@@ -428,7 +520,6 @@ public final class RoomClientPanel extends JPanel {
             }
         }
         renderStatus(view);
-        updateGameScreen(view);
         if (view.stage() == RoomClientSession.Stage.AUTH && authAfterConnect != null) {
             AuthAction action = authAfterConnect;
             authAfterConnect = null;
@@ -461,10 +552,12 @@ public final class RoomClientPanel extends JPanel {
     }
 
     void focusActiveGame() {
-        if (gameScreen != null && gameScreen.component().isShowing()) {
+        if (acceptsGameInput() && gameScreen != null && gameScreen.component().isShowing()) {
             gameScreen.component().requestFocusInWindow();
         }
     }
+
+    boolean acceptsGameInput() { return activePage == Page.GAME && gameEntry == GameEntry.NONE; }
 
     private void renderLobby(RoomClientSession.View view) {
         lobbyTitle.setText(view.roomId() + " 대기실");
@@ -505,7 +598,7 @@ public final class RoomClientPanel extends JPanel {
         }
         if (view.roomId() != null && screenRoom == null) {
             screenRoom = view.roomId();
-            gameScreen.enterRoom(view.selfPlayerId(), session::sendInput);
+            gameScreen.enterRoom(view.selfPlayerId(), input -> acceptsGameInput() && session.sendInput(input));
         }
         if (view.lobby() != null && !view.lobby().equals(screenLobby)) {
             screenLobby = view.lobby(); gameScreen.showLobby(screenLobby);
