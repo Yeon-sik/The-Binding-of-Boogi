@@ -232,21 +232,6 @@ public static class BoogiPixelGridV2 {
         bitmap.SetPixel(left + 1, top + 1, Palette[5]);
     }
 
-    static void ClearFaceDetailArea(Bitmap bitmap, int left, int top, int width, int height) {
-        for (int y = top; y < top + height; y++) {
-            int skinLeft = bitmap.Width, skinRight = -1;
-            for (int x = 0; x < bitmap.Width; x++) {
-                Color c = bitmap.GetPixel(x, y);
-                if (c.A == 255 && (c.ToArgb() == Palette[5].ToArgb() || c.ToArgb() == Palette[6].ToArgb())) {
-                    skinLeft = Math.Min(skinLeft, x); skinRight = Math.Max(skinRight, x);
-                }
-            }
-            // Facial cleanup must never paint across the hood rim or the outer face contour.
-            for (int x = Math.Max(left, skinLeft); x < Math.Min(left + width, skinRight + 1); x++)
-                bitmap.SetPixel(x, y, Palette[5]);
-        }
-    }
-
     static bool IsInk(Color c) { return c.A == 255 && c.ToArgb() == Palette[0].ToArgb(); }
 
     static void RefineOutline(Bitmap bitmap, string label) {
@@ -372,41 +357,6 @@ public static class BoogiPixelGridV2 {
                     character.SetPixel(x, y, c);
                 }
             }
-        }
-    }
-
-    static Rectangle VisibleBounds(Bitmap bitmap) {
-        int left = bitmap.Width, right = -1, top = bitmap.Height, bottom = -1;
-        for (int y = 0; y < bitmap.Height; y++) for (int x = 0; x < bitmap.Width; x++)
-            if (bitmap.GetPixel(x, y).A == 255) {
-                left = Math.Min(left, x); right = Math.Max(right, x);
-                top = Math.Min(top, y); bottom = Math.Max(bottom, y);
-            }
-        if (right < left) throw new InvalidDataException("Empty animation frame");
-        return Rectangle.FromLTRB(left, top, right + 1, bottom + 1);
-    }
-
-    static void CleanSpecks(Bitmap bitmap) {
-        int w = bitmap.Width, h = bitmap.Height;
-        var visited = new bool[w * h];
-        var component = new int[w * h];
-        for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
-            int start = y * w + x;
-            if (visited[start] || bitmap.GetPixel(x, y).A == 0) continue;
-            int head = 0, tail = 1;
-            component[0] = start; visited[start] = true;
-            while (head < tail) {
-                int p = component[head++], px = p % w, py = p / w;
-                for (int sy = -1; sy <= 1; sy++) for (int sx = -1; sx <= 1; sx++) {
-                    int xx = px + sx, yy = py + sy;
-                    if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
-                    int next = yy * w + xx;
-                    if (!visited[next] && bitmap.GetPixel(xx, yy).A == 255) {
-                        visited[next] = true; component[tail++] = next;
-                    }
-                }
-            }
-            if (tail < 3) for (int i = 0; i < tail; i++) bitmap.SetPixel(component[i] % w, component[i] / w, Color.Transparent);
         }
     }
 

@@ -21,9 +21,6 @@ public final class RoomRuntime<S> {
     public record MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events,
                               List<RewardGrant> rewards) {
         public MatchUpdate { events = List.copyOf(events); rewards = List.copyOf(rewards); }
-        public MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events) {
-            this(matchId, snapshot, events, List.of());
-        }
     }
 
     /** 확정 이벤트와 스냅샷을 같은 처리 결과로 전달한다. 송신부는 이 방의 세션에만 배포한다. */
