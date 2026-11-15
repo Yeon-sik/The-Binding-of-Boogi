@@ -107,8 +107,6 @@ public final class RoomClientPanel extends JPanel {
     private transient LobbySnapshot screenLobby;
     private transient VerifiedSnapshot screenGame;
 
-    public RoomClientPanel(String host, int port, String fingerprint) { this(host, port, fingerprint, null); }
-
     public RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen) {
         this(host, port, fingerprint, gameScreen, RoomCodec.DUNGEON_VERSION);
     }

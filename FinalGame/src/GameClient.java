@@ -262,10 +262,6 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         }
     }
 
-    static JFrame createRoomWindow(String host, int port, String fingerprint) {
-        return createRoomWindow(host, port, fingerprint, RoomCodec.DUNGEON_VERSION);
-    }
-
     static JFrame createRoomWindow(String host, int port, String fingerprint, String version) {
         RoomClientPanel panel = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen(), version);
         JFrame window = new JFrame("The Binding of Boogi");

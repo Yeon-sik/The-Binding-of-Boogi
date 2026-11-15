@@ -10,22 +10,10 @@ public static class SangchiNativePartsV5 {
         public Grid(){for(int y=0;y<64;y++)for(int x=0;x<64;x++)P[x,y]='.';}
         public void Dot(int x,int y,char c){if(x<2||x>61||y<2||y>61)throw new Exception("Part outside safe canvas");P[x,y]=c;}
         public void Rect(int x,int y,int w,int h,char c){for(int j=0;j<h;j++)for(int i=0;i<w;i++)Dot(x+i,y+j,c);}
-        public void Shade(int x,int y,int w,int h,char c){for(int j=0;j<h;j++)for(int i=0;i<w;i++)if(P[x+i,y+j]!='.')Dot(x+i,y+j,c);}
         public void Stamp(int x,int y,params string[] rows){for(int j=0;j<rows.Length;j++)for(int i=0;i<rows[j].Length;i++)if(rows[j][i]!='.')Dot(x+i,y+j,rows[j][i]);}
         // Surface-only paint: never adds opaque cells or changes the accepted anatomy.
         public void Mask(int x,int y,params string[] rows){for(int j=0;j<rows.Length;j++)for(int i=0;i<rows[j].Length;i++)if(rows[j][i]!='.'&&P[x+i,y+j]!='.')Dot(x+i,y+j,rows[j][i]);}
         public void Rows(int x,int y,int[] edges,char c){for(int j=0;j<edges.Length/2;j++)for(int i=edges[j*2];i<=edges[j*2+1];i++)Dot(x+i,y+j,c);}
-        public void Limb(int ax,int ay,int bx,int by,int cx,int cy,int width,char c){
-            var part=new Grid();part.Line(ax,ay,bx,by,width,c);part.Line(bx,by,cx,cy,width,c);
-            for(int y=2;y<62;y++)for(int x=2;x<62;x++)if(part.P[x,y]!='.'){
-                char tone=c;
-                if(width==3&&(part.P[x-1,y]=='.'||part.P[x,y-1]=='.'))tone='e';
-                if(y>ay+2&&(part.P[x+1,y]=='.'||part.P[x,y+1]=='.'))tone=width==3?'E':'c';
-                if(y>ay+4&&part.P[x+1,y]=='.'&&part.P[x,y+1]=='.')tone='c';
-                Dot(x,y,tone);
-            }
-        }
-        public void Paw(int x,int y,bool near){Rect(x,y,4,1,near?'E':'c');if(near){Dot(x+1,y,'o');Dot(x+2,y,'E');}else Dot(x+1,y,'E');}
         public Grid ContourDepth(){
             var q=new Grid();for(int y=2;y<62;y++)for(int x=2;x<62;x++){
                 char c=P[x,y];if(c=='.')continue;
