@@ -18,7 +18,7 @@
 - VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - VS Code 보스 정면 걷기는 `pixel-grid-v2/bosses/vscode-v1/walk/`에 있습니다. 144×144 프레임 16장, 1.76초 반복, 투명 PNG 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 오류탄 공격은 `pixel-grid-v2/bosses/vscode-v1/attack/`에 있습니다. 144×144 프레임 7장과 24×24 투사체, 발사 좌표를 제공합니다.
-- VS Code 보스 케이블 내려찍기는 `pixel-grid-v2/bosses/vscode-v1/slam/`에 있습니다. 144×144 정면 프레임 7장, 32×32 타격 효과, 56×64 원형 바닥 예고 2장과 폭발 충격파 6장을 제공합니다.
+- [VS Code 보스 케이블 내려찍기](pixel-grid-v2/bosses/vscode-v1/README.md#정면-케이블-내려찍기)는 갈고리가 닿은 지점에서 상하좌우 중 한 방향으로 부채꼴 파동이 번집니다. 56×64 바닥 예고·충격파 시트, 네 방향의 배치 정보, GIF를 제공합니다.
 - VS Code 보스 케이블 가로 휘두르기는 `pixel-grid-v2/bosses/vscode-v1/sweep/`에 있습니다. 144×144 정면 프레임 7장, 전방 바닥 예고 2장과 충격파 3장, 32×32 타격 스파크를 제공합니다.
 - VS Code 보스 정면 피격은 `pixel-grid-v2/bosses/vscode-v1/hit/`에 있습니다. 모니터 점멸을 담은 144×144 투명 프레임 3장, 180ms 재생, 스프라이트 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.

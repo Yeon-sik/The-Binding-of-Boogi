@@ -46,10 +46,17 @@
 
 캐릭터 시트는 `slam/source/front-*.grid.txt`에서 출력합니다. 타격 효과는 `slam/source/impact.grid.txt`에서 출력한 32×32 투명 PNG이며, 타격 좌표에 효과 기준점 `(16, 21)`을 맞춥니다. [스프라이트 시트](slam/slam-front-sheet.png) · [공격 GIF](slam/slam-front-preview.gif) · [타격 효과](slam/slam-impact.png) · [아틀라스](slam/atlas.json)
 
-바닥 예고는 폭발 지점마다 반경 24px인 원을 400ms씩 2프레임으로 표시합니다. 중심 섬광과 파편이 먼저 터지고, 붉은 고리가 반경 8px에서 24px까지 퍼진 뒤 끊어지며 사라집니다. 충격파 6프레임은 80ms씩 재생합니다. 두 시트는 56×64 투명 프레임을 가로로 배치합니다. 각 폭발 지점에 기준점 `(28, 34)`를 맞춰 같은 시트를 반복 배치할 수 있습니다. [바닥 예고 시트](slam/slam-warning-sheet.png) · [충격파 시트](slam/slam-shockwave-sheet.png)
+위·왼쪽 파동에는 왼쪽 갈고리의 타격점 `(24, 127)`을, 아래·오른쪽 파동에는 오른쪽 갈고리의 타격점 `(119, 127)`을 씁니다. 왼팔 자세는 원본과 같은 7프레임 타이밍과 발밑 기준점을 사용합니다. [왼팔 스프라이트 시트](slam/slam-left-arm-sheet.png)
+
+바닥 예고는 각 폭발 지점에 반경 24픽셀의 원을 400ms씩 2프레임으로 표시합니다. 중심 섬광과 파편이 솟은 뒤 두 겹의 붉은 고리가 반경 8픽셀에서 24픽셀까지 퍼지며 사라집니다. 충격파 6프레임은 80ms씩 재생합니다. 두 시트는 56×64 투명 프레임을 가로로 배치합니다. 각 폭발 지점에 기준점 `(28, 34)`를 맞춥니다. [바닥 예고 시트](slam/slam-warning-sheet.png) · [충격파 시트](slam/slam-shockwave-sheet.png)
+
+갈고리가 닿은 지점에서 선택한 방향으로 원형 파동이 부채꼴로 퍼집니다. 상·하·좌·우마다 바닥 예고와 파동의 위치가 일치합니다. 중심이 먼저 터지고, 바깥쪽으로 3곳·5곳·7곳이 100ms 간격으로 차례로 터집니다. [4방향 파동 GIF](slam/patterns/slam-wave-patterns-preview.gif) · [배치 아틀라스](slam/patterns/atlas.json)
+
+아틀라스의 `variantByDirection`은 방향별 내려찍기 자세와 타격점(`impactPoint`)을 선택합니다. `patterns.fan`은 화면 아래쪽(`aim: [0, 1]`)을 향한 원본 배치입니다. 선택한 방향 벡터가 `(ux, uy)`이면 각 변위 `(dx, dy)`를 `(dx × uy + dy × ux, dy × uy − dx × ux)`로 돌린 뒤 타격점에 더합니다. 그 좌표에 예고, 파동, 판정 원을 함께 배치합니다. `delayMs`는 타격 순간부터 잽니다. Python과 Pillow가 있는 환경에서는 아래 명령으로 개별 시트와 4방향 GIF를 내보낼 수 있습니다.
 
 ```powershell
 .\attack\export-attack.ps1 -Slam
+python slam/patterns/export-patterns.py
 ```
 
 ## 정면 케이블 가로 휘두르기

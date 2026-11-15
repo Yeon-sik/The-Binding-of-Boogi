@@ -381,6 +381,25 @@ public sealed class ExportVSCodeAttack
         SavePng(path, sheet, width, cell[1], palette);
     }
 
+    private static void ValidateImpact(byte[] actor, int[] point)
+    {
+        if (point.Length != 2 || point[0] < 4 || point[0] >= FrameSize - 4 ||
+            point[1] < 4 || point[1] >= FrameSize - 4)
+            throw new InvalidDataException("The contact point leaves the frame padding.");
+        if (actor[point[1] * FrameSize + point[0]] == 0)
+            throw new InvalidDataException("The claw misses the impact point.");
+    }
+
+    public static void RunGroundVariant(string idlePath, string[] framePaths, string sheetPath,
+        string symbols, int[] rgb, int impactFrame, int[] point)
+    {
+        var export = new ExportVSCodeAttack(symbols);
+        byte[][] actors = export.ReadActors(idlePath, framePaths);
+        ValidateImpact(actors[impactFrame], point);
+        SaveStrip(sheetPath, actors, new[] { FrameSize, FrameSize }, PreviewPalette(rgb));
+        Console.WriteLine("PASS: Ground variant poses, outlines, planted feet, and claw contact.");
+    }
+
     public static void RunGroundAttack(string idlePath, string[] framePaths, string effectGrid, string sheetPath,
         string effectPath, string previewPath, string symbols, int[] rgb, int impactFrame, int[] point,
         int[] anchor, int[] frameDurations, int scale, int[] size, int[] body,
@@ -388,13 +407,11 @@ public sealed class ExportVSCodeAttack
     {
         const int effectSize = 32;
         if (symbols.Length != rgb.Length || rgb.Length > 30 || scale < 1 ||
-            point.Length != 2 || floorPoint.Length != 2 || floorPoint[1] != Ground ||
-            point[0] < 4 || point[0] >= FrameSize - 4 || point[1] < 4 || point[1] >= FrameSize - 4)
+            floorPoint.Length != 2 || floorPoint[1] != Ground)
             throw new InvalidDataException("Invalid ground attack palette, scale, or contact point.");
         var export = new ExportVSCodeAttack(symbols);
         byte[][] actors = export.ReadActors(idlePath, framePaths);
-        if (actors[impactFrame][point[1] * FrameSize + point[0]] == 0)
-            throw new InvalidDataException("The claw misses the impact point.");
+        ValidateImpact(actors[impactFrame], point);
         byte[] effect = export.ReadOverlay(effectGrid, effectSize, effectSize);
         byte[][] warningFrames = export.ReadStrip(warning, groundCell);
         byte[][] recoveryFrames = export.ReadStrip(recovery, groundCell);
@@ -487,6 +504,19 @@ if ($groundAttack) {
         [int[]]@($ground.frameWidth, $ground.frameHeight), [int[]]$ground.anchor, [int[]]$floorPoint,
         (New-GroundStrip $warning), (New-GroundStrip $recovery)
     )
+    if ($Slam -and $null -ne $attack.variants) {
+        foreach ($entry in $attack.variants.PSObject.Properties) {
+            $variant = $entry.Value
+            if ($variant.poseSources.Count -ne $attack.frames -or $variant.impactPoint[1] -ne $floorPoint[1]) {
+                throw 'Slam variants must share the original timing and ground height.'
+            }
+            $variantPaths = [string[]]@($variant.poseSources | ForEach-Object { Join-Path $folder $_ })
+            [ExportVSCodeAttack]::RunGroundVariant(
+                (Join-Path $folder $attack.source), $variantPaths, (Join-Path $folder $variant.sheet),
+                $symbols, $rgb, $attack.impactFrame, [int[]]$variant.impactPoint
+            )
+        }
+    }
     return
 }
 [ExportVSCodeAttack]::RunShot(

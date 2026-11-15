@@ -32,6 +32,21 @@
     {"phase": "rebound", "source": "source/front-5.grid.txt", "durationMs": 200},
     {"phase": "recover", "source": "source/front-6.grid.txt", "durationMs": 200}
   ],
+  "variants": {
+    "leftArm": {
+      "sheet": "slam-left-arm-sheet.png",
+      "impactPoint": [24, 127],
+      "poseSources": [
+        "source/left-0.grid.txt",
+        "source/left-1.grid.txt",
+        "source/left-2.grid.txt",
+        "source/left-3.grid.txt",
+        "source/left-4.grid.txt",
+        "source/left-5.grid.txt",
+        "source/front-6.grid.txt"
+      ]
+    }
+  },
   "effect": {
     "file": "slam-impact.png",
     "source": "source/impact.grid.txt",
@@ -46,6 +61,7 @@
     "frameWidth": 56,
     "frameHeight": 64,
     "anchor": [28, 34],
+    "patternAtlas": "patterns/atlas.json",
     "footprint": {
       "shape": "circle",
       "radius": 24
