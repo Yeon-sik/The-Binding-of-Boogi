@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-flinch-front",
+  "facing": "front",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "columns": 3,
+  "rows": 1,
+  "frames": 3,
+  "anchor": [64, 132],
+  "loop": false,
+  "totalDurationMs": 180,
+  "hoverAtlas": "../hover/atlas.json",
+  "sheet": "hit-front-sheet.png",
+  "preview": "hit-front-preview.gif",
+  "previewScene": {"scale": 3, "idleHoldMs": 700},
+  "poses": [
+    {"phase": "impact", "durationMs": 50, "hoverFrame": 12, "y": 1, "headLift": 3},
+    {"phase": "settle", "durationMs": 60, "hoverFrame": 13, "y": 1, "headLift": 0},
+    {"phase": "recover", "durationMs": 70, "hoverFrame": 12, "y": 0, "headLift": 0}
+  ]
+}

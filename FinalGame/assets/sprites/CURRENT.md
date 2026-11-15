@@ -15,6 +15,11 @@
 - 뒤틀린 흰 닭 4방향 걷기: `pixel-grid-v2/friends-monsters-v1/white-chicken-walk-v2/` (초기 콘셉트의 좁은 머리·긴 목·봉합 눈과 흐린 눈, 깃털 보강·날개 윤곽 다듬기, 64×64×4방향×4프레임, 520ms·PNG 시트·GIF)
 - 시든 상찌 네 발 질주: `pixel-grid-v2/friends-monsters-v1/sangchi-run-v5/` (64×64×4방향×4프레임, 쥐처럼 웅크린 등·낮은 머리·접힌 짧은 다리, 320ms·PNG 시트·GIF)
 - 클로드 보스 정면 대기 시안: `pixel-grid-v2/bosses/claude-v1/` (128×128·20색 투명 PNG, 원본 픽셀 격자·8배 확대·플레이어와 같은 배율 비교)
+- 클로드 보스 정면 부유와 좌우 이동은 `pixel-grid-v2/bosses/claude-v1/hover/`와 `glide/`에 있습니다. 128×144 투명 프레임으로 부유와 좌우 이동을 각각 16장씩 재생하며, 망토의 종이 일곱 장이 따로 펄럭입니다.
+- [클로드 보스 정면 쪽지 공격](pixel-grid-v2/bosses/claude-v1/README.md#정면-쪽지-세-갈래-공격)은 양손을 모았다 펼쳐 쪽지를 세 갈래로 날립니다. 128×144 프레임 9장과 예고 시트, 24×18 투사체를 제공합니다.
+- [클로드 보스 외눈 광선](pixel-grid-v2/bosses/claude-v1/README.md#4방향-조준)은 정면에서 고개를 돌려 네 방향으로 조준합니다. 방향별 128×144 프레임 12장과 광선·예고 시트, 프레임별 눈 좌표를 제공합니다.
+- [클로드 보스 양손 내려찍기](pixel-grid-v2/bosses/claude-v1/README.md#양손-내려찍기)는 두 주먹 사이를 중심으로 `X` 또는 `+` 모양으로 원형 파동이 퍼집니다. 보스 128×144 프레임 12장과 작은 파동 시트, 배치 좌표를 제공합니다.
+- [클로드 보스 정면 피격](pixel-grid-v2/bosses/claude-v1/README.md#정면-피격)은 외눈이 번쩍이고 별 머리가 짧게 들렸다 돌아오는 128×144 프레임 3장을 180ms 동안 표시합니다.
 - VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - VS Code 보스 정면 걷기는 `pixel-grid-v2/bosses/vscode-v1/walk/`에 있습니다. 144×144 프레임 16장, 1.76초 반복, 투명 PNG 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 오류탄 공격은 `pixel-grid-v2/bosses/vscode-v1/attack/`에 있습니다. 144×144 프레임 7장과 24×24 투사체, 발사 좌표를 제공합니다.
