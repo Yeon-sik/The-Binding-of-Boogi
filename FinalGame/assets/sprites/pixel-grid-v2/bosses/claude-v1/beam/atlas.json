@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-eye-beam-front",
+  "facing": "front",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "columns": 4,
+  "rows": 3,
+  "frames": 12,
+  "anchor": [64, 132],
+  "loop": false,
+  "totalDurationMs": 1710,
+  "hoverAtlas": "../hover/atlas.json",
+  "sheet": "beam-front-sheet.png",
+  "preview": "beam-front-preview.gif",
+  "directionalAtlas": "beam-4dir-atlas.json",
+  "warning": {
+    "firstFrame": 2,
+    "lastFrame": 4,
+    "startAtMs": 260,
+    "durationMs": 510,
+    "halfWidth": 18
+  },
+  "beam": {
+    "firstFrame": 5,
+    "lastFrame": 8,
+    "startAtMs": 770,
+    "durationMs": 420,
+    "aim": [0, 1],
+    "endY": 235,
+    "halfWidth": 18,
+    "openingLength": 92
+  },
+  "effects": {
+    "sheet": "beam-effects-sheet.png",
+    "frameWidth": 72,
+    "frameHeight": 224,
+    "anchor": [36, 15]
+  },
+  "previewScene": {
+    "size": [160, 256],
+    "bodyOffset": [16, 6],
+    "shadow": [80, 146],
+    "holdMs": 390
+  },
+  "poses": [
+    {"phase": "hover", "durationMs": 120, "hoverFrame": 12, "y": 0, "eye": 0, "origin": [63, 42]},
+    {"phase": "lift", "durationMs": 140, "hoverFrame": 13, "y": -3, "headLift": 1, "eye": 1, "origin": [63, 38]},
+    {"phase": "warn", "durationMs": 160, "hoverFrame": 14, "y": -5, "headLift": 2, "eye": 2, "origin": [63, 35]},
+    {"phase": "charge", "durationMs": 170, "hoverFrame": 15, "y": -5, "headLift": 3, "eye": 3, "origin": [63, 34]},
+    {"phase": "lock", "durationMs": 180, "hoverFrame": 0, "y": -5, "headLift": 3, "eye": 4, "origin": [63, 34]},
+    {"phase": "release", "durationMs": 50, "hoverFrame": 3, "y": 3, "eye": 4, "origin": [63, 45]},
+    {"phase": "beam", "durationMs": 100, "hoverFrame": 6, "y": 4, "eye": 4, "origin": [63, 46]},
+    {"phase": "beam", "durationMs": 140, "hoverFrame": 7, "y": 2, "eye": 4, "origin": [63, 44]},
+    {"phase": "beam", "durationMs": 130, "hoverFrame": 8, "y": 1, "eye": 4, "origin": [63, 43]},
+    {"phase": "fade", "durationMs": 100, "hoverFrame": 9, "y": 1, "eye": 2, "origin": [63, 43]},
+    {"phase": "lower", "durationMs": 140, "hoverFrame": 10, "y": 0, "eye": 1, "origin": [63, 42]},
+    {"phase": "recover", "durationMs": 280, "hoverFrame": 11, "y": 0, "eye": 0, "origin": [63, 42]}
+  ]
+}

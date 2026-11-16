@@ -1,0 +1,32 @@
+{
+  "schemaVersion": 1,
+  "id": "vscode-slam-wave-patterns",
+  "sourceAtlas": "../atlas.json",
+  "aim": [0, 1],
+  "directions": {
+    "up": [0, -1],
+    "down": [0, 1],
+    "left": [-1, 0],
+    "right": [1, 0]
+  },
+  "variantByDirection": {
+    "up": "leftArm",
+    "left": "leftArm"
+  },
+  "preview": "slam-wave-patterns-preview.gif",
+  "previewScene": {
+    "panelSize": [512, 424],
+    "panelColumns": 2,
+    "impactPosition": [303, 212],
+    "scale": 2,
+    "holdMs": 390
+  },
+  "patterns": {
+    "fan": [
+      {"delayMs": 0, "offsets": [[0, 0]]},
+      {"delayMs": 100, "offsets": [[-44, 37], [0, 58], [44, 37]]},
+      {"delayMs": 200, "offsets": [[-89, 75], [-49, 105], [0, 116], [49, 105], [89, 75]]},
+      {"delayMs": 300, "offsets": [[-133, 112], [-96, 145], [-50, 167], [0, 174], [50, 167], [96, 145], [133, 112]]}
+    ]
+  }
+}

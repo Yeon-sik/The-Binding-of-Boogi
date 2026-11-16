@@ -1,0 +1,338 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-eye-beam-4dir",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "columns": 4,
+  "rows": 12,
+  "framesPerDirection": 12,
+  "anchor": [
+    64,
+    132
+  ],
+  "loop": false,
+  "totalDurationMs": 1710,
+  "sheet": "beam-4dir-sheet.png",
+  "preview": "beam-4dir-preview.gif",
+  "poses": [
+    {
+      "phase": "hover",
+      "durationMs": 120
+    },
+    {
+      "phase": "lift",
+      "durationMs": 140
+    },
+    {
+      "phase": "warn",
+      "durationMs": 160
+    },
+    {
+      "phase": "charge",
+      "durationMs": 170
+    },
+    {
+      "phase": "lock",
+      "durationMs": 180
+    },
+    {
+      "phase": "release",
+      "durationMs": 50
+    },
+    {
+      "phase": "beam",
+      "durationMs": 100
+    },
+    {
+      "phase": "beam",
+      "durationMs": 140
+    },
+    {
+      "phase": "beam",
+      "durationMs": 130
+    },
+    {
+      "phase": "fade",
+      "durationMs": 100
+    },
+    {
+      "phase": "lower",
+      "durationMs": 140
+    },
+    {
+      "phase": "recover",
+      "durationMs": 280
+    }
+  ],
+  "warning": {
+    "firstFrame": 2,
+    "lastFrame": 4,
+    "startAtMs": 260,
+    "durationMs": 510,
+    "halfWidth": 18
+  },
+  "beam": {
+    "firstFrame": 5,
+    "lastFrame": 8,
+    "startAtMs": 770,
+    "durationMs": 420,
+    "halfWidth": 18,
+    "openingLength": 92,
+    "range": 190
+  },
+  "effects": {
+    "sheet": "beam-4dir-effects-sheet.png",
+    "frameWidth": 224,
+    "frameHeight": 224
+  },
+  "clips": {
+    "down": {
+      "firstRow": 0,
+      "aim": [
+        0,
+        1
+      ],
+      "effectAnchor": [
+        36,
+        15
+      ],
+      "eyeOrigins": [
+        [
+          63,
+          42
+        ],
+        [
+          63,
+          43
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          46
+        ],
+        [
+          63,
+          45
+        ],
+        [
+          63,
+          42
+        ]
+      ],
+      "headSource": "source/head-down.grid.txt"
+    },
+    "left": {
+      "firstRow": 3,
+      "aim": [
+        -1,
+        0
+      ],
+      "effectAnchor": [
+        208,
+        36
+      ],
+      "eyeOrigins": [
+        [
+          63,
+          42
+        ],
+        [
+          56,
+          39
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          49,
+          38
+        ],
+        [
+          56,
+          41
+        ],
+        [
+          63,
+          42
+        ]
+      ],
+      "headSource": "source/head-left.grid.txt"
+    },
+    "right": {
+      "firstRow": 6,
+      "aim": [
+        1,
+        0
+      ],
+      "effectAnchor": [
+        15,
+        35
+      ],
+      "eyeOrigins": [
+        [
+          63,
+          42
+        ],
+        [
+          70,
+          39
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          77,
+          38
+        ],
+        [
+          70,
+          41
+        ],
+        [
+          63,
+          42
+        ]
+      ],
+      "headSource": "source/head-right.grid.txt"
+    },
+    "up": {
+      "firstRow": 9,
+      "aim": [
+        0,
+        -1
+      ],
+      "effectAnchor": [
+        35,
+        208
+      ],
+      "eyeOrigins": [
+        [
+          63,
+          42
+        ],
+        [
+          63,
+          34
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          28
+        ],
+        [
+          63,
+          36
+        ],
+        [
+          63,
+          42
+        ]
+      ],
+      "headSource": "source/head-up.grid.txt"
+    }
+  }
+}

@@ -1,0 +1,141 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-paper-volley-front",
+  "facing": "front",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "anchor": [
+    64,
+    132
+  ],
+  "columns": 3,
+  "rows": 3,
+  "frames": 9,
+  "loop": false,
+  "totalDurationMs": 1370,
+  "releaseFrame": 6,
+  "releaseAtMs": 870,
+  "origin": [
+    64,
+    76
+  ],
+  "hoverAtlas": "../hover/atlas.json",
+  "sheet": "attack-front-sheet.png",
+  "preview": "attack-front-preview.gif",
+  "projectile": {
+    "file": "torn-note.png",
+    "width": 24,
+    "height": 18,
+    "anchor": [
+      12,
+      8
+    ],
+    "emissionOffsets": [[-16, 6], [0, 0], [16, 6]],
+    "aimVectors": [
+      [
+        -0.38,
+        0.925
+      ],
+      [
+        0,
+        1
+      ],
+      [
+        0.38,
+        0.925
+      ]
+    ]
+  },
+  "chargeEffect": {
+    "sheet": "charge-front-sheet.png",
+    "width": 72,
+    "height": 44,
+    "anchor": [36, 22],
+    "origin": [64, 76],
+    "poses": [
+      {"glow": 0, "spread": 0},
+      {"glow": 0, "spread": 0},
+      {"glow": 0, "spread": 0},
+      {"glow": 2, "spread": 0},
+      {"glow": 3, "spread": 12},
+      {"glow": 4, "spread": 16},
+      {"glow": 0, "spread": 0},
+      {"glow": 0, "spread": 0},
+      {"glow": 0, "spread": 0}
+    ]
+  },
+  "poses": [
+    {
+      "phase": "hover",
+      "durationMs": 120,
+      "hoverFrame": 4,
+      "y": 0,
+      "eye": 0
+    },
+    {
+      "phase": "raise",
+      "durationMs": 140,
+      "hoverFrame": 3,
+      "y": -2,
+      "eye": 1
+    },
+    {
+      "phase": "gather",
+      "durationMs": 150,
+      "hoverFrame": 2,
+      "y": -3,
+      "eye": 2
+    },
+    {
+      "phase": "charge",
+      "durationMs": 170,
+      "hoverFrame": 1,
+      "y": -4,
+      "eye": 3
+    },
+    {
+      "phase": "hold",
+      "durationMs": 200,
+      "hoverFrame": 0,
+      "y": -5,
+      "eye": 4
+    },
+    {
+      "phase": "coil",
+      "durationMs": 90,
+      "hoverFrame": 2,
+      "y": -2,
+      "eye": 4
+    },
+    {
+      "phase": "release",
+      "durationMs": 80,
+      "hoverFrame": 5,
+      "y": 4,
+      "eye": 4
+    },
+    {
+      "phase": "recoil",
+      "durationMs": 160,
+      "hoverFrame": 6,
+      "y": 2,
+      "eye": 2
+    },
+    {
+      "phase": "recover",
+      "durationMs": 260,
+      "hoverFrame": 12,
+      "y": 0,
+      "eye": 0
+    }
+  ],
+  "previewScene": {
+    "size": [
+      160,
+      208
+    ],
+    "projectileSpeedPxPerSecond": 430,
+    "stepMs": 30,
+    "holdMs": 430
+  }
+}

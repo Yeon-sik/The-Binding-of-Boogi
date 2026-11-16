@@ -1,0 +1,38 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-slam-wave-patterns",
+  "sourceAtlas": "../atlas.json",
+  "preview": "slam-wave-patterns-preview.gif",
+  "centerUsesSourceGround": true,
+  "pulse": {
+    "sheet": "slam-pulse-sheet.png",
+    "frameWidth": 56,
+    "frameHeight": 64,
+    "columns": 7,
+    "layerOrder": ["floor", "debris"],
+    "anchor": [28, 34],
+    "footprint": {"shape": "circle", "radius": 24},
+    "warning": {"firstFrame": 0, "frames": 2, "frameDurationMs": 300},
+    "shockwave": {"firstFrame": 2, "frames": 5, "frameDurationMs": 80}
+  },
+  "previewScene": {
+    "panelSize": [376, 372],
+    "impactPosition": [188, 190],
+    "scale": 2,
+    "holdMs": 390
+  },
+  "patterns": {
+    "plus": [
+      {"delayMs": 0, "offsets": [[0, 0]]},
+      {"delayMs": 100, "offsets": [[52, 0], [0, 52], [-52, 0], [0, -52]]},
+      {"delayMs": 200, "offsets": [[104, 0], [0, 104], [-104, 0], [0, -104]]},
+      {"delayMs": 300, "offsets": [[156, 0], [0, 156], [-156, 0], [0, -156]]}
+    ],
+    "x": [
+      {"delayMs": 0, "offsets": [[0, 0]]},
+      {"delayMs": 100, "offsets": [[37, 37], [-37, 37], [-37, -37], [37, -37]]},
+      {"delayMs": 200, "offsets": [[74, 74], [-74, 74], [-74, -74], [74, -74]]},
+      {"delayMs": 300, "offsets": [[110, 110], [-110, 110], [-110, -110], [110, -110]]}
+    ]
+  }
+}

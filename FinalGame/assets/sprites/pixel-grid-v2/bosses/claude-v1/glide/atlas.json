@@ -1,0 +1,40 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-glide-front",
+  "facing": "front",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "columns": 8,
+  "rows": 4,
+  "frames": 32,
+  "frameDurationMs": 90,
+  "loopDurationMs": 1440,
+  "anchor": [64, 132],
+  "source": "../source/idle-front.grid.txt",
+  "paperMotion": "../hover/paper-motion.cs",
+  "sheet": "glide-front-sheet.png",
+  "preview": "glide-front-preview.gif",
+  "previewScale": 3,
+  "animations": [
+    {"direction": "left", "directionX": -1, "firstFrame": 0, "frames": 16},
+    {"direction": "right", "directionX": 1, "firstFrame": 16, "frames": 16}
+  ],
+  "poses": [
+    {"x": 4, "y": -3, "hem": -8},
+    {"x": 4, "y": -4, "hem": -9},
+    {"x": 5, "y": -5, "hem": -10},
+    {"x": 5, "y": -5, "hem": -11},
+    {"x": 6, "y": -4, "hem": -11},
+    {"x": 6, "y": -3, "hem": -10},
+    {"x": 5, "y": -1, "hem": -9},
+    {"x": 4, "y": 1, "hem": -8},
+    {"x": 4, "y": 2, "hem": -7},
+    {"x": 3, "y": 3, "hem": -7},
+    {"x": 3, "y": 3, "hem": -7},
+    {"x": 3, "y": 2, "hem": -8},
+    {"x": 3, "y": 1, "hem": -8},
+    {"x": 3, "y": 0, "hem": -9},
+    {"x": 4, "y": -1, "hem": -9},
+    {"x": 4, "y": -2, "hem": -8}
+  ]
+}
