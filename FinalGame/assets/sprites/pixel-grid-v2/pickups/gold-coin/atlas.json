@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-gold-coin",
+  "tileSize": [
+    42,
+    42
+  ],
+  "groundAnchor": [
+    21,
+    36
+  ],
+  "idle": "gold-coin-ground.png",
+  "drop": {
+    "sheet": "gold-coin-drop-sheet.png",
+    "loop": false,
+    "frames": [
+      {
+        "id": "fall-top",
+        "rect": [
+          0,
+          0,
+          42,
+          42
+        ],
+        "durationMs": 54
+      },
+      {
+        "id": "fall-tilt",
+        "rect": [
+          42,
+          0,
+          42,
+          42
+        ],
+        "durationMs": 52
+      },
+      {
+        "id": "fall-edge",
+        "rect": [
+          84,
+          0,
+          42,
+          42
+        ],
+        "durationMs": 47
+      },
+      {
+        "id": "impact",
+        "rect": [
+          126,
+          0,
+          42,
+          42
+        ],
+        "durationMs": 42
+      },
+      {
+        "id": "bounce",
+        "rect": [
+          0,
+          42,
+          42,
+          42
+        ],
+        "durationMs": 65
+      },
+      {
+        "id": "second-touch",
+        "rect": [
+          42,
+          42,
+          42,
+          42
+        ],
+        "durationMs": 64
+      },
+      {
+        "id": "settled",
+        "rect": [
+          84,
+          42,
+          42,
+          42
+        ],
+        "durationMs": 95
+      }
+    ]
+  }
+}
