@@ -153,6 +153,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     }
     Copy-Item -LiteralPath (Join-Path $spriteRoot 'boogi-idle-64.png') -Destination (Join-Path $OutputPath 'assets/sprites/pixel-grid-v2')
     $dungeonArt = @(
+        'dungeon-room-v1/room-tiles.png',
         'friends-monsters-v1/01-hansung-nyang.png',
         'bosses/vscode-v1/idle-front-128.png',
         'bosses/vscode-v1/walk/walk-front-sheet.png',

@@ -24,6 +24,7 @@ final class MvpSprites {
 
     private final Map<String, BufferedImage> images = new HashMap<>();
     private final Font font;
+    private final MvpRoomArt roomArt;
     private final MvpBoogiSprites playerSprites;
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
@@ -74,10 +75,12 @@ final class MvpSprites {
                 bossDeath[i] = new BossFrame(combined, BOSS_FOOT_Y);
             }
         }
+        roomArt = MvpRoomArt.fromSheet(loadImage(assets, "sprites/pixel-grid-v2/dungeon-room-v1/room-tiles.png"));
         font = loadFont(assets);
     }
 
     Font font(float size) { return font.deriveFont(size); }
+    MvpRoomArt roomArt() { return roomArt; }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose) {
         return playerSprites == null ? null : playerSprites.frame(pose);
