@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-walk-hit-v1",
+  "sheet": "walk-hit-sheet.png",
+  "preview": "walk-hit-preview.gif",
+  "walkAtlas": "../../movement/atlas.json",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 8,
+  "rows": 4,
+  "anchor": [32, 60],
+  "loop": false,
+  "totalDurationMs": 220,
+  "poses": [
+    {"phase": "impact", "durationMs": 60, "firstColumn": 0},
+    {"phase": "recoil", "durationMs": 70, "firstColumn": 4},
+    {"phase": "recover", "durationMs": 90, "useWalkFrame": true}
+  ],
+  "animations": {
+    "down": {"row": 0},
+    "left": {"row": 1},
+    "right": {"row": 2},
+    "up": {"row": 3}
+  }
+}

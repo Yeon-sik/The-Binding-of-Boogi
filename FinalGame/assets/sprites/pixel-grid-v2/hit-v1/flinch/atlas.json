@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-flinch-v1",
+  "sheet": "flinch-sheet.png",
+  "preview": "flinch-preview.gif",
+  "walkAtlas": "../../movement/atlas.json",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 10,
+  "rows": 4,
+  "anchor": [32, 60],
+  "loop": false,
+  "totalDurationMs": 130,
+  "poses": [
+    {"phase": "impact", "durationMs": 70, "idleColumn": 0, "walkColumns": [1, 2, 3, 4]},
+    {"phase": "recoil", "durationMs": 60, "idleColumn": 5, "walkColumns": [6, 7, 8, 9]}
+  ],
+  "animations": {
+    "down": {"row": 0},
+    "left": {"row": 1},
+    "right": {"row": 2},
+    "up": {"row": 3}
+  }
+}
