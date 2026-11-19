@@ -15,9 +15,11 @@ Java 21·Swing 기반의 네트워크 협동 게임이다. 기본 v8 클라이�
 
 ## 소스 구조
 
+Java 소스는 `FinalGame/src/networkgame/` 아래에 있다. `client/`는 Swing과 클라이언트 연결, `server/`는 서버와 SQLite 저장, `game/`은 공통 계약과 v5·v7·v8 게임 규칙을 맡는다. 공통 메시지 형식은 `protocol/`, 연결 설정과 TLS는 `net/`에 있다. Java 테스트는 `FinalGame/test/networkgame/`에 같은 패키지 구조로 배치한다.
+
 | 위치·구성 | 역할 |
 |---|---|
-| `FinalGame/src/GameServer`, `ServerReceiver`, `GameLoop` | 연결·요청 검증·서버 갱신 |
+| `server/GameServer`, `ServerReceiver`, `GameLoop` | 연결·요청 검증·서버 갱신 |
 | `GameWorld`, `GameRules`, `WorldSnapshot` | 전투 규칙·승패·공유 상태 |
 | `EventLedger`, `LedgerEntry`, `LedgerReplica`, `GameSession` | 이벤트 기록·복제 검증 |
 | `GameClient`, `ClientReceiver`, `GameClientPanel` | 접속·입력·채팅·Swing 화면 |
@@ -30,11 +32,11 @@ Java 21·Swing 기반의 네트워크 협동 게임이다. 기본 v8 클라이�
 | `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
 | `FinalGame/run.ps1`, `package.ps1` | 소스 실행·Windows 배포 생성 |
 
-현행 v5 화면은 `ArenaRenderer`와 `GameClientPanel`에 있다. M1부터 새 게임 화면은 `GameScreen` 구현으로 만들고, 병렬 작업 동안 v5 게임·화면 파일은 동결한다([파일 소유와 동결 규칙](docs/M0_IMPLEMENTATION.md)). 모든 Java 소스는 `FinalGame/src/`에 있다.
+v7·v8 화면은 `client/view/MvpGameScreen`에서, v5 화면은 `client/legacy/GameClientPanel`과 `ArenaRenderer`에서 시작한다. [M0 구현 기록](docs/M0_IMPLEMENTATION.md)에 초기 파일 소유권과 병렬 개발 기준을 보관한다.
 
 서버와 클라이언트의 전송 규칙은 [공통 계약](docs/CONTRACT.md), 스테이지와 몬스터 구성은 [던전 개발 계획](docs/DUNGEON_PLAN.md)에 정리했다.
 
-A/B는 [M0 확정·작업 시작·기능별 모듈 검사 안내](docs/M0_HANDOFF.md)에서 공통 기준 커밋, 담당별 첫 작업, 현재 실행 가능한 검사와 추가할 검사를 확인한다.
+현재 문서와 이전 구현 기록의 목록은 [개발 문서 안내](docs/README.md)에 있다.
 
 ## 실행과 검사
 
@@ -45,6 +47,7 @@ A/B는 [M0 확정·작업 시작·기능별 모듈 검사 안내](docs/M0_HANDOF
 .\FinalGame\test\run-auth.ps1
 .\FinalGame\test\run-room.ps1
 .\FinalGame\test\run-weekly.ps1
+.\FinalGame\test\run-settlement.ps1
 .\FinalGame\test\run-m0.ps1
 .\FinalGame\test\run-mvp-game.ps1
 .\FinalGame\test\run-security.ps1
@@ -55,4 +58,4 @@ A/B는 [M0 확정·작업 시작·기능별 모듈 검사 안내](docs/M0_HANDOF
 
 기본 접속은 같은 PC 전용이다. LAN·다른 인터넷망 접속 조건은 실행 안내에 정리했다. 생성된 빌드·배포 파일과 서버 identity 파일은 저장소에 포함하지 않는다.
 
-Railway 배포와 TCP Proxy/Volume 설정은 [RAILWAY.md](RAILWAY.md)를 참고한다.
+Railway TCP Proxy와 Volume은 [서버 배포 안내](RAILWAY.md), 접속 설정을 포함한 Windows 배포본은 [GitHub 릴리스 안내](RUN.md#github-releases에-올리기)를 참고한다.

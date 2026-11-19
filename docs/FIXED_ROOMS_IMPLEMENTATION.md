@@ -1,5 +1,7 @@
 # 고정 일반방과 임시 보스방 구현
 
+> 고정 지도를 도입한 당시 기록이다. 현재 기본 v8과 로컬 연습은 랜덤 던전을 생성하며, 고정 지도의 동작은 회귀 테스트에서 검증한다. [현재 던전 구성](DUNGEON_PLAN.md)
+
 2026-11-08. 사용자 요청에 따라 방 생성 알고리즘·상점방·황금방은 미루고, B 로컬 연습에 고정 일반방과 보스방을 연결했다. 보스방도 일반 추적 몬스터 한 마리를 사용한다.
 
 2026-11-09에는 [최신 에셋 연결](ASSET_INTEGRATION.md)을 추가했다. 일반방 2는 흰 닭, 일반방 3은 상찌 이미지로 표시하며, 상상부기는 걷는 하체와 공격 팔을 합성하고 종이 탄환을 회전시킨다. 전투 판정과 아래 고정 지도는 유지한다.
@@ -39,15 +41,15 @@
 
 | 파일 | 변경 내용 |
 |---|---|
-| `src/MvpDungeonMap.java` | 수동으로 정한 방 4개와 양방향 연결, 문 폭 |
-| `src/GameSnapshot.java` | 현재 방, 방문 회차, 방문·클리어 목록의 읽기 전용 스냅샷 |
-| `src/MvpDungeonView.java` | 스냅샷과 고정 지도로 문 개폐와 미니맵을 계산 |
-| `src/MvpGameModule.java` | `fixedRooms()` 모드의 방별 상태, 문 진입, 재방문, 임시 보스 진행 |
-| `src/MvpGameScreen.java` | `showGame(...)`에서 방 상태를 받고, 방 변경 시 키·보간을 초기화 |
-| `src/MvpArenaRenderer.java` | 잠긴 문·열린 문·미니맵·보스방 표시 |
-| `src/RoomCodec.java`, `src/RoomRuntime.java` | 개체와 방 상태를 같은 프레임으로 전달하고 현재 방문에 해당하는 입력을 반영 |
-| `src/RoomMatchReplica.java` | 방문·클리어 목록과 원장, 직전 스냅샷과 현재 방문 회차를 검증 |
-| `test/GameModuleDriver.java` | B의 사본을 읽는 `snapshot(reader)` 오버로드. 기존 검사 API 유지 |
+| `src/networkgame/game/coop/MvpDungeonMap.java` | 수동으로 정한 방 4개와 양방향 연결, 문 폭 |
+| `src/networkgame/game/api/GameSnapshot.java` | 현재 방, 방문 회차, 방문·클리어 목록의 읽기 전용 스냅샷 |
+| `src/networkgame/game/coop/MvpDungeonView.java` | 스냅샷과 고정 지도로 문 개폐와 미니맵을 계산 |
+| `src/networkgame/game/coop/MvpGameModule.java` | `fixedRooms()` 모드의 방별 상태, 문 진입, 재방문, 임시 보스 진행 |
+| `src/networkgame/client/view/MvpGameScreen.java` | `showGame(...)`에서 방 상태를 받고, 방 변경 시 키·보간을 초기화 |
+| `src/networkgame/client/view/MvpArenaRenderer.java` | 잠긴 문·열린 문·미니맵·보스방 표시 |
+| `src/networkgame/protocol/RoomCodec.java`, `src/networkgame/server/RoomRuntime.java` | 개체와 방 상태를 같은 프레임으로 전달하고 현재 방문에 해당하는 입력을 반영 |
+| `src/networkgame/protocol/RoomMatchReplica.java` | 방문·클리어 목록과 원장, 직전 스냅샷과 현재 방문 회차를 검증 |
+| `test/networkgame/game/api/GameModuleDriver.java` | B의 사본을 읽는 `snapshot(reader)` 오버로드. 기존 검사 API 유지 |
 
 고정 지도 회귀 검사에는 `MvpGameModule.fixedRooms()`와 `DUNGEON_PLAN`(`mvp-fixed-rooms-1`)을 사용한다. 모든 경기 상태는 각 `State`에 보관한다.
 

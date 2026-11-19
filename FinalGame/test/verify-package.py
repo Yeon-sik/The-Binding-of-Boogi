@@ -15,9 +15,12 @@ def main():
     distribution = Path(sys.argv[1]).resolve()
     project = Path(__file__).resolve().parents[1]
     metadata = json.loads((distribution / "build-info.json").read_text(encoding="utf-8-sig"))
-    assert {source["name"] for source in metadata["sources"]} == {p.name for p in (project / "src").glob("*.java")}
+    source_root = project / "src"
+    assert {source["name"] for source in metadata["sources"]} == {
+        p.relative_to(source_root).as_posix() for p in source_root.rglob("*.java")
+    }
     for source in metadata["sources"]:
-        assert digest(project / "src" / source["name"]).upper() == source["sha256"].upper(), source["name"]
+        assert digest(source_root / source["name"]).upper() == source["sha256"].upper(), source["name"]
     archives = []
     for name in ("GameServer", "GameClient"):
         archive_path = distribution / (name + ".zip")

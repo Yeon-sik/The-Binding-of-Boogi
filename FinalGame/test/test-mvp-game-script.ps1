@@ -11,25 +11,32 @@ New-Item -ItemType Directory -Path $fixtureSrc, $fixtureTests -ErrorAction Stop 
 Copy-Item -LiteralPath (Join-Path $projectRoot 'build-common.ps1') -Destination $fixture
 Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-mvp-game.ps1') -Destination $fixtureTests
 foreach ($source in @(Get-ContractSources -ProjectRoot $projectRoot)) {
-    $destination = if ((Split-Path -Leaf (Split-Path -Parent $source)) -eq 'test') { $fixtureTests } else { $fixtureSrc }
+    $relativePath = $source.Substring($projectRoot.Length + 1)
+    $destination = Join-Path $fixture $relativePath
+    New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination $destination
 }
+$fixtureSourcePackage = Join-Path $fixtureSrc 'networkgame/game/coop'
+$fixtureTestPackage = Join-Path $fixtureTests 'networkgame/game/coop'
+New-Item -ItemType Directory -Path $fixtureSourcePackage, $fixtureTestPackage -Force | Out-Null
 $main = @'
+package networkgame.game.coop;
+
 public final class MvpDependencyTest {
     public static void main(String[] args) {
         if (MvpDependency.value() != 42) { throw new AssertionError("Fixture did not run"); }
     }
 }
 '@
-[IO.File]::WriteAllText((Join-Path $fixtureTests 'MvpDependencyTest.java'), $main, [Text.UTF8Encoding]::new($false))
+[IO.File]::WriteAllText((Join-Path $fixtureTestPackage 'MvpDependencyTest.java'), $main, [Text.UTF8Encoding]::new($false))
 $cases = @(
     @{ Name = 'ordinary B code'; Dependency = ''; Method = 'static int count() { return java.util.List.of(1).size(); }' },
     @{ Name = 'java.net in an uncalled method'; Dependency = 'java.net.Socket'; Method = 'static Object socket() { return new java.net.Socket(); }' },
     @{ Name = 'javax.net in an uncalled method'; Dependency = 'javax.net.ssl.SSLSocketFactory'; Method = 'static Object socket() { return javax.net.ssl.SSLSocketFactory.getDefault(); }' }
 )
 foreach ($case in $cases) {
-    $body = 'public final class MvpDependency { public static int value() { return 42; } ' + $case.Method + ' }'
-    [IO.File]::WriteAllText((Join-Path $fixtureSrc 'MvpDependency.java'), $body, [Text.UTF8Encoding]::new($false))
+    $body = 'package networkgame.game.coop; public final class MvpDependency { public static int value() { return 42; } ' + $case.Method + ' }'
+    [IO.File]::WriteAllText((Join-Path $fixtureSourcePackage 'MvpDependency.java'), $body, [Text.UTF8Encoding]::new($false))
     $failure = $null
     try { & (Join-Path $fixtureTests 'run-mvp-game.ps1') -JdkHome $testJdk | Out-Null }
     catch { $failure = $_.Exception.Message }

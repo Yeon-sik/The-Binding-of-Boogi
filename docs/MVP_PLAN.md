@@ -1,6 +1,6 @@
 # 병렬 개발 인계를 위한 MVP 완성 단계
 
-v6의 로그인·방·대기실에 기본 2스테이지 게임과 실제 화면을 연결했다. 최신 실행·검증 범위는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md)를 따른다. 아래 M0~M4 표는 초기 인계 계획이다. 공통 계약은 [CONTRACT.md](CONTRACT.md), M0 당시 구현·검사 범위는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 정리한다.
+> 이 문서는 M0~M4의 초기 인계 계획이다. 당시 통합 결과는 [v6 구현 기록](V6_CLIENT_LOBBY.md)에 있다. 최신 실행과 검증은 [실행 안내](../RUN.md), 현재 전송 형식은 [공통 계약](CONTRACT.md)을 따른다.
 
 후속 진척(2026-11-08): A의 v6 인증·방 서버 코드와 B의 [전투 모듈](B1_IMPLEMENTATION.md)·[게임 화면 및 로컬 연습](B3_IMPLEMENTATION.md)이 추가됐다.
 

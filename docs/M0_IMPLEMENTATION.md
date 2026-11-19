@@ -10,25 +10,25 @@ M0는 A와 B가 상대의 실제 구현 없이 실행·검사할 수 있는 최�
 
 | 파일 (`FinalGame/` 기준) | 소유자 | 책임 |
 |---|---|---|
-| `src/GameModule.java` | A/B 공동 | 다섯 호출, 행위자·거절·취소 타입, 모듈 인스턴스 규칙 |
-| `src/MatchPlan.java` | A/B 공동 타입, 값은 B가 제공 | 규칙 버전·스테이지 정의 ID 순서. A가 `setup(...)`으로 `MatchSetup` 생성 |
-| `src/MatchSetup.java`, `GameInput.java`, `StepResult.java` | A/B 공동 | 시작 설정·게임 입력·결과 |
-| `src/GameSnapshot.java`, `GameDomainEvent.java` | A/B 공동 | 화면 사본·타입별 확정 이벤트 |
-| `src/ContractIds.java` | A/B 공동 | 공통 record가 생성 시 쓰는 ID·사유 형식 검사 |
-| `src/VerifiedSnapshot.java`, `LobbySnapshot.java` | A/B 공동, A가 생성 | 검증 후 전달할 봉투·대기방 사본 |
-| `src/GameScreen.java` | A/B 공동, B가 구현·A가 호출 | 클라이언트 A → B: 자기 playerId·대기방·검증된 스냅샷 전달 |
-| `src/GameInputSink.java` | A/B 공동, A가 구현·B가 호출 | 클라이언트 B → A: 이동·공격 입력 송신 |
-| `src/StubGameModule.java` | A의 검사 대역 | 게임 완료를 기다리지 않고 방 흐름 검사. `StubGameModule.PLAN` 제공 |
-| `test/GameModuleDriver.java` | A/B 공동 검사 도구 | 준비·입력 순서·틱·취소를 직접 제어. 거절 사유는 `lastRejections()` |
-| `test/GameModuleChecker.java` | A/B 공동 검사 도구 | 드라이버가 모듈 결과마다 호출하는 계약 검사(3절) |
-| `test/M0AcceptanceTest.java`, `run-m0.ps1` | A/B 공동 | M0 계약 회귀 검사·실행 예제 |
+| `src/networkgame/game/api/GameModule.java` | A/B 공동 | 다섯 호출, 행위자·거절·취소 타입, 모듈 인스턴스 규칙 |
+| `src/networkgame/game/api/MatchPlan.java` | A/B 공동 타입, 값은 B가 제공 | 규칙 버전·스테이지 정의 ID 순서. A가 `setup(...)`으로 `MatchSetup` 생성 |
+| `src/networkgame/game/api/MatchSetup.java`, `GameInput.java`, `StepResult.java` | A/B 공동 | 시작 설정·게임 입력·결과 |
+| `src/networkgame/game/api/GameSnapshot.java`, `GameDomainEvent.java` | A/B 공동 | 화면 사본·타입별 확정 이벤트 |
+| `src/networkgame/game/api/ContractIds.java` | A/B 공동 | 공통 record가 생성 시 쓰는 ID·사유 형식 검사 |
+| `src/networkgame/protocol/VerifiedSnapshot.java`, `LobbySnapshot.java` | A/B 공동, A가 생성 | 검증 후 전달할 봉투·대기방 사본 |
+| `src/networkgame/client/view/GameScreen.java` | A/B 공동, B가 구현·A가 호출 | 클라이언트 A → B: 자기 playerId·대기방·검증된 스냅샷 전달 |
+| `src/networkgame/client/view/GameInputSink.java` | A/B 공동, A가 구현·B가 호출 | 클라이언트 B → A: 이동·공격 입력 송신 |
+| `test/networkgame/game/api/StubGameModule.java` | A의 검사 대역 | 게임 완료를 기다리지 않고 방 흐름 검사. `StubGameModule.PLAN` 제공 |
+| `test/networkgame/game/api/GameModuleDriver.java` | A/B 공동 검사 도구 | 준비·입력 순서·틱·취소를 직접 제어. 거절 사유는 `lastRejections()` |
+| `test/networkgame/game/api/GameModuleChecker.java` | A/B 공동 검사 도구 | 드라이버가 모듈 결과마다 호출하는 계약 검사(3절) |
+| `test/networkgame/game/api/M0AcceptanceTest.java`, `run-m0.ps1` | A/B 공동 | M0 계약 회귀 검사·실행 예제 |
 | `test/run-mvp-game.ps1`, `test-mvp-game-script.ps1`, `build-common.ps1`의 `Get-ContractSources` | A/B 공동 | B 검사 진입점·네트워크 의존 회귀 검사·공통 소스 목록 |
 | 후속 A 방 실행부 | A | 인증·정원·방·요청 검증·큐·스레드·전송·예외 격리 |
 | 후속 B 게임 구현 | B | 자기 상태 타입·규칙·스테이지·`MatchPlan` 값·`GameScreen` 구현 |
 
 ### M1 동안의 기존 v5 파일
 
-모든 클래스가 `FinalGame/src`의 기본 패키지 하나에 있고, 모든 검사·Docker·패키징이 `src/*.java` 전체를 `-Werror`로 함께 컴파일한다. 한쪽이 공유 파일의 시그니처를 바꾸면 다른 쪽 빌드가 바로 깨지므로 다음을 지킨다.
+M0에서는 `FinalGame/src`의 기본 패키지를 사용했다. 현재 패키지는 [저장소의 소스 구조](../README.md#소스-구조)에 정리되어 있다. 독립 검사와 전체 빌드는 모두 `-Werror`를 사용한다. 한쪽이 공유 파일의 시그니처를 바꾸면 다른 쪽 빌드가 바로 깨지므로 다음을 지킨다.
 
 | 파일 | M1 동안 | 규칙 |
 |---|---|---|
@@ -124,10 +124,10 @@ var finalView = driver.snapshot().orElseThrow();
 
 ### B 시작 순서
 
-1. `src/MvpGameModule.java`에 `GameModule<자신의 상태 타입>`을 구현하고 `public static final MatchPlan PLAN`을 둔다. 상태 타입(예: `MvpState`)은 스냅샷과 별개로 소수 좌표·발사 간격·유지 입력 등을 담는다. `StubGameModule`은 단순화를 위해 스냅샷을 상태로 쓰지만 실제 구현의 본보기는 아니다.
-2. `test/MvpGameModuleTest.java`에 `main`을 두고 `new GameModuleDriver<>(new MvpGameModule(), MvpGameModule.PLAN.setup(...))`으로 클리어·실패·취소 시나리오를 실행한다. `M0AcceptanceTest`의 `twoStages`·`cancellation`이 그대로 출발점이다.
+1. `src/networkgame/game/coop/MvpGameModule.java`에 `GameModule<자신의 상태 타입>`을 구현하고 `public static final MatchPlan PLAN`을 둔다. 상태 타입(예: `MvpState`)은 스냅샷과 별개로 소수 좌표·발사 간격·유지 입력 등을 담는다. `StubGameModule`은 단순화를 위해 스냅샷을 상태로 쓰지만 실제 구현의 본보기는 아니다.
+2. `test/networkgame/game/coop/MvpGameModuleTest.java`에 `main`을 두고 `new GameModuleDriver<>(new MvpGameModule(), MvpGameModule.PLAN.setup(...))`으로 클리어·실패·취소 시나리오를 실행한다. `M0AcceptanceTest`의 `twoStages`·`cancellation`이 그대로 출발점이다.
 3. `.\FinalGame\test\run-mvp-game.ps1`을 실행한다. 계약 위반은 `ContractViolation` 메시지로, v5 파일 참조는 컴파일 오류로 나타난다.
-4. 화면은 `src/MvpGameScreen.java`에 `GameScreen`을 구현하고, 가짜 `GameInputSink`와 직접 만든 `VerifiedSnapshot`·`LobbySnapshot`으로 `test/MvpGameScreenTest.java`에서 검사한다.
+4. 화면은 `src/networkgame/client/view/MvpGameScreen.java`에 `GameScreen`을 구현하고, 가짜 `GameInputSink`와 직접 만든 `VerifiedSnapshot`·`LobbySnapshot`으로 `test/networkgame/client/view/MvpGameScreenTest.java`에서 검사한다.
 
 ## 4. 검증 기록
 

@@ -52,6 +52,10 @@ $jarPath = Join-Path $inputPath 'network-game.jar' # 서버와 클라이언트�
 & (Join-Path $packagingJdk 'bin/jar.exe') "-J-Djava.io.tmpdir=$javaTempPath" '-J-Dstdout.encoding=UTF-8' '-J-Dstderr.encoding=UTF-8' --create --file $jarPath -C $classesPath .
 if ($LASTEXITCODE -ne 0) { throw 'JAR creation failed.' }
 
+$mainClasses = @{
+    GameServer = 'networkgame.server.GameServer'
+    GameClient = 'networkgame.client.GameClient'
+}
 foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으로 배포할 Windows 실행 파일을 만든다.
     $applicationInput = $inputPath
     if ($application -eq 'GameServer' -and $sqliteDriver) {
@@ -63,7 +67,7 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
         "-J-Djava.io.tmpdir=$javaTempPath",
         '-J-Dstdout.encoding=UTF-8', '-J-Dstderr.encoding=UTF-8',
         '--type', 'app-image', '--name', $application,
-        '--input', $applicationInput, '--main-jar', 'network-game.jar', '--main-class', $application,
+        '--input', $applicationInput, '--main-jar', 'network-game.jar', '--main-class', $mainClasses[$application],
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
         '--app-version', '2.3.0', '--vendor', 'Network Game Project',
@@ -112,6 +116,7 @@ $runtimeRelease
 "@ | Set-Content -LiteralPath (Join-Path $imagePath 'RUNTIME-NOTICE.txt') -Encoding UTF8
 }
 
+$sourceRoot = Join-Path $PSScriptRoot 'src'
 $metadata = [ordered]@{
     createdAt = (Get-Date).ToString('o')
     javaTarget = 21
@@ -119,8 +124,9 @@ $metadata = [ordered]@{
     packagingJdkRelease = (Get-Content -LiteralPath (Join-Path $packagingJdk 'release') -Raw).Trim()
     jarSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash
     sqliteJdbcSha256 = if ($sqliteDriver) { (Get-FileHash -LiteralPath $sqliteDriver -Algorithm SHA256).Hash } else { $null }
-    sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.java' | Sort-Object Name | ForEach-Object {
-        [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
+    sources = @(Get-ChildItem -LiteralPath $sourceRoot -Recurse -File -Filter '*.java' | Sort-Object FullName | ForEach-Object {
+        $relativePath = $_.FullName.Substring($sourceRoot.Length + 1).Replace('\', '/')
+        [ordered]@{ name = $relativePath; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
     })
 } # 배포본의 런타임 및 소스 일치 여부를 확인하는 기록이다.
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $distributionPath 'build-info.json') -Encoding UTF8

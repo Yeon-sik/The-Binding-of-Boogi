@@ -1,43 +1,23 @@
 # 병렬 개발 공통 계약
 
-기본 서버·클라이언트는 **v8**이며 랜덤 던전 규칙은 `mvp-random-rooms-gold-1`이다. `-ProtocolVersion 7`은 `mvp-gold-1`의 선형 전투를 실행한다. 두 버전 모두 `SNAPSHOT`의 14번째 필드에 `pickups` 목록(`G<n>,x,y,gold`)을 세미콜론으로 구분해 전송한다. 골드 좌표는 중심이며 접촉과 지급량은 서버가 정한다. DB 복구는 기존 v6의 13필드, v7의 14필드, v8의 15필드 스냅샷을 읽는다. [저장·정산 규칙](ACCOUNT_SETTLEMENT.md)
+이 문서는 현재 v7·v8의 Java 모듈과 전송 형식을 설명한다. 기본 서버와 GUI는 v8이며 동일한 프로토콜 버전끼리 연결한다. 실행 명령은 [실행 안내](../RUN.md), 초기 인계 기준은 [M0 구현 기록](M0_IMPLEMENTATION.md)에 있다.
 
-## v8 탐험 방 전송
+## 1. 경기 범위와 규칙
 
-- `STAGE_STARTED`의 정의 ID 뒤에 방 수와 방별 ID·종류·격자 좌표·부모 인덱스·내부 구조 ID를 기록한다. 원장 스키마 1과 기존 이벤트의 직렬화는 그대로 사용한다. 시작방 입장과 클리어는 스테이지가 시작된 틱에 기록한다.
-- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어는 스테이지 완료로 이어진다.
-- `SNAPSHOT`의 15번째 필드는 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. 방 ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 클라이언트는 원장의 스테이지 지도와 방문 상태를 검증한 뒤 화면에 전달한다.
-- `MOVE_INPUT`과 `ATTACK`의 끝에 `dungeonRoomId|roomVisit`을 붙인다. 서버는 현재 방 ID나 방문 회차가 일치하지 않는 입력을 `STALE_ROOM`으로 버린다.
-- 공격 중인 몬스터 행의 뒤에 `facing,frame`을 붙인다. 적 탄환 행은 소유자 칸에 몬스터 ID를 넣고 행의 뒤에 `facing`을 붙인다.
-
-아래의 v6 기반 계약에 위 변경 사항을 적용한다. M0 경계와 소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 기록되어 있다.
-
-이 문서는 A/B의 공통 경계다. 구현 순서와 완료 증거는 [MVP_PLAN.md](MVP_PLAN.md)에 정리한다. 이하 수치는 MVP의 기본값이며 최종 게임의 밸런스 확정값은 아니다. 변경 이력은 9절에 정리한다.
-
-v0.5의 게임 전송 범위는 스테이지마다 몬스터 한 마리인 기본 모드다. 탐험 방·문·방문 회차에 필요한 타입과 전송 형식은 [여러 방 스테이지 개발 계획](DUNGEON_PLAN.md)에서 다룬다. 현재 구현과 문서의 읽는 순서는 [개발 문서 안내](README.md)에 정리한다.
-
-이번 주차 최종 범위는 **클라이언트 실행 → 회원가입·로그인 → 방 선택 → 대기실·전원 준비 → 1·2스테이지 몬스터 처치·전체 클리어**다. 아래 인계 MVP의 임시 인증·기본 방은 선행 개발용 대체 경로다. 실제 인증·방 선택까지 연결해야 이번 주차 범위를 완료한 것으로 본다.
-
-## 1. MVP 범위와 규칙
-
-| 항목 | 제안 계약 |
+| 항목 | 현재 규칙 |
 |---|---|
-| 참가 | 방별 정원 두 명, 서버당 최대 16개 방. 같은 PC에서도 서로 다른 계정으로 참가 가능 |
-| 시작 | 두 명 모두 준비하면 서버가 한 번만 경기 시작. 준비 취소 가능 |
-| 경기 | 한 경기 안에 1·2스테이지. 스테이지마다 몬스터 한 마리 |
-| 진행 | 서버가 현재 스테이지의 모든 몬스터 처치를 확정하면 스테이지 완료 |
-| 전환 | 1스테이지 완료 후 40틱 대기하고 2스테이지 자동 시작. 연결·방·경기 ID 유지 |
-| 클리어 | 2스테이지 완료 후 전체 경기 클리어를 한 번만 확정 |
-| 실패 | 생존 참가자가 없으면 실패. 진행 중 참가자 퇴장·연결 종료는 경기 취소(MVP 정책, A가 판단) |
-| 입장 | 로그인 후 방 목록에서 선택하거나 생성 후 자동 입장. 진행 중 추가 입장 불가. 퇴장 시 연결·로그인은 유지하고 목록으로 돌아감. 기본 `R1`·`R2`는 유지하고 생성 방은 비면 정리. 관전자 없음 |
-| 재시작 | 종료 후 준비 상태를 모두 해제. 다시 두 명이 준비하면 새 경기 ID 발급 |
-| 스테이지 초기화 | 위치 재배치, 총알·입력 버퍼 제거. 체력은 유지하고 사망자는 같은 경기에서 부활하지 않음 |
-| 제외 | 아이템·개인 점수·골드·코스튬·채팅·경기 제한 시간 |
-| 실행 전제 | 서버 프로세스 하나. 방·경기 상태는 메모리에 두며 서버가 재시작되면 진행 중 경기는 사라짐 |
+| v8 | `mvp-random-rooms-gold-1`. 스테이지마다 방 연결과 내부 구조를 생성한다. 1스테이지 6~7개 방, 2스테이지 8~9개 방을 구성한다. |
+| v7 | `mvp-gold-1`. 두 스테이지의 선형 전투를 지원한다. |
+| 참가 | 방 정원 두 명, 서버당 최대 16개 방. 같은 PC에서도 서로 다른 계정으로 참가할 수 있다. |
+| 시작 | 두 참가자가 모두 준비하면 한 경기만 시작한다. 준비를 취소할 수 있다. |
+| 진행 | v7은 스테이지의 적을 처치하면 완료한다. v8은 방의 적을 처치하면 문이 열리고, 보스방을 클리어하면 스테이지를 완료한다. |
+| 전환과 종료 | 첫 스테이지 완료 후 40틱 뒤에 다음 스테이지를 시작한다. 마지막 스테이지를 완료하면 클리어한다. 전원 사망은 실패, 참가자 이탈이나 연결 종료는 경기 취소로 처리한다. |
+| 입장과 퇴장 | 생성자는 자동 입장한다. 방 참가 요청은 대기 중에 받는다. 퇴장 시 연결과 로그인은 유지된다. 기본 `R1`·`R2`는 유지하고, 생성 방은 비면 정리한다. |
+| 다시 시작 | 종료 후 준비 상태를 해제한다. 두 참가자가 다시 준비하면 새 경기 ID를 발급한다. |
+| 이동과 보상 | WASD로 이동하고 방향키로 공격한다. v8 던전에서는 가속과 감속을 적용한다. 골드는 살아 있는 참가자가 접촉하면 서버에서 획득을 확정한다. |
+| 저장과 복구 | SQLite에 경기 기록과 획득을 저장한다. 다시 시작할 때 미정산 경기를 복구하고 중단 처리한다. |
 
-기존 조작과 전투 기반을 재사용한다. WASD 이동, 방향키 직선 공격, 틱 50ms, 이동 최대 16px/틱, 플레이어 체력 100, 몬스터 체력 40, 발사 피해 20, 발사 간격 6틱, 접촉 피해 10, 피격 간격 20틱을 초기값으로 한다. 대각선 이동도 같은 거리 상한을 적용한다. 몬스터는 가까운 생존자를 추적한다. 스테이지별 생성 위치와 몬스터 속도는 B가 관리하는 `RuleSet`에 둔다.
-
-화면은 현재 영역 720×420을 기준으로 하고 현재 스테이지·준비·체력·결과를 확인할 수 있으면 된다. 이동 입력이 갱신되지 않으면 기존 6틱 만료 규칙을 사용하고 짧은 키 입력 보존을 유지한다. 전환·종료 시 클라이언트와 서버 모두 유지 중인 입력을 비운다.
+v8의 방 종류와 이동 규칙은 [던전 구현과 개발 계획](DUNGEON_PLAN.md), 보상과 계정 복구는 [계정 자산 정산](ACCOUNT_SETTLEMENT.md)에 정리한다. v5의 독립 실행과 조작은 [실행 안내](../RUN.md#v5-조작과-호환성)를 따른다.
 
 ## 2. 책임과 변경 소유권
 
@@ -53,17 +33,17 @@ v0.5의 게임 전송 범위는 스테이지마다 몬스터 한 마리인 기�
 
 B도 서버에서 실행되는 게임 코드를 작성한다. 클라이언트가 처치·스테이지 완료·보상 결과를 확정하지 않는다. B의 게임 모듈은 소켓, 비밀번호, SQL, 해시 계산, Swing 객체에 의존하지 않는다. B의 렌더러는 읽기 전용 상태를 받는다.
 
-클라이언트에서도 같은 경계를 둔다. A가 수신·검증을 마친 타입 객체(VerifiedSnapshot, 확정 이벤트, 대기방 상태)만 B의 화면에 전달하며, B의 화면 코드는 전송 문자열을 파싱하지 않는다. 접속·채팅·준비 화면은 A, 게임 입력·화면은 B가 맡는다. 경계는 B가 구현하고 A가 EDT에서 호출하는 `GameScreen`(`enterRoom(selfPlayerId, sink)`·`showLobby`·`showGame`·`leaveRoom`)과, A가 구현하고 B가 호출하는 `GameInputSink.send(GameInput)`이다. 자기 `playerId`는 `enterRoom`으로 전달하고, A는 sink 입력에 `requestId`·`roomId`와 마지막으로 전달한 스냅샷의 `matchId`·`stageId`를 붙인다. 확정 이벤트를 화면에 넘기는 메서드는 클라이언트 원장 검증(M3)과 함께 추가한다.
+클라이언트에서 A는 검증한 `VerifiedSnapshot`과 `LobbySnapshot`을 Swing 이벤트 디스패치 스레드(EDT)에서 `GameScreen`에 전달한다. B는 `enterRoom(selfPlayerId, sink)`로 받은 `GameInputSink.send(GameInput)`으로 입력을 넘긴다. A가 요청에 `requestId`, `roomId`, `matchId`, `stageId`와 v8의 방 방문 정보를 붙인다. 확정 이벤트는 클라이언트 원장과 지도 검증에 사용하며, 화면에는 검증된 상태를 전달한다.
 
 B의 게임 모듈에서 예외가 나면 A의 방 실행부가 해당 경기만 취소한다. B의 코드 오류가 서버 전체, 다른 방, 연결을 종료시키지 않는다(7절).
 
-## 3. 식별자와 인증 대체 경로
+## 3. 식별자와 인증
 
 | 식별자 | 발급·수명 |
 |---|---|
 | `accountId` | A가 가입 시 발급. SQLite에 저장되어 서버 재시작 후에도 유지 |
 | `sessionId` | A가 연결에 발급. 재접속 시 새 값. 계정과 별개 |
-| `roomId` | 방의 수명 동안 유지. MVP 기본 방은 `R1` |
+| `roomId` | 방의 수명 동안 유지. 기본 방은 `R1`·`R2` |
 | `matchId` | 경기 시작마다 새 값. 두 스테이지에서 동일한 값 유지 |
 | `playerId` | 방 참가 시 서버가 발급. 방 소속과 경기 참가 명단에 연결 |
 | `stageId` | 경기 안의 스테이지 번호. 진행 전 0, 실제 스테이지 1·2 |
@@ -71,13 +51,13 @@ B의 게임 모듈에서 예외가 나면 A의 방 실행부가 해당 경기만
 
 사용자 신원은 A가 연결에서 확인한다. 요청에 담긴 임의의 계정·플레이어 ID를 신원 근거로 사용하지 않는다. IP나 컴퓨터 정보로 계정을 합치거나 실행창 수를 제한하지 않는다. `playerId`는 연결이 아니라 방 소속에 연결한다. MVP에서는 재접속하면 새 참가자가 되지만, 이후 재접속 유예를 추가할 때 같은 `playerId`에 새 세션을 다시 연결할 수 있도록 이 구분을 유지한다.
 
-계정·세션·경기 ID의 텍스트는 하이픈 없는 소문자 UUID 32자리로 통일한다. 방·플레이어·몬스터·총알 ID는 각각 `R<n>`, `P<n>`, `M<n>`, `B<n>`이며 n은 양의 정수다. `playerId`의 유일성 범위는 방, 몬스터·총알 ID의 범위는 경기다. `rulesVersion`의 초기값은 `mvp-1`, 원장 `schemaVersion`은 1이다. 규칙 버전과 스테이지 정의는 경기 시작 시 고정하고 진행 중 바꾸지 않는다.
+계정·세션·경기 ID의 텍스트는 하이픈 없는 소문자 UUID 32자리로 통일한다. 방·플레이어·몬스터·총알 ID는 각각 `R<n>`, `P<n>`, `M<n>`, `B<n>`이며 n은 양의 정수다. `playerId`의 유일성 범위는 방, 몬스터·총알 ID의 범위는 경기다. `rulesVersion`은 선택한 게임 규칙의 ID이며 원장 `schemaVersion`은 1이다. 규칙 버전과 스테이지 정의는 경기 시작 시 고정하고 진행 중 바꾸지 않는다.
 
-v6는 `AuthService`와 `UserStore` 경계로 가입·로그인을 처리한다. 서버는 계정 ID, 아이디, salt, 비밀번호 해시를 SQLite에 저장한다. 같은 계정의 동시 로그인은 거부하며 서로 다른 계정은 같은 PC에서도 허용한다. 연결 종료 시 세션을 해제한다.
+v7·v8은 `AuthService`와 `UserStore` 경계로 가입·로그인을 처리한다. 서버는 계정 ID, 아이디, salt, 비밀번호 해시를 SQLite에 저장한다. 같은 계정의 동시 로그인은 거부하며 서로 다른 계정은 같은 PC에서도 허용한다. 연결 종료 시 세션을 해제한다.
 
 ## 4. Java 모듈 경계
 
-다음은 M0에서 확정한 시그니처다. 구현은 현재 단일 Java 프로젝트의 `FinalGame/src`에 둔다. 제네릭 `S` 하나로 B가 소유한 상태 타입을 표현하므로 A는 상태 내부를 조회하거나 형변환하지 않는다. 별도 프레임워크나 멀티모듈 빌드는 필요하지 않다.
+다음은 현재 모듈 경계다. Java 게임 계약은 `FinalGame/src/networkgame/game/api`에 둔다. 제네릭 `S` 하나로 B가 소유한 상태 타입을 표현하므로 A는 상태 내부를 조회하거나 형변환하지 않는다. 별도 프레임워크나 멀티모듈 빌드는 필요하지 않다.
 
 ```java
 interface GameModule<S> {
@@ -89,7 +69,7 @@ interface GameModule<S> {
 }
 
 record StepResult<S>(S nextState, List<GameDomainEvent> events,
-                     GameModule.GameError error) { }
+                     GameModule.GameError error, List<RewardGrant> rewards) { }
 ```
 
 - `MatchSetup`: `roomId`, `matchId`, `rulesVersion`, `playerIds`, `stageDefinitionIds`, `startTick`. 목록은 복사해 고정한다. B는 스테이지 정의 ID를 경기 시작 시 고정한 `RuleSet`에서 해석한다. 참가 정원 두 명은 A의 방 정책이며 공통 타입에 고정하지 않는다.
@@ -99,63 +79,34 @@ record StepResult<S>(S nextState, List<GameDomainEvent> events,
 - `S`: B가 소유하는 게임 상태 타입. A는 상태를 보관하고 다음 호출에 전달하며 내부 필드를 직접 변경하지 않는다. 별도 `GameState` 상속 계층은 만들지 않는다.
 - `GameInput.Move`, `GameInput.Attack`: 값 범위를 검사하는 이동·공격 record. 준비·입장·퇴장은 A가 처리하고 시작·취소 호출로 연결한다.
 - `GameDomainEvent`: B가 정하는 `stageId`, 이벤트 종류와 타입별 데이터. 방·경기·틱은 A가 현재 실행 문맥에서 확인하고, 순번·해시는 A만 부여한다.
-- `StepResult<S>`: 처리 후 상태와 복사된 확정 이벤트 목록. `error == null`이면 수락이다. 규칙상 거절(`GameModule.GameError`)이면 입력받은 상태를 변경하지 않고 그대로 반환하며 이벤트를 만들지 않는다. 거절은 상태를 바꾸기 전에 판정한다. 예상하지 못한 예외의 경기 취소는 M1의 A 방 실행부에서 구현한다. `S`를 불변 객체로 만들지는 B가 정한다.
-- `GameSnapshot`: 플레이어·몬스터·총알·스테이지·진행 상태의 읽기 전용 사본.
+- `StepResult<S>`는 처리 후 상태와 복사한 이벤트·보상 목록을 담는다. `error == null`이면 수락이다. 규칙상 거절은 기존 상태와 사유를 반환하며 이벤트·보상 목록을 비워 둔다. 거절은 상태 변경 전에 판정한다.
+- `GameSnapshot`: 플레이어·몬스터·총알·골드·스테이지·던전 진행 상태의 읽기 전용 사본.
 - `GameModule.AbortReason`: `PLAYER_LEFT`, `CONNECTION_LOST`, `INTERNAL_ERROR`. `abort`는 이미 종료된 경기에서 새 종료 이벤트를 만들지 않는다.
 
-M0의 `StubGameModule`은 흐름 검사용 대체 구현이다. 이동은 무시하고 유효한 공격 한 번으로 몬스터를 처치한다. 실제 이동·투사체·체력·실패 판정은 M1의 B 구현 범위다. `GameModuleDriver`는 테스트 소스에만 있으며 실제 방 실행부를 대신하지 않는다. 드라이버는 모듈의 결과마다 `GameModuleChecker`로 4~6절의 구조 규칙을 검사하고, 위반하면 절 번호를 담은 오류로 바로 알린다.
+`StubGameModule`, `GameModuleDriver`, `GameModuleChecker`는 `FinalGame/test/networkgame/game/api`에서 사용한다. 스텁은 유효한 공격 한 번으로 몬스터를 처치해 방 흐름을 검사한다. 드라이버는 모듈을 직접 호출하고 검사기는 계약 위반을 확인한다.
 
 | 공통 데이터 | 필드 |
 |---|---|
-| `GameSnapshot` | `tick`, `phase`, `stageId`, 플레이어·몬스터·총알 목록 |
+| `GameSnapshot` | `tick`, `phase`, `stageId`, 플레이어·몬스터·총알·골드 목록과 선택적 `dungeon` |
 | 플레이어 | `playerId`, `x`, `y`, `hp`, `maxHp`. 생존 여부는 `hp > 0`으로 판정 |
-| 몬스터 | `entityId`, `kindId`, `x`, `y`, `hp`, `maxHp` |
-| 총알 | `entityId`, `ownerPlayerId`, `x`, `y` |
+| 몬스터 | `entityId`, `kindId`, `x`, `y`, `hp`, `maxHp`와 선택적 `attack(facing, frame)` |
+| 총알 | `entityId`, `ownerId`, `x`, `y`와 선택적 `facing`. 소유자는 참가자 또는 몬스터다. |
+| 골드 | `entityId`, 중심 `x`·`y`, `gold` |
+| 던전 | 현재 `RoomVisit`, 방문·클리어 집합, 준비된 `DungeonLayout` |
 | `VerifiedSnapshot` | A가 붙이는 `schemaVersion`, `roomId`, `matchId`, `rulesVersion`, `sequence`, `headHash`와 `game: GameSnapshot` |
 | `LobbySnapshot` | A가 제공하는 `roomId`, `phase`(`WAITING`/`PLAYING`), `members`의 `playerId`·`ready` |
 
 스냅샷 좌표는 정수 px로 표현한다. 플레이어 좌표는 캐릭터 사각형의 좌상단, 몬스터·총알 좌표는 중심이다. B의 내부 물리 계산은 소수 좌표를 사용해도 된다. MVP의 캐릭터 크기는 기존 28px다. 체력은 `0..maxHp`로 해석한다. 규칙 버전·종류·스테이지 정의 ID와 `PLAYER_DOWN`·`MATCH_FAILED`의 사유는 영문·숫자·밑줄·하이픈 1~32자 식별자로 제한하며, 사유 식별자는 B가 정한다. 공통 record는 생성 시 3절의 ID 형식, 이 식별자 형식, `MATCH_STARTED` 외 `stageId >= 1`, 스냅샷 안의 플레이어·개체 ID 중복을 검사한다. `VerifiedSnapshot`은 `schemaVersion`·`sequence`가 1 이상이고 `headHash`가 SHA-256 소문자 16진수 64자여야 하며, `LobbySnapshot`의 구성원 ID는 중복될 수 없다.
 
-A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으로 감싼다. 클라이언트 검증을 통과한 뒤 B의 화면에 전달한다. 이 record를 생성하는 것만으로 검증된 것은 아니며 검증 경로는 M1~M3에서 연결한다. B의 게임 모듈은 원장의 순번·해시를 생성하거나 조회하지 않는다. A가 관리하는 대기방 준비 상태도 경기 데이터와 분리한다.
+A는 B의 GameSnapshot을 원장 체크포인트와 함께 VerifiedSnapshot으로 감싼다. 클라이언트 검증을 통과한 뒤 B의 화면에 전달한다. `RoomMatchReplica`가 연결된 원장과 대조해 검증한다. B의 게임 모듈은 원장의 순번·해시를 생성하거나 조회하지 않는다. A가 관리하는 대기방 준비 상태도 경기 데이터와 분리한다.
 
-플레이어 위치의 기준은 스냅샷 하나이며, v5의 `STATE`처럼 위치를 따로 보내는 메시지는 v6에서 쓰지 않는다. 첫 경기 전 대기방에는 GameSnapshot이 없고 대기방 상태만 표시한다. 경기 종료 후에는 마지막 GameSnapshot과 대기방 상태를 함께 표시하고, 새 경기가 시작되면 교체한다. 대기방 상태와 게임 갱신은 같은 방 실행 순서에서 송신해 순서가 뒤바뀌지 않게 한다.
+플레이어 위치의 기준은 스냅샷 하나이며, v5의 `STATE`처럼 위치를 따로 보내는 메시지는 v7·v8에서 쓰지 않는다. 첫 경기 전 대기방에는 GameSnapshot이 없고 대기방 상태만 표시한다. 경기 종료 후에는 마지막 GameSnapshot과 대기방 상태를 함께 표시하고, 새 경기가 시작되면 교체한다. 대기방 상태와 게임 갱신은 같은 방 실행 순서에서 송신해 순서가 뒤바뀌지 않게 한다.
 
-클라이언트에 공개되는 것은 `snapshot`이 만든 사본뿐이다. A는 한 처리 결과의 이벤트를 원장에 모두 붙인 뒤 스냅샷을 공개한다. 현재 MVP에서는 메모리 안에서 확정하며, DB 저장을 붙일 때는 필요한 기록의 저장 성공 전에 영구 확정 응답을 보내지 않는다.
+클라이언트에 공개되는 것은 `snapshot`이 만든 사본뿐이다. A는 한 처리 결과의 이벤트를 원장에 모두 붙인 뒤 스냅샷을 공개한다. v7·v8 서버는 필요한 SQLite 저장을 마친 후 해당 틱을 공개한다.
 
 ## 5. 입력과 응답 계약
 
-공통 요청에는 `requestId`, `roomId`, 게임 입력일 때의 `matchId`·`stageId`, 명령별 데이터가 있다. 서버 틱과 행위자 신원은 A가 채운다. 아래 이름은 논리 명령명이며 B가 전송 문자열을 직접 조립하지 않는다.
-
-| 명령 | 데이터 | 허용·처리 |
-|---|---|---|
-| `SIGNUP`, `LOGIN` | username, password | TLS 안에서 UTF-8 URL-safe Base64 필드로 전달. 아이디 영문·숫자·밑줄 3~24자, 비밀번호 8~128자 |
-| `LIST_ROOMS` | 없음 | 로그인한 세션에 방 ID·이름·인원·단계 목록 반환 |
-| `CREATE_ROOM` | name | 로그인 후 방에 속하지 않을 때 허용. 생성자 자동 입장, 결과에 roomId와 playerId 반환 |
-| `JOIN_ROOM` | roomId | 정원과 진행 상태를 확인한 뒤 playerId 발급 |
-| `SET_READY` | `ready: boolean` | 대기·결과 화면에서만 허용. 전원 준비 시 A가 `start`를 한 번 호출 |
-| `MOVE_INPUT` | `dx, dy: -1..1` | 진행 중 생존자만. `(0,0)`은 정지. 서버가 거리 상한 적용 |
-| `ATTACK` | 상하좌우 중 하나인 `dx, dy` | 진행 중 생존자만. B가 발사 간격·투사체·충돌 판정 |
-| `LEAVE_ROOM` | roomId | 진행 중이면 게임 취소를 확정하고 방에서 제거. 연결·로그인은 유지 |
-| `SYNC_REQUEST` | 없음 | 접속 후 초기 동기화. A가 방·경기의 현재 상태와 원장을 방 실행 순서의 한 시점으로 전달 |
-
-`requestId`는 요청과 결과를 짝짓는 번호이며 세션 안에서 증가한다. 하나의 TLS 연결 안에서는 같은 요청이 다시 전달되지 않으므로 응답 보관·재전달은 하지 않는다. 증가하지 않는 번호는 처리하지 않고 `BAD_FORMAT`으로 거절한다. 재접속은 새 세션이므로 이전 요청을 재실행하지 않고 상태를 다시 조회한다. 후속 DB 보상의 중복 방지는 8절의 `(matchId, accountId)` 기준을 따른다.
-
-`SET_READY`·`LEAVE_ROOM`·`SYNC_REQUEST`의 결과는 `requestId`, 성공 여부, 오류 코드, 해당 방·경기 ID로 돌려준다. 게임 입력(`MOVE_INPUT`·`ATTACK`)은 자주 오므로 성공을 응답하지 않고 형식·값 오류만 응답한다. 게임 상태 때문에 수행할 수 없는 입력(진행 중 아님, 사망, 발사 간격, 이전 경기·스테이지 대상)은 응답 없이 버린다. 전환 직후 누르고 있던 키가 오류를 반복해서 보내지 않게 하기 위해서다. 게임 결과는 확정 이벤트와 스냅샷으로 확인한다.
-
-| 오류 | 의미 |
-|---|---|
-| `BAD_FORMAT`, `BAD_ARGUMENT` | 형식·값 범위 오류. 증가하지 않는 `requestId` 포함 |
-| `NOT_AUTHENTICATED`, `NOT_MEMBER` | 인증 또는 방 소속 불일치 |
-| `ROOM_FULL`, `ROOM_PLAYING` | 정원 초과, 진행 중 입장·준비 변경 |
-| `UNSUPPORTED_VERSION`, `INTEGRITY_ERROR` | 계약 버전 또는 원장 검증 오류 |
-
-`STALE_MATCH`, `STALE_STAGE`, `NOT_PLAYING`, `PLAYER_DOWN`, `COOLDOWN`은 `GameModule.GameError`의 사유이며 클라이언트에 응답하지 않고 버린 입력의 서버 기록과 검사에 사용한다. `GameInput`에는 경기·스테이지 ID가 없으므로 `STALE_MATCH`·`STALE_STAGE`는 A가 `handle` 호출 직전에 요청의 `matchId`·`stageId`를 현재 경기와 `snapshot(state).stageId()`에 비교해 판정한다. 전환 중에는 스냅샷의 `stageId`가 이전 스테이지로 남아 있으므로 그 입력은 A를 통과하고 B가 `NOT_PLAYING`으로 거절한다. 나머지 사유는 B가 반환한다.
-
-정상적인 요청 거절은 연결을 유지한다. 잘못된 프레임·자원 제한·인증 기한 위반에는 기존 연결 종료 정책을 적용한다.
-
-### v6 인증·방 프레임
-
-`RoomCodec`과 fixture를 전송 형식의 기준으로 사용한다. 아래 `b64`는 padding 없는 URL-safe Base64 UTF-8이다.
+접속은 TLS 1.3과 인증서 지문 확인 뒤 `HELLO|8` / `WELCOME|8|<sessionId>`로 시작한다. v7은 양쪽 버전 값을 7로 사용한다. 계정 이름과 비밀번호, 방 이름의 `b64`는 UTF-8을 padding 없는 URL-safe Base64로 인코딩한 값이다. `requestId`는 세션 안에서 증가하며 서버가 계정과 행위자를 세션에서 확인한다. 아이디는 영문·숫자·밑줄 3~24자, 비밀번호는 8~128자다.
 
 ```text
 SIGNUP|requestId|b64(username)|b64(password)
@@ -163,18 +114,30 @@ LOGIN|requestId|b64(username)|b64(password)
 LIST_ROOMS|requestId
 CREATE_ROOM|requestId|b64(name)
 JOIN_ROOM|requestId|roomId
+LEAVE_ROOM|requestId|roomId
+SYNC_REQUEST|requestId|roomId
+SET_READY|requestId|roomId|ready
+MOVE_INPUT|requestId|roomId|matchId|stageId|dx|dy
+ATTACK|requestId|roomId|matchId|stageId|dx|dy
 RESULT|requestId|status|value
 ROOMS|roomId,members,phase,b64(name);...
+LOBBY|roomId|phase|playerId,ready;...
 ```
 
-목록 조회 성공의 value는 `ROOMS`의 목록 부분과 같다. 생성 성공의 value는 `roomId,playerId`, 입장 성공은 `playerId`, 로그인 성공은 `accountId`다. 방 이름은 앞뒤 공백·제어문자를 금지하고 1~32자·UTF-8 96바이트 이하로 제한한다. 서버는 최대 16개 방을 유지해 목록도 4096바이트 프레임 상한 안에 둔다. 생성·인원·경기 상태 변경 시 로그인했고 현재 방에 속하지 않은 세션에 `ROOMS`를 보낸다. 새로고침은 별도 `LIST_ROOMS`로 요청할 수 있다. 생성·입장 시 `LOBBY`가 `RESULT`보다 먼저 도착할 수 있다.
+`ready`는 `0` 또는 `1`이다. v8의 이동과 공격에는 `|dungeonRoomId|roomVisit`을 추가한다. 현재 방 ID와 방문 번호가 맞지 않는 입력은 `STALE_ROOM`으로 버린다. v7의 입력은 방문 필드 없이 전송한다. 이동의 `dx`와 `dy`는 각각 -1, 0, 1이며, 공격은 상하좌우 한 방향을 요구한다.
+
+목록 조회 결과의 `value`는 `ROOMS`의 목록 부분과 같다. 생성 성공은 `roomId,playerId`, 입장 성공은 `playerId`, 로그인 성공은 `accountId`를 반환한다. 방 이름은 앞뒤 공백과 제어 문자를 금지하고 1~32자, UTF-8 96바이트 이하를 허용한다. 방 목록이 바뀌면 로그인했고 방에 속하지 않은 세션에 `ROOMS`를 보낸다. 생성과 입장에서는 `RESULT`보다 `LOBBY`가 먼저 도착할 수 있다.
+
+`SYNC_REQUEST`는 방 입장 후 원장과 최신 상태를 동기화한다. 준비는 대기 중인 방에서 바꾸고, 진행 중 퇴장하면 경기를 취소한다. 유효하게 큐에 들어간 게임 입력은 성공 응답 없이 진행 결과로 확인한다. 형식·멤버십 오류에는 `BAD_FORMAT` 또는 `NOT_MEMBER` 등의 응답이 올 수 있다. 틱에서 불일치한 경기·스테이지·방 방문과 진행 상태에 맞지 않는 입력은 서버가 거절 사유를 기록하고 버린다.
 
 ## 6. 확정 이벤트와 상태 전이
 
 | 이벤트 | 데이터 | 생성 주체·의미 |
 |---|---|---|
 | `MATCH_STARTED` | 참가자 ID 목록, 총 스테이지 수 | B의 `start`. 참가 명단과 스테이지 수 고정 |
-| `STAGE_STARTED` | 스테이지 정의 ID | B. 해당 스테이지 시작 |
+| `STAGE_STARTED` | 스테이지 정의 ID, v8의 방 배치 | B. 해당 스테이지 시작 |
+| `DUNGEON_ROOM_DISCOVERED` | 방 ID·방문 회차 | B. v8에서 방 첫 방문 |
+| `DUNGEON_ROOM_CLEARED` | 방 ID·방문 회차 | B. v8에서 방 첫 클리어 |
 | `MONSTER_SPAWNED` | 몬스터 ID·종류·생성 좌표·최대 체력 | B. 존재하는 처치 대상 등록 |
 | `MONSTER_KILLED` | 몬스터 ID·처치자 ID | B. 서버에서 치명타가 확정된 경우 한 번 |
 | `PLAYER_DOWN` | 플레이어 ID·사유 | B. 생존 상태 종료 |
@@ -185,42 +148,39 @@ ROOMS|roomId,members,phase,b64(name);...
 
 경기 상태는 `RUNNING → TRANSITION → RUNNING → CLEARED`다. `start`의 결과가 곧 `RUNNING`이므로 별도의 시작 대기 상태를 두지 않는다. `start` 호출이 예외로 끝나면 경기는 시작되지 않은 것이며, A는 그 `matchId`의 원장을 만들지 않고 준비 상태를 해제한다. 따라서 `MATCH_ABORTED`는 항상 `MATCH_STARTED` 뒤, `stageId >= 1`에서만 생긴다. 진행 중 전원 사망은 `FAILED`, 참가자 이탈·서버 내부 오류는 `ABORTED`로 끝난다. 종료 상태는 다시 진행 상태로 돌아가지 않는다. 재시작은 새 `matchId`의 경기다.
 
-시작 호출은 `MATCH_STARTED → STAGE_STARTED(1) → MONSTER_SPAWNED`를 같은 처리 결과에 담는다. 1스테이지 마지막 처치는 `MONSTER_KILLED → STAGE_CLEARED`로 전환을 확정하고 40틱 후 `STAGE_STARTED(2) → MONSTER_SPAWNED`를 생성한다. 2스테이지는 `MONSTER_KILLED → STAGE_CLEARED → MATCH_CLEARED`로 끝난다. 클라이언트에 스냅샷을 공개하는 시점은 처리 결과 전체를 확정한 뒤다.
+경기는 `MATCH_STARTED`와 첫 `STAGE_STARTED`로 시작한다. v8에서는 시작방의 방문과 클리어도 같은 틱에 기록한다. 보스방 클리어 또는 v7의 적 처치로 스테이지가 끝나면 `STAGE_CLEARED`를 기록한다. 첫 스테이지는 전환 시간을 거쳐 두 번째 스테이지로 진행하고, 마지막 스테이지는 `MATCH_CLEARED`로 마친다.
 
-틱 사이에 도착한 입력은 다음 틱 처리 직전에 도착 순서대로 `handle`에 전달하고, 이어서 `advance(state, nextTick)`를 한 번 호출한다. `nextTick`은 마지막 완료 틱 + 1이다. 입력 중 종료가 결정됐어도 해당 틱의 `advance`까지 수행한 뒤 전체 이벤트와 스냅샷을 공개하며, 종료된 경기의 다음 틱은 실행하지 않는다. 입력 처리 중의 스냅샷은 공개하지 않는다. `MATCH_STARTED`의 `stageId`는 0이고 첫 `STAGE_STARTED`부터 1이다. 따라서 모든 확정 이벤트는 특정 틱에 속한다. 실제 전투의 틱 안 처리 순서는 이동 → 총알·몬스터 처치 → 몬스터 이동·피격 → 전원 사망 검사 → 스테이지 완료 검사다. 같은 처리 결과에서 전원 사망이 확인되면 실패가 우선한다. 종료 확정 이후의 게임 입력은 거절한다.
+틱 사이에 도착한 입력은 다음 틱 처리 직전에 도착 순서대로 `handle`에 전달하고, 이어서 `advance(state, nextTick)`를 한 번 호출한다. `nextTick`은 마지막 완료 틱 + 1이다. 입력 중 종료가 결정됐어도 해당 틱의 `advance`까지 수행한 뒤 전체 이벤트와 스냅샷을 공개하며, 종료된 경기의 다음 틱은 실행하지 않는다. 입력 처리 중의 스냅샷은 공개하지 않는다. `MATCH_STARTED`의 `stageId`는 0이고 첫 `STAGE_STARTED`부터 1이다. 따라서 모든 확정 이벤트는 특정 틱에 속한다. 실제 전투의 틱 안 처리 순서는 이동 → 골드 획득 → 투사체 발사·충돌 → 몬스터 이동·피격 → 전원 사망 검사 → 방·스테이지 진행 검사다. 같은 처리 결과에서 전원 사망이 확인되면 실패가 우선한다. 종료 확정 이후의 게임 입력은 거절한다.
 
-## 7. 원장·스냅샷·Thread 규칙
+## 7. 원장·스냅샷·저장
 
-원장 봉투에는 `schemaVersion`, `roomId`, `matchId`, `rulesVersion`, `sequence`, `tick`, `stageId`, `type`, `payload`, `previousHash`, `hash`를 넣는다. 순번은 경기마다 1부터 시작하고 스테이지 전환 때 초기화하지 않는다. A가 순번과 해시를 붙이고 B가 이벤트 의미를 정의한다.
+원장과 스냅샷은 다음 형식으로 전송한다. `pickups`는 v7·v8에서 항상 전송하며, 목록이 비어 있으면 빈 필드를 사용한다. `dungeon`은 v8의 15번째 필드다.
 
-해시 입력은 위 목록에서 `hash`를 제외한 필드를 순서대로, 길이가 명시된 고정 인코딩으로 직렬화한 바이트다. 해시는 SHA-256 소문자 16진수다. Java `toString()`·Map 순회 순서·기본 문자셋을 해시 입력으로 사용하지 않는다. 구체적인 바이트 배치는 M3에서 A의 단일 Codec 구현과 공통 fixture로 확정하며, 그 뒤로는 fixture가 기준이다. 이 문서와 fixture가 다르면 fixture를 따르고 문서를 고친다.
+```text
+EVENT|schemaVersion|roomId|matchId|rulesVersion|sequence|tick|stageId|type|payload|previousHash|hash
+SNAPSHOT|schemaVersion|roomId|matchId|rulesVersion|sequence|headHash|tick|phase|stageId|players|monsters|bullets|pickups
+SNAPSHOT|schemaVersion|roomId|matchId|rulesVersion|sequence|headHash|tick|phase|stageId|players|monsters|bullets|pickups|dungeon
+```
 
-M3 초안: 문자열은 UTF-8 바이트 길이(int32, big-endian)와 바이트, `schemaVersion`·`stageId`는 int32, `sequence`·`tick`은 int64로 표현한다. `payload`는 길이(int32)와 정규화된 바이트다. `payload`의 필드 순서는 6절의 순서이며, ID·종류·사유는 문자열, 좌표·체력·스테이지 수는 int32, 참가자 목록은 개수(int32)와 ID 오름차순 문자열 목록으로 표현한다. 추가 데이터가 없는 이벤트의 payload는 빈 바이트다. 최초 이전 해시는 `NetworkGame.Genesis.v1`, `schemaVersion`, `roomId`, `matchId`, `rulesVersion`을 같은 규칙으로 인코딩한 바이트의 SHA-256이다. UUID 텍스트 형식·종류 및 사유 식별자·예제 해시는 fixture에 함께 고정한다.
+- 개체 행은 세미콜론으로 구분한다. 플레이어 행은 `playerId,x,y,hp,maxHp`다. 몬스터 행은 `entityId,kindId,x,y,hp,maxHp`이며 공격 중에는 `facing,frame`을 덧붙인다. 총알 행은 `entityId,ownerId,x,y`이며 적 탄환에는 `facing`을 덧붙인다. 골드 행은 `G<n>,x,y,gold`다.
+- `dungeon`은 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 원장의 `STAGE_STARTED`에 담긴 방 배치를 클라이언트가 확인하고 표시용 스냅샷에 결합한다.
+- v8의 `STAGE_STARTED` 페이로드는 정의 ID 뒤에 방 수와 방별 ID·종류·격자 x/y·부모 인덱스·내부 구조 ID를 기록한다. 방 첫 방문과 클리어 페이로드는 방 ID와 방문 회차를 담는다.
+- 이벤트 순번은 경기마다 1부터 증가한다. 스키마는 1이며, 세션의 통신 버전과 별개다. 같은 순번·내용은 다시 적용하지 않는다. 순번 누락, 다른 해시 또는 경기 식별자 불일치는 검증 실패로 처리한다. 오래된 스냅샷은 화면에 반영하지 않는다.
+- SHA-256 입력은 스키마(int32), 방·경기·규칙 ID, 순번·틱(int64), 스테이지(int32), 타입 문자열, 페이로드 길이(int32)와 바이트, 이전 해시 문자열 순이다. 문자열은 UTF-8 바이트 길이(int32) 다음에 값이 오며 정수는 big-endian이다. 페이로드는 전송할 때 URL-safe Base64로 인코딩한다. 최초 이전 해시는 `NetworkGame.Genesis.v1` 문자열과 스키마·방·경기·규칙 ID를 같은 규칙으로 인코딩해 구한다. 실제 직렬화는 [MatchLedger](../FinalGame/src/networkgame/protocol/MatchLedger.java)를 따른다.
 
-- A의 검사: 경기·방 구분, 연속 순번, 이전 해시, 내용 해시, 동일 이벤트 중복 적용 방지, 체크포인트 일치.
-- B의 검사(클라이언트 진행 검증): 규칙 값을 몰라도 이벤트만으로 확인할 수 있는 구조적 조건으로 제한한다. 생성된 몬스터만 처치, 중복 처치 금지, 스테이지 순서, `MATCH_STARTED`에 선언된 스테이지 수를 마친 뒤의 클리어가 그 예다. 몬스터 수·체력·속도 같은 `RuleSet` 값에 의존하지 않으므로 B의 배치 변경이 클라이언트 검증 코드를 바꾸지 않는다. 검증에 새 정보가 필요하면 이벤트 데이터로 전달하고 공통 계약을 변경한다.
-- MVP의 동기화는 접속 시 한 번이다. 검증 실패와 순번 누락은 연결 종료로 처리하고, 클라이언트는 재접속해 처음부터 다시 받는다. 연결을 유지한 채 후보 복제본에서 다시 검증해 교체하는 경로는 후속 검토로 둔다(8절). 진행 중 원장을 검증 없이 초기화하지 않는다.
-- 같은 순번·같은 내용은 다시 적용하지 않는다. 같은 순번·다른 내용, 잘못된 해시, 순번 누락은 검증 실패다.
-- 전송용 VerifiedSnapshot은 방·경기·규칙 버전과 원장 순번·head를 가지며 내부 GameSnapshot은 tick·phase·stageId와 읽기 전용 개체 목록을 가진다. 오래된 스냅샷은 표시하지 않는다.
-- 클라이언트는 원장과 게임 진행 요약을 검증한 뒤 화면에 전달한다. 이 MVP는 모든 이동·피격을 원장으로 재현하거나 서버의 허위 판정을 독립 증명하지 않는다. 체력·좌표는 인증된 서버 상태를 따른다.
-- A는 방별 입력·틱·퇴장을 한 실행 순서로 처리한다. 네트워크 수신 Thread는 검증한 요청을 방 대기열에 넣기만 하며, 대기열 상한을 넘는 연결은 기존 과부하 정책으로 종료한다. 네트워크 수신 Thread와 EDT는 게임 상태를 직접 변경하지 않는다. Swing 변경은 EDT에서만 수행한다.
-- 방 실행부는 실제 Thread 없이 한 틱씩 진행할 수 있어야 한다. 틱·입력 순서를 제어하는 검사는 이 경로를 사용한다.
-- 게임 모듈 호출에서 예외가 나면 해당 경기만 `MATCH_ABORTED`로 끝내고 서버·다른 방·연결은 유지한다. DB 저장·비밀번호 해시처럼 오래 걸리는 작업은 방 실행 순서 밖에서 수행하고 결과만 대기열로 돌려받는다.
-- 한 방의 상태·원장·배포 대상이 다른 방과 섞이지 않는다. 동기화 시작점과 이후 갱신도 같은 방 실행 순서에서 연결해 중간 이벤트를 놓치지 않는다.
+방 입력·틱·상태 발행은 게임 실행 순서에서 처리한다. 네트워크 수신 쪽에서 인증 및 요청 검증을 하고, 방 요청은 대기열에 등록한다. 스냅샷·이벤트·획득은 SQLite에 커밋한 뒤 전송한다. 모듈 예외는 해당 경기를 취소하고, DB I/O 실패는 서버 종료 경로로 전달한다. 클라이언트는 방 상태와 원장을 검증한 최신 스냅샷만 EDT에서 화면에 넘긴다. [정산과 복구](ACCOUNT_SETTLEMENT.md)
 
-전송 Codec은 A가 소유한다. 기존 TLS·UTF-8 줄 프레임·4096바이트 제한을 유지하고 새 타입과 필드를 명시적인 Codec 및 fixture로 연결한다. 목록·메시지 상한은 공통 계약이며, 몬스터 체력·스테이지 수 등 게임 설정과 분리한다. 상한을 넘는 확장은 공통 계약 변경으로 처리한다.
+### 저장 데이터 호환
 
-상한이 맞는지는 수치를 문서에 고정하기보다 검사로 확인한다. 최대 개체 수 스냅샷의 프레임 크기와, 최대 원장을 접속 시 동기화할 때의 메시지 수가 프레임·송신 큐 상한 안에 들어야 한다. 이후 로그인 아이디·비밀번호·채팅처럼 구분자를 포함할 수 있는 자유 텍스트 필드의 인코딩 규칙은 v6 Codec에서 정한다.
+SQLite 복구는 이전 v6의 13필드 스냅샷과 v7·v8의 14·15필드 스냅샷을 읽는다. v6 데이터에는 `pickups`와 `dungeon`이 없다. 현재 네트워크 접속에는 서버와 일치하는 v7·v8 버전을 사용한다. 프레임 크기는 줄바꿈을 제외한 UTF-8 4096바이트가 상한이다.
 
 ## 8. 후속 개발과 계약 변경
 
 게임 설정·몬스터 배치·추적 규칙·표현만 바뀌고 기존 타입으로 표현되면 B가 변경한다. 메시지·이벤트 종류·필드·정규화 인코딩·자원 상한이 바뀌면 A/B가 이 문서와 fixture를 함께 갱신한다. 게임 결과 의미나 설정이 달라지면 `rulesVersion`을 올린다. 배포된 클라이언트와 호환되지 않는 전송 변경에는 통신 버전도 올린다.
 
-캐릭터 방향·공격 모션 같은 표현 전용 정보는 스냅샷 필드를 늘리지 않고 클라이언트가 기존 상태(위치 변화, 총알 생성 등)에서 계산한다. 이 범위의 변경은 B가 단독으로 한다.
+걷기 자세처럼 표시 전용인 상태는 클라이언트에서 계산한다. 서버가 확정하는 몬스터 공격 방향과 프레임, 적 탄환 방향은 7절의 스냅샷에 포함한다.
 
-A의 후속 저장은 계정별 결과를 `(matchId, accountId)` 기준으로 한 번만 반영한다. 경기 기록·골드·코스튬 갱신이 필요한 경우 DB 트랜잭션과 고유 제약으로 보호한다. 저장 실패를 확정 성공으로 표시하지 않는다. 저장 결과가 나오기 전 결과 화면은 저장 중 상태로 표시하고, 저장 작업이 방의 틱을 멈추지 않게 한다. 구체적인 계정·상점 API와 화면은 후속 A 작업에서 정의하되 B의 게임 상태에 비밀번호·SQL을 넣지 않는다.
-
-인계 대상에는 계약 타입, 고정된 fixture, 임시 인증 제공자, 기본 방, 위 GameModule을 구현한 두 스테이지 예제, 검사 명령이 함께 있어야 한다. 로그인·DB·분산 합의 구현을 이 인계 MVP의 완료 조건으로 요구하지 않는다.
+현재 계정별 결과는 `(matchId, accountId)`를 기준으로 한 번만 정산한다. 스냅샷·획득·종료 정산의 저장 규칙과 검사 명령은 [계정 자산 정산](ACCOUNT_SETTLEMENT.md)에 있다. 계정 UI와 상점 구매는 후속 범위다.
 
 다음은 후속 검토 항목이며 MVP 완료 조건은 아니다.
 
@@ -229,6 +189,9 @@ A의 후속 저장은 계정별 결과를 `(matchId, accountId)` 기준으로 �
 - 연결을 유지한 재동기화: 후보 복제본에서 처음부터 검증하고 성공한 원장·진행 요약·스냅샷을 함께 교체한다.
 
 ## 9. 변경 기록
+
+- v7은 SQLite 정산과 접촉 골드를 추가했다.
+- v8은 랜덤 던전 배치, 방 방문 회차, 관련 이벤트와 스냅샷 필드를 추가했다.
 
 v0.5 (A의 v6 실제 클라이언트 연결)
 

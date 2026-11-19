@@ -1,0 +1,271 @@
+package networkgame.server;
+
+import java.util.ArrayDeque;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Optional;
+import java.util.UUID;
+import java.util.function.Consumer;
+
+import networkgame.game.api.ContractIds;
+import networkgame.game.api.GameDomainEvent;
+import networkgame.game.api.GameInput;
+import networkgame.game.api.GameModule;
+import networkgame.game.api.GameSnapshot;
+import networkgame.game.api.MatchPlan;
+import networkgame.game.api.RewardGrant;
+import networkgame.game.api.StepResult;
+import networkgame.protocol.LobbySnapshot;
+
+// 방 하나의 참가자와 준비 상태, 입력 대기열, 경기 상태를 같은 실행 순서에서 처리한다.
+/** 방 소유 실행 순서에서만 호출한다. 상태 변경과 발행 콜백도 그 순서 안에서 처리한다. */
+public final class RoomRuntime<S> {
+    static final int MAX_PENDING_INPUTS = 256;
+    private static final int CAPACITY = 2;
+    private static final System.Logger LOG = System.getLogger(RoomRuntime.class.getName());
+
+    public enum Status { OK, BAD_FORMAT, NOT_MEMBER, ROOM_FULL, ROOM_PLAYING, OVERLOADED, INTERNAL_ERROR }
+
+    public record JoinResult(Status status, String playerId) { }
+
+    public record MatchUpdate(String matchId, GameSnapshot snapshot, List<GameDomainEvent> events,
+                              List<RewardGrant> rewards) {
+        public MatchUpdate { events = List.copyOf(events); rewards = List.copyOf(rewards); }
+    }
+
+    /** 확정 이벤트와 스냅샷을 같은 처리 결과로 전달한다. 송신부는 이 방의 세션에만 배포한다. */
+    public record Update(List<String> sessionIds, LobbySnapshot lobby, Optional<MatchUpdate> match) {
+        public Update { sessionIds = List.copyOf(sessionIds); }
+    }
+
+    private static final class Member {
+        private final GameModule.ActorContext actor;
+        private Long lastRequestId;
+        private boolean ready;
+
+        private Member(String playerId) {
+            actor = new GameModule.ActorContext(playerId);
+        }
+    }
+
+    private record Pending(GameModule.ActorContext actor, String matchId, int stageId,
+            GameSnapshot.RoomVisit visit, GameInput input) { }
+
+    private final String roomId;
+    private final GameModule<S> module;
+    private final MatchPlan plan;
+    private final Consumer<Update> publish;
+    private final Map<String, Member> members = new LinkedHashMap<>();
+    private final ArrayDeque<Pending> inputs = new ArrayDeque<>();
+    private long nextPlayerNumber = 1;
+    private String matchId;
+    private S state;
+    private GameSnapshot snapshot;
+
+    public RoomRuntime(String roomId, GameModule<S> module, MatchPlan plan, Consumer<Update> publish) {
+        this.roomId = ContractIds.room(roomId);
+        this.module = Objects.requireNonNull(module);
+        this.plan = Objects.requireNonNull(plan);
+        this.publish = Objects.requireNonNull(publish);
+    }
+
+    /** 호출자가 인증하고 이 방에 배정한 세션에 방 수명의 참가자 ID를 발급한다. */
+    public JoinResult join(String sessionId) {
+        ContractIds.uuid(sessionId, "session ID");
+        Member existing = members.get(sessionId);
+        if (existing != null) { return new JoinResult(Status.OK, existing.actor.playerId()); }
+        if (state != null) { return new JoinResult(Status.ROOM_PLAYING, null); }
+        if (members.size() == CAPACITY) { return new JoinResult(Status.ROOM_FULL, null); }
+
+        Member member = new Member("P" + nextPlayerNumber++);
+        members.put(sessionId, member);
+        publish(Optional.empty());
+        return new JoinResult(Status.OK, member.actor.playerId());
+    }
+
+    // 참가자의 준비 표시를 바꾸고 모두 준비됐는지 확인해 경기 시작을 결정한다.
+    public Status setReady(String sessionId, long requestId, String targetRoomId, boolean ready) {
+        Status status = checkRequest(sessionId, requestId, targetRoomId);
+        if (status != Status.OK) { return status; }
+        if (state != null) { return Status.ROOM_PLAYING; }
+
+        Member member = members.get(sessionId);
+        if (member.ready == ready) { return Status.OK; }
+        member.ready = ready;
+        if (members.size() == CAPACITY && members.values().stream().allMatch(value -> value.ready)) {
+            return startMatch();
+        }
+        publish(Optional.empty());
+        return Status.OK;
+    }
+
+    /** 검증된 게임 입력은 다음 틱까지 보관한다. OVERLOADED는 연결 종료를 요청하는 결과다. */
+    public Status submit(String sessionId, long requestId, String targetRoomId,
+            String targetMatchId, int stageId, GameInput input) {
+        return submit(sessionId, requestId, targetRoomId, targetMatchId, stageId, null, input);
+    }
+
+    public Status submit(String sessionId, long requestId, String targetRoomId,
+            String targetMatchId, int stageId, GameSnapshot.RoomVisit visit, GameInput input) {
+        Status status = checkRequest(sessionId, requestId, targetRoomId);
+        if (status != Status.OK) { return status; }
+        if (state == null) { return Status.OK; }
+        if (inputs.size() == MAX_PENDING_INPUTS) { return Status.OVERLOADED; }
+
+        inputs.addLast(new Pending(members.get(sessionId).actor, targetMatchId, stageId, visit,
+                Objects.requireNonNull(input)));
+        return Status.OK;
+    }
+
+    public Status leave(String sessionId, long requestId, String targetRoomId) {
+        Status status = checkRequest(sessionId, requestId, targetRoomId);
+        if (status == Status.OK) { remove(sessionId, GameModule.AbortReason.PLAYER_LEFT); }
+        return status;
+    }
+
+    public void disconnect(String sessionId) {
+        if (members.containsKey(sessionId)) { remove(sessionId, GameModule.AbortReason.CONNECTION_LOST); }
+    }
+
+    // 입력이 현재 경기·스테이지·방 방문에 속하는지 검사한 뒤 한 틱을 진행한다.
+    /** 수신 순서대로 입력을 반영하고 advance까지 마친 결과만 공개한다. */
+    public void step() {
+        if (state == null) { return; }
+        long nextTick = snapshot.tick() + 1;
+        List<GameDomainEvent> events = new ArrayList<>();
+        List<RewardGrant> rewards = new ArrayList<>();
+        MatchUpdate update;
+        try {
+            S nextState = state;
+            while (!inputs.isEmpty()) {
+                Pending pending = inputs.removeFirst();
+                if (!matchId.equals(pending.matchId())) {
+                    logRejectedInput(GameModule.GameError.STALE_MATCH);
+                    continue;
+                }
+                GameSnapshot inputView = module.snapshot(nextState);
+                if (inputView.stageId() != pending.stageId()) {
+                    logRejectedInput(GameModule.GameError.STALE_STAGE);
+                    continue;
+                }
+                if (!Objects.equals(inputView.roomVisit(), pending.visit())) {
+                    logRejectedInput(GameModule.GameError.STALE_ROOM);
+                    continue;
+                }
+                StepResult<S> result = module.handle(nextState, pending.actor(), pending.input());
+                nextState = result.nextState();
+                events.addAll(result.events());
+                rewards.addAll(result.rewards());
+                if (result.error() != null) { logRejectedInput(result.error()); }
+            }
+            StepResult<S> result = module.advance(nextState, nextTick);
+            events.addAll(result.events());
+            rewards.addAll(result.rewards());
+            update = commit(result.nextState(), checkedSnapshot(result, nextTick), events, rewards);
+        } catch (RuntimeException failure) {
+            update = abortAfterFailure(failure);
+        }
+        publish(Optional.of(update));
+    }
+
+    private Status checkRequest(String sessionId, long requestId, String targetRoomId) {
+        Member member = members.get(sessionId);
+        if (member == null) { return Status.NOT_MEMBER; }
+        if (member.lastRequestId != null && requestId <= member.lastRequestId) { return Status.BAD_FORMAT; }
+        member.lastRequestId = requestId;
+        return roomId.equals(targetRoomId) ? Status.OK : Status.NOT_MEMBER;
+    }
+
+    private void logRejectedInput(GameModule.GameError reason) {
+        LOG.log(System.Logger.Level.DEBUG, "Game input rejected in room {0}, match {1}: {2}", roomId, matchId, reason);
+    }
+
+    private Status startMatch() {
+        String newMatchId = UUID.randomUUID().toString().replace("-", "");
+        List<String> playerIds = members.values().stream().map(member -> member.actor.playerId()).toList();
+        StepResult<S> result;
+        GameSnapshot started;
+        try {
+            result = module.start(plan.setup(roomId, newMatchId, playerIds, 0));
+            started = checkedSnapshot(result, 0);
+            if (started.phase() != GameSnapshot.Phase.RUNNING || started.stageId() != 1
+                    || result.events().isEmpty() || !(result.events().getFirst() instanceof GameDomainEvent.MatchStarted)) {
+                throw new IllegalStateException("Invalid match start");
+            }
+        } catch (RuntimeException failure) {
+            LOG.log(System.Logger.Level.ERROR, "Game module failed to start in room " + roomId, failure);
+            resetReady();
+            publish(Optional.empty());
+            return Status.INTERNAL_ERROR;
+        }
+
+        matchId = newMatchId;
+        publish(Optional.of(commit(result.nextState(), started, result.events(), result.rewards())));
+        return Status.OK;
+    }
+
+    private void remove(String sessionId, GameModule.AbortReason reason) {
+        MatchUpdate update = null;
+        if (state != null) {
+            try {
+                StepResult<S> result = module.abort(state, reason);
+                GameSnapshot aborted = checkedSnapshot(result, snapshot.tick());
+                if (aborted.phase() != GameSnapshot.Phase.ABORTED) {
+                    throw new IllegalStateException("Abort must end the match");
+                }
+                update = commit(result.nextState(), aborted, result.events(), result.rewards());
+            } catch (RuntimeException failure) {
+                update = abortAfterFailure(failure);
+            }
+        }
+        members.remove(sessionId);
+        publish(Optional.ofNullable(update));
+    }
+
+    private GameSnapshot checkedSnapshot(StepResult<S> result, long tick) {
+        GameSnapshot view = module.snapshot(result.nextState());
+        if (result.error() != null || view.tick() != tick) {
+            throw new IllegalStateException("Invalid game module result for tick " + tick);
+        }
+        return view;
+    }
+
+    private MatchUpdate abortAfterFailure(RuntimeException failure) {
+        LOG.log(System.Logger.Level.ERROR, "Game module failed in room " + roomId + ", match " + matchId, failure);
+        // 실패한 처리의 상태·이벤트 대신 마지막 공개 상태에서 취소를 확정한다.
+        GameSnapshot aborted = new GameSnapshot(snapshot.tick(), GameSnapshot.Phase.ABORTED,
+                snapshot.stageId(), snapshot.players(), snapshot.monsters(), List.of(), List.of(), snapshot.dungeon());
+        return commit(null, aborted, List.of(new GameDomainEvent.MatchAborted(
+                aborted.stageId(), GameModule.AbortReason.INTERNAL_ERROR)));
+    }
+
+    private MatchUpdate commit(S nextState, GameSnapshot view, List<GameDomainEvent> events) {
+        return commit(nextState, view, events, List.of());
+    }
+
+    private MatchUpdate commit(S nextState, GameSnapshot view, List<GameDomainEvent> events, List<RewardGrant> rewards) {
+        snapshot = view;
+        if (view.phase().terminal()) {
+            state = null;
+            inputs.clear();
+            resetReady();
+        } else {
+            state = nextState;
+        }
+        return new MatchUpdate(matchId, view, events, rewards);
+    }
+
+    private void resetReady() {
+        members.values().forEach(member -> member.ready = false);
+    }
+
+    private void publish(Optional<MatchUpdate> update) {
+        List<LobbySnapshot.Member> participants = members.values().stream()
+                .map(member -> new LobbySnapshot.Member(member.actor.playerId(), member.ready)).toList();
+        LobbySnapshot.Phase phase = state == null ? LobbySnapshot.Phase.WAITING : LobbySnapshot.Phase.PLAYING;
+        publish.accept(new Update(List.copyOf(members.keySet()), new LobbySnapshot(roomId, phase, participants), update));
+    }
+}

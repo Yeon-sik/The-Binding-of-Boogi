@@ -1,6 +1,6 @@
 # M0 확정과 A/B 작업 시작 안내
 
-> 이 문서는 M0 확정 당시의 인계 기록이다. A의 인증·방·실제 클라이언트 후속 구현 상태는 [V6_CLIENT_LOBBY.md](V6_CLIENT_LOBBY.md)를 따른다. 아래의 “추가 예정” 표기는 M0 당시 상태다.
+> 이 문서는 M0 확정 당시의 인계 기록이다. 초기 인증·방·클라이언트 구현은 [v6 기록](V6_CLIENT_LOBBY.md), 현재 실행은 [실행 안내](../RUN.md)를 참고한다. 아래의 “추가 예정” 표기는 M0 당시 상태다.
 
 확정일: 2026-11-06. **이 문서를 처음 추가한 커밋을 A/B의 M0 공통 기준 커밋으로 사용한다.** 공통 계약은 [CONTRACT.md](CONTRACT.md) v0.4, 구현·검사 증거는 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md), 전체 진행 순서는 [MVP_PLAN.md](MVP_PLAN.md)를 따른다.
 
@@ -53,10 +53,10 @@ A는 경기 시작 후에도 입력을 B 모듈에 전달하고 이벤트·스�
 
 먼저 읽을 기존 파일:
 
-- [GameModule](../FinalGame/src/GameModule.java), [MatchPlan](../FinalGame/src/MatchPlan.java), [StubGameModule](../FinalGame/src/StubGameModule.java): 게임 호출과 경기 구성.
-- [LobbySnapshot](../FinalGame/src/LobbySnapshot.java), [VerifiedSnapshot](../FinalGame/src/VerifiedSnapshot.java): A가 생성·전달할 상태.
-- [GameScreen](../FinalGame/src/GameScreen.java), [GameInputSink](../FinalGame/src/GameInputSink.java): 클라이언트 A/B 연결.
-- [GameServer](../FinalGame/src/GameServer.java), [ServerReceiver](../FinalGame/src/ServerReceiver.java), [GameLoop](../FinalGame/src/GameLoop.java), [GameClientPanel](../FinalGame/src/GameClientPanel.java): 실제 연결 지점. 공통 계약 검사가 준비된 뒤 연결한다.
+- [GameModule](../FinalGame/src/networkgame/game/api/GameModule.java), [MatchPlan](../FinalGame/src/networkgame/game/api/MatchPlan.java), [StubGameModule](../FinalGame/test/networkgame/game/api/StubGameModule.java): 게임 호출과 경기 구성.
+- [LobbySnapshot](../FinalGame/src/networkgame/protocol/LobbySnapshot.java), [VerifiedSnapshot](../FinalGame/src/networkgame/protocol/VerifiedSnapshot.java): A가 생성·전달할 상태.
+- [GameScreen](../FinalGame/src/networkgame/client/view/GameScreen.java), [GameInputSink](../FinalGame/src/networkgame/client/view/GameInputSink.java): 클라이언트 A/B 연결.
+- [GameServer](../FinalGame/src/networkgame/server/GameServer.java), [ServerReceiver](../FinalGame/src/networkgame/server/ServerReceiver.java), [GameLoop](../FinalGame/src/networkgame/server/GameLoop.java), [GameClientPanel](../FinalGame/src/networkgame/client/legacy/GameClientPanel.java): 실제 연결 지점. 공통 계약 검사가 준비된 뒤 연결한다.
 
 다음 이름은 **A가 새로 만들 파일의 제안이며 M0에는 아직 없다.**
 
@@ -76,9 +76,9 @@ A는 경기 시작 후에도 입력을 B 모듈에 전달하고 이벤트·스�
 
 먼저 읽을 기존 파일:
 
-- [GameModule](../FinalGame/src/GameModule.java), [MatchPlan](../FinalGame/src/MatchPlan.java), [GameInput](../FinalGame/src/GameInput.java), [GameDomainEvent](../FinalGame/src/GameDomainEvent.java), [GameSnapshot](../FinalGame/src/GameSnapshot.java): 구현·반환 계약.
-- [GameModuleDriver](../FinalGame/test/GameModuleDriver.java), [M0AcceptanceTest](../FinalGame/test/M0AcceptanceTest.java): 준비·입력·틱·취소 실행 예제와 계약 검사.
-- [GameWorld](../FinalGame/src/GameWorld.java), [MovementInput](../FinalGame/src/MovementInput.java), [ArenaRenderer](../FinalGame/src/ArenaRenderer.java): v5 참고 코드. 원본은 동결하고 필요한 부분을 B의 새 파일로 옮긴다.
+- [GameModule](../FinalGame/src/networkgame/game/api/GameModule.java), [MatchPlan](../FinalGame/src/networkgame/game/api/MatchPlan.java), [GameInput](../FinalGame/src/networkgame/game/api/GameInput.java), [GameDomainEvent](../FinalGame/src/networkgame/game/api/GameDomainEvent.java), [GameSnapshot](../FinalGame/src/networkgame/game/api/GameSnapshot.java): 구현·반환 계약.
+- [GameModuleDriver](../FinalGame/test/networkgame/game/api/GameModuleDriver.java), [M0AcceptanceTest](../FinalGame/test/networkgame/game/api/M0AcceptanceTest.java): 준비·입력·틱·취소 실행 예제와 계약 검사.
+- [GameWorld](../FinalGame/src/networkgame/game/legacy/GameWorld.java), [MovementInput](../FinalGame/src/networkgame/game/legacy/MovementInput.java), [ArenaRenderer](../FinalGame/src/networkgame/client/legacy/ArenaRenderer.java): v5 참고 코드. 원본은 동결하고 필요한 부분을 B의 새 파일로 옮긴다.
 
 다음 이름은 **B가 새로 만들 파일의 제안이며 M0에는 아직 없다.**
 

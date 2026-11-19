@@ -11,4 +11,4 @@ if ! awk '$5 == "/data" { mounted = 1 } END { exit !mounted }' /proc/self/mounti
 fi
 echo "VOLUME_MOUNT=/data"
 exec java -Djava.awt.headless=true -Dfile.encoding=UTF-8 \
-  -cp '/app/classes:/app/lib/*' GameServer --bind 0.0.0.0 --max-clients "${MAX_CLIENTS:-8}"
+  -cp '/app/classes:/app/lib/*' networkgame.server.GameServer --bind 0.0.0.0 --max-clients "${MAX_CLIENTS:-8}"

@@ -114,20 +114,29 @@ function Get-GameRailwayClientSettings {
     }
 }
 
-function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
+function Get-ContractSources { # 공통 계약과 검사 도구(드라이버·계약 검사)의 소스 목록이다.
     param([string]$ProjectRoot)
-    $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'DungeonLayout', 'GameDomainEvent',
-        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
-    $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
-    $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
-    $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })
+    $sourceRoot = Join-Path $ProjectRoot 'src/networkgame'
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $sourceRoot 'game/api') -File -Filter '*.java' | ForEach-Object FullName)
+    $contract = @('protocol/VerifiedSnapshot.java', 'protocol/LobbySnapshot.java',
+        'client/view/GameScreen.java', 'client/view/GameInputSink.java')
+    $sources += @($contract | ForEach-Object { Join-Path $sourceRoot $_ })
+    $testRoot = Join-Path $ProjectRoot 'test/networkgame/game/api'
+    $sources += @('GameModuleDriver.java', 'GameModuleChecker.java' | ForEach-Object { Join-Path $testRoot $_ })
     return $sources
+}
+
+function Get-MvpSources {
+    param([string]$ProjectRoot)
+    $sourceRoot = Join-Path $ProjectRoot 'src/networkgame'
+    $packages = (Join-Path $sourceRoot 'game/coop'), (Join-Path $sourceRoot 'client/view')
+    Get-ChildItem -LiteralPath $packages -File -Filter 'Mvp*.java' | ForEach-Object FullName
 }
 
 function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 검사한다.
     param([string]$JdkHome, [string]$ProjectRoot, [string]$OutputPath, [string[]]$ExtraSources = @())
     New-Item -ItemType Directory -Path $OutputPath -ErrorAction Stop | Out-Null
-    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Filter '*.java' | ForEach-Object FullName) # 실제 게임 소스 목록이다.
+    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Recurse -File -Filter '*.java' | ForEach-Object FullName)
     $sources += $ExtraSources
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }

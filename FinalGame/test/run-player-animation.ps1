@@ -5,8 +5,8 @@ $boogiProjectRoot=Split-Path $PSScriptRoot
 $boogiTestJdk=Resolve-GameJdk -JdkHome $JdkHome
 $boogiTestBuild=New-GameBuildDirectory -ProjectRoot $boogiProjectRoot -Purpose 'player-animation-test'
 $boogiTestClasses=Join-Path $boogiTestBuild 'classes'
-Invoke-GameCompile -JdkHome $boogiTestJdk -ProjectRoot $boogiProjectRoot -OutputPath $boogiTestClasses -ExtraSources @((Join-Path $PSScriptRoot 'PlayerAnimationAcceptanceTest.java'))
-$boogiTestArgs=@('-Djava.awt.headless=true','-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-Dstderr.encoding=UTF-8','-cp',$boogiTestClasses,'PlayerAnimationAcceptanceTest',$boogiTestBuild,(Join-Path $boogiProjectRoot 'assets/sprites/pixel-grid-v2'))
+Invoke-GameCompile -JdkHome $boogiTestJdk -ProjectRoot $boogiProjectRoot -OutputPath $boogiTestClasses -ExtraSources @((Join-Path $PSScriptRoot 'networkgame/client/view/PlayerAnimationAcceptanceTest.java'))
+$boogiTestArgs=@('-Djava.awt.headless=true','-Dfile.encoding=UTF-8','-Dstdout.encoding=UTF-8','-Dstderr.encoding=UTF-8','-cp',$boogiTestClasses,'networkgame.client.view.PlayerAnimationAcceptanceTest',$boogiTestBuild,(Join-Path $boogiProjectRoot 'assets/sprites/pixel-grid-v2'))
 if($WriteAssets){$boogiTestArgs += '--write-assets'}
 & (Join-Path $boogiTestJdk 'bin/java.exe') @boogiTestArgs
 if($LASTEXITCODE -ne 0){throw 'Player animation acceptance test failed.'}

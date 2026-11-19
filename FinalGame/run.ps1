@@ -32,15 +32,15 @@ if ($PSBoundParameters.ContainsKey('Port')) {
     $runArgs += "-Dnetworkgame.$property=$Port"
 }
 switch ($Mode) {
-    'server' { $runArgs += @("-Dnetworkgame.protocolVersion=$selectedProtocol", 'GameServer', '--bind', $BindAddress, '--max-clients', "$MaxClients") }
+    'server' { $runArgs += @("-Dnetworkgame.protocolVersion=$selectedProtocol", 'networkgame.server.GameServer', '--bind', $BindAddress, '--max-clients', "$MaxClients") }
     'client' {
-        $runArgs += 'GameClient'
+        $runArgs += 'networkgame.client.GameClient'
         if ($selectedProtocol -eq '5') { $runArgs += '--legacy' }
         if ($selectedProtocol -eq '7') { $runArgs += '--v7' }
     }
     'console' {
         if ($selectedProtocol -ne '5') { throw 'The legacy console requires -ProtocolVersion 5. Use -Mode client for v7 or v8.' }
-        $runArgs += @('GameClient', '--console')
+        $runArgs += @('networkgame.client.GameClient', '--console')
     }
 }
 & (Join-Path $resolvedJdk 'bin/java.exe') @runArgs

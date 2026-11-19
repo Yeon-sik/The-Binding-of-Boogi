@@ -5,8 +5,10 @@ $projectRoot = Split-Path $PSScriptRoot
 $testJdk = Resolve-GameJdk -JdkHome $JdkHome
 $testBuild = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'lobby-test'
 $classes = Join-Path $testBuild 'classes'
-Invoke-GameCompile -JdkHome $testJdk -ProjectRoot $projectRoot -OutputPath $classes -ExtraSources @((Join-Path $PSScriptRoot 'RoomClientAcceptanceTest.java'))
-$testArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', "-Djava.awt.headless=$($Headless.IsPresent.ToString().ToLowerInvariant())", '-cp', $classes, 'RoomClientAcceptanceTest', $testBuild)
+$checks = @('networkgame/client/RoomClientAcceptanceTest.java', 'networkgame/game/api/StubGameModule.java',
+    'networkgame/server/persistence/MemoryUserStore.java' | ForEach-Object { Join-Path $PSScriptRoot $_ })
+Invoke-GameCompile -JdkHome $testJdk -ProjectRoot $projectRoot -OutputPath $classes -ExtraSources $checks
+$testArgs = @('-Dfile.encoding=UTF-8', '-Dstdout.encoding=UTF-8', '-Dstderr.encoding=UTF-8', "-Djava.awt.headless=$($Headless.IsPresent.ToString().ToLowerInvariant())", '-cp', $classes, 'networkgame.client.RoomClientAcceptanceTest', $testBuild)
 if ($Preview) { $testArgs += '--preview' }
 Write-Output "Lobby artifacts: $testBuild"
 & (Join-Path $testJdk 'bin/java.exe') @testArgs
