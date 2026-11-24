@@ -14,11 +14,11 @@ import javax.swing.Timer;
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
-        SUBSCRIBE_CHAT }
+        SUBSCRIBE_CHAT, SHOP_VIEW, BUY_CROWN }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wallet wallet, Set<String> crowns) { }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -43,6 +43,8 @@ final class RoomClientSession {
     private VerifiedSnapshot game;
     private RoomMatchReplica replica;
     private boolean chatEnabled;
+    private MatchStore.Wallet wallet;
+    private Set<String> crowns = Set.of();
 
     private final String version;
 
@@ -55,7 +57,7 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, wallet, crowns);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -97,6 +99,7 @@ final class RoomClientSession {
         welcomed = false;
         requestId = 0;
         username = "";
+        wallet = null;
         rooms = List.of();
         clearRoom();
         message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
@@ -111,6 +114,17 @@ final class RoomClientSession {
         }
         begin(signup ? Action.SIGNUP : Action.LOGIN, account,
                 "|" + encode(account) + "|" + encode(password));
+    }
+
+    void openShop() {
+        requireEdt();
+        if (stage == Stage.ROOMS && pending == null) { begin(Action.SHOP_VIEW, "", ""); }
+    }
+
+    void buyCrown() {
+        requireEdt();
+        if (stage == Stage.ROOMS && pending == null && wallet != null && !wallet.crown()
+                && wallet.gold() >= MatchStore.CROWN_PRICE) { begin(Action.BUY_CROWN, "", ""); }
     }
 
     void refreshRooms() {
@@ -186,6 +200,8 @@ final class RoomClientSession {
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
             case LOGIN -> "로그인 중입니다…";
+            case SHOP_VIEW -> "계정 골드를 확인하는 중입니다…";
+            case BUY_CROWN -> "왕관을 구매하는 중입니다…";
             case LIST_ROOMS -> "방 목록을 불러오는 중입니다…";
             case CREATE_ROOM -> "방을 만드는 중입니다…";
             case JOIN_ROOM -> "방에 입장하는 중입니다…";
@@ -235,6 +251,13 @@ final class RoomClientSession {
                 VerifiedSnapshot incoming = RoomCodec.snapshot(frame);
                 if (replica.accept(incoming)) { game = replica.latest(); changed(); }
             }
+            case "COSTUMES" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!fields[1].equals(roomId)) { throw invalid(); }
+                crowns = fields[2].isEmpty() ? Set.of() : Set.of(fields[2].split(",", -1));
+                crowns.forEach(ContractIds::player);
+                changed();
+            }
             case "ROOM_CHAT" -> {
                 RoomCodec.requireLength(fields, 4);
                 if (!chatEnabled || !fields[2].equals(roomId)) { throw invalid(); }
@@ -258,6 +281,13 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        // Earlier room servers return BAD_FORMAT with request ID zero for the optional shop probe.
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.SHOP_VIEW
+                && pending.argument().equals("login")) {
+            pending = null;
+            refreshRooms();
+            return;
+        }
         if (pending == null || id != pending.id()) {
             if (gameRequests.remove(id) && !fields[2].equals("OK")) { fail(reason(fields[2])); return; }
             throw invalid();
@@ -276,7 +306,16 @@ final class RoomClientSession {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
                 stage = Stage.ROOMS;
-                refreshRooms();
+                begin(Action.SHOP_VIEW, "login", "");
+            }
+            case SHOP_VIEW, BUY_CROWN -> {
+                String[] values = fields[3].split(",", -1);
+                RoomCodec.requireLength(values, 2);
+                if (!values[1].equals("0") && !values[1].equals("1")) { throw invalid(); }
+                wallet = new MatchStore.Wallet(Long.parseLong(values[0]), values[1].equals("1"));
+                if (completed.argument().equals("login")) { refreshRooms(); }
+                else if (completed.action() == Action.BUY_CROWN && !wallet.crown()) { fail("골드가 부족합니다."); }
+                else { message = ""; }
             }
             case LIST_ROOMS -> {
                 rooms = RoomCodec.roomList(fields[3]);
@@ -323,6 +362,7 @@ final class RoomClientSession {
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
+        crowns = Set.of();
         gameRequests.clear();
     }
 

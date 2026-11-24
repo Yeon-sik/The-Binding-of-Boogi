@@ -230,25 +230,42 @@ public final class SettlementTest {
                 });
                 try (Client a = new Client(server); Client b = new Client(server)) {
                     a.login("network_one"); b.login("network_two");
+                    check(a.request("BUY_CROWN", "").equals("0,0"), "zero balance cannot buy a costume");
                     a.request("JOIN_ROOM", "|R1"); b.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
                     a.snapshot();
+                    a.send("BUY_CROWN|" + ++a.request);
+                    a.result("SHOP_IN_ROOM");
                     check(store.assets(accountA).gold() == 0, "live rewards remain unspent");
                     a.request("LEAVE_ROOM", "|R1");
                     check(store.assets(accountA).gold() == 30 && store.assets(accountB).gold() == 20,
                             "leaving participant and remaining participant both settled through TLS");
+                    check(a.request("SHOP_VIEW", "").equals("30,0"), "shop reads settled game gold");
+                    check(a.request("BUY_CROWN", "").equals("20,1"), "purchase deducts price and grants crown");
+                    check(a.request("BUY_CROWN", "").equals("20,1"), "repeat purchase does not charge twice");
+                    check(store.wallet(accountB).equals(new MatchStore.Wallet(20, false)), "ownership is account scoped");
                     a.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
                     b.snapshot();
                     a.socket.close();
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-                    while (store.assets(accountA).gold() < 50 && System.nanoTime() < deadline) { Thread.sleep(20); }
-                    check(store.assets(accountA).gold() == 50 && store.assets(accountB).gold() == 50,
+                    while (store.assets(accountA).gold() < 40 && System.nanoTime() < deadline) { Thread.sleep(20); }
+                    check(store.assets(accountA).gold() == 40 && store.assets(accountB).gold() == 50,
                             "new player IDs map to same accounts after disconnect");
                     check(query(database, "SELECT COUNT(*) FROM match_settlements") == 4, "TLS path settles each player once");
+                    try (Client again = new Client(server)) {
+                        again.login("network_one");
+                        check(again.request("SHOP_VIEW", "").equals("40,1"), "relogin restores balance and costume");
+                    }
                 } finally { server.close(); serving.join(5000); }
             } finally { server.close(); }
         }
+        try (SqliteMatchStore reopened = new SqliteMatchStore(database);
+                SqliteUserStore users = new SqliteUserStore(database)) {
+            String account = users.find("network_one").orElseThrow().accountId();
+            check(reopened.wallet(account).equals(new MatchStore.Wallet(40, true)), "reopen retains purchased costume");
+        }
+        System.out.println("[PASS] account shop, purchase restrictions, relogin and database reopen");
         System.out.println("[PASS] authenticated TLS clients, teammate reward API, leave and disconnect settlement");
     }
 
@@ -295,16 +312,17 @@ public final class SettlementTest {
         private void send(String frame) throws IOException { writer.write(frame + "\n"); writer.flush(); }
         private void login(String username) throws IOException {
             send(RoomCodec.credentials("LOGIN", ++request, username, "test-password"));
-            result();
+            result("OK");
         }
-        private void request(String command, String suffix) throws IOException { send(command + "|" + ++request + suffix); result(); }
-        private void result() throws IOException {
+        private String request(String command, String suffix) throws IOException { send(command + "|" + ++request + suffix); return result("OK"); }
+        private String result(String expected) throws IOException {
             for (int i = 0; i < 500; i++) {
                 String frame = reader.readLine(5000);
                 check(frame != null, "server stays connected");
                 if (frame.startsWith("RESULT|" + request + "|")) {
-                    check(RoomCodec.fields(frame)[2].equals("OK"), "successful request: " + frame);
-                    return;
+                    String[] fields = RoomCodec.fields(frame);
+                    check(fields[2].equals(expected), "request status: " + frame);
+                    return fields[3];
                 }
             }
             throw new AssertionError("No result");
