@@ -106,6 +106,7 @@ public final class RoomClientPanel extends JPanel {
     private String screenRoom;
     private transient LobbySnapshot screenLobby;
     private transient VerifiedSnapshot screenGame;
+    private boolean screenChatEnabled;
 
     public RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen) {
         this(host, port, fingerprint, gameScreen, RoomCodec.DUNGEON_VERSION);
@@ -115,7 +116,9 @@ public final class RoomClientPanel extends JPanel {
         super(new BorderLayout());
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
-        session = new RoomClientSession(version, this::render);
+        session = new RoomClientSession(version, this::render, (playerId, text) -> {
+            if (gameScreen != null) { gameScreen.showChat(playerId, text); }
+        });
         returnToLobby = new Timer(0, event -> render(session.view()));
         returnToLobby.setRepeats(false);
         setBackground(RoomMenuArt.BACKGROUND);
@@ -613,6 +616,7 @@ public final class RoomClientPanel extends JPanel {
         if (gameScreen == null) { return; }
         if (screenRoom != null && !screenRoom.equals(view.roomId())) {
             gameScreen.leaveRoom(); screenRoom = null; screenLobby = null; screenGame = null;
+            screenChatEnabled = false;
         }
         if (view.roomId() != null && screenRoom == null) {
             screenRoom = view.roomId();
@@ -622,6 +626,10 @@ public final class RoomClientPanel extends JPanel {
             screenLobby = view.lobby(); gameScreen.showLobby(screenLobby);
         }
         if (view.game() != null && view.game() != screenGame) { screenGame = view.game(); gameScreen.showGame(screenGame); }
+        if (view.chatEnabled() && !screenChatEnabled) {
+            screenChatEnabled = true;
+            gameScreen.enableChat(text -> acceptsGameInput() && session.sendChat(text));
+        }
     }
 
     private void filterRooms() {

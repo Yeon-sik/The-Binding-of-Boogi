@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -12,15 +13,17 @@ import javax.swing.Timer;
 /** 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST }
+    private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
+        SUBSCRIBE_CHAT }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled) { }
 
     private final Consumer<View> listener;
+    private final BiConsumer<String, String> chatListener;
     private final Timer maintenance = new Timer(1000, event -> maintain());
-    private final Set<Long> inputRequests = new LinkedHashSet<>();
+    private final Set<Long> gameRequests = new LinkedHashSet<>();
     private GameClient client;
     private int generation;
     private long requestId;
@@ -39,18 +42,20 @@ final class RoomClientSession {
     private LobbySnapshot joiningLobby;
     private VerifiedSnapshot game;
     private RoomMatchReplica replica;
+    private boolean chatEnabled;
 
     private final String version;
 
-    RoomClientSession(String version, Consumer<View> listener) {
+    RoomClientSession(String version, Consumer<View> listener, BiConsumer<String, String> chatListener) {
         this.version = version;
         this.listener = listener;
+        this.chatListener = chatListener;
     }
 
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -91,7 +96,6 @@ final class RoomClientSession {
         pending = null;
         welcomed = false;
         requestId = 0;
-        inputRequests.clear();
         username = "";
         rooms = List.of();
         clearRoom();
@@ -150,9 +154,29 @@ final class RoomClientSession {
         if (client == null || stage != Stage.LOBBY || game == null || pending != null
                 || game.game().phase() != GameSnapshot.Phase.RUNNING) { return false; }
         long id = ++requestId;
-        if (!client.send(RoomCodec.input(id, game, input))) { return false; }
-        inputRequests.add(id);
-        if (inputRequests.size() > 256) { inputRequests.remove(inputRequests.iterator().next()); }
+        return sendGameRequest(id, RoomCodec.input(id, game, input));
+    }
+
+    boolean sendChat(String text) {
+        requireEdt();
+        if (client == null || !chatEnabled || pending != null) { return false; }
+        long id = ++requestId;
+        String frame;
+        try {
+            frame = RoomCodec.chatFrame(Long.toString(id), roomId, text);
+        } catch (IllegalArgumentException e) {
+            fail("채팅은 제어 문자 없이 " + GameProtocol.MAX_CHAT_CHARS + "자까지 입력하세요.");
+            return false;
+        }
+        if (!sendGameRequest(id, frame)) { return false; }
+        if (error) { error = false; changed(); }
+        return true;
+    }
+
+    private boolean sendGameRequest(long id, String frame) {
+        if (!client.send(frame)) { return false; }
+        gameRequests.add(id);
+        if (gameRequests.size() > 256) { gameRequests.remove(gameRequests.iterator().next()); }
         return true;
     }
 
@@ -168,6 +192,7 @@ final class RoomClientSession {
             case LEAVE_ROOM -> "방에서 나가는 중입니다…";
             case SET_READY -> "준비 상태를 변경하는 중입니다…";
             case SYNC_REQUEST -> "대기실 상태를 확인하는 중입니다…";
+            case SUBSCRIBE_CHAT -> "채팅을 연결하는 중입니다…";
         };
         if (!client.send(action + "|" + pending.id() + suffix)) {
             error = true;
@@ -210,6 +235,11 @@ final class RoomClientSession {
                 VerifiedSnapshot incoming = RoomCodec.snapshot(frame);
                 if (replica.accept(incoming)) { game = replica.latest(); changed(); }
             }
+            case "ROOM_CHAT" -> {
+                RoomCodec.requireLength(fields, 4);
+                if (!chatEnabled || !fields[2].equals(roomId)) { throw invalid(); }
+                chatListener.accept(ContractIds.player(fields[1]), RoomCodec.decodeChat(fields[3]));
+            }
             case "ERROR" -> {
                 RoomCodec.requireLength(fields, 2);
                 if (fields[1].equals("ROOM_LIMIT") && roomId != null) {
@@ -229,7 +259,7 @@ final class RoomClientSession {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
         if (pending == null || id != pending.id()) {
-            if (inputRequests.remove(id) && !fields[2].equals("OK")) { fail(reason(fields[2])); return; }
+            if (gameRequests.remove(id) && !fields[2].equals("OK")) { fail(reason(fields[2])); return; }
             throw invalid();
         }
         Pending completed = pending;
@@ -273,7 +303,12 @@ final class RoomClientSession {
                 stage = Stage.ROOMS;
                 refreshRooms();
             }
-            case SET_READY, SYNC_REQUEST -> message = "대기실 상태가 갱신되었습니다.";
+            case SYNC_REQUEST -> {
+                if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
+                else { message = "대기실 상태가 갱신되었습니다."; }
+            }
+            case SUBSCRIBE_CHAT -> { chatEnabled = true; message = "대기실 상태가 갱신되었습니다."; }
+            case SET_READY -> message = "대기실 상태가 갱신되었습니다.";
         }
         changed();
     }
@@ -287,7 +322,8 @@ final class RoomClientSession {
     private void clearRoom() {
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
-        inputRequests.clear();
+        chatEnabled = false;
+        gameRequests.clear();
     }
 
     private void maintain() {
@@ -317,6 +353,7 @@ final class RoomClientSession {
             case "INVALID_CREDENTIALS" -> "아이디 또는 비밀번호가 올바르지 않습니다.";
             case "ALREADY_LOGGED_IN" -> "이미 로그인한 계정입니다. 다른 창의 연결을 종료한 뒤 다시 시도하세요.";
             case "RATE_LIMITED" -> "요청이 너무 많습니다. 잠시 후 다시 시도하세요.";
+            case "CHAT_UNAVAILABLE" -> "채팅이 연결되지 않았습니다.";
             case "ROOM_FULL" -> "방이 가득 찼습니다. 다른 방을 선택하세요.";
             case "ROOM_PLAYING" -> "이미 경기가 진행 중인 방입니다. 다른 방을 선택하세요.";
             case "NO_SUCH_ROOM" -> "방이 없어졌습니다. 목록을 새로고침하세요.";

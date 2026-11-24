@@ -2,6 +2,7 @@ import java.awt.BorderLayout;
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.FontMetrics;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.KeyboardFocusManager;
@@ -10,15 +11,19 @@ import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
+import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 import java.util.Objects;
 import java.util.function.LongSupplier;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JTextField;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
@@ -30,7 +35,9 @@ public final class MvpGameScreen implements GameScreen {
     private static final long ATTACK_INTERVAL = 150_000_000L;
     private static final int ARENA_SIDE_MARGIN = 32;
     private static final int ARENA_HEADROOM = 74;
+    private static final int CHAT_HEADROOM = 69;
     private static final int ARENA_FOOTROOM = 18;
+    private static final int CHAT_HISTORY_SIZE = 7;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
@@ -44,6 +51,9 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel inputLabel = label("inputLabel", "");
     private final JLabel dungeonLabel = label("dungeonLabel", "");
     private final JLabel controls = label("controls", CONTROL_HINT);
+    private final JTextField chatInput = new JTextField();
+    private final Footer footer = new Footer();
+    private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
     private final MvpArenaRenderer renderer;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
@@ -53,6 +63,7 @@ public final class MvpGameScreen implements GameScreen {
     private String self;
     private String roomId;
     private GameInputSink input;
+    private Predicate<String> chatSender;
     private LobbySnapshot lobby;
     private VerifiedSnapshot latest;
     private MvpDungeonView dungeon;
@@ -92,12 +103,24 @@ public final class MvpGameScreen implements GameScreen {
         canvas.setName("gameArena");
         canvas.setFocusable(true);
         root.add(canvas, BorderLayout.CENTER);
-        JPanel footer = new JPanel(new BorderLayout());
         footer.setOpaque(false);
+        footer.setFont(sprites.font(13));
         controls.setFont(sprites.font(12));
         inputLabel.setFont(sprites.font(11));
         inputLabel.setForeground(new Color(247, 188, 81));
         footer.add(controls, BorderLayout.WEST); footer.add(inputLabel, BorderLayout.EAST);
+        chatInput.setName("gameChatInput");
+        chatInput.setFont(footer.getFont());
+        chatInput.getAccessibleContext().setAccessibleName("게임 채팅");
+        chatInput.setToolTipText("Enter로 채팅 입력 및 전송");
+        chatInput.setVisible(false);
+        chatInput.addActionListener(event -> submitChat());
+        chatInput.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0), "close-chat");
+        chatInput.getActionMap().put("close-chat", new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+            @Override public void actionPerformed(ActionEvent event) { root.requestFocusInWindow(); }
+        });
+        footer.add(chatInput, BorderLayout.CENTER);
         root.add(footer, BorderLayout.SOUTH);
         bindKeys();
         FocusAdapter focus = new FocusAdapter() {
@@ -182,7 +205,7 @@ public final class MvpGameScreen implements GameScreen {
         }
         latest = next;
         dungeon = nextDungeon;
-        controls.setText(dungeon == null ? CONTROL_HINT : CONTROL_HINT + "     열린 문으로 이동");
+        updateControls();
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
         presentation.accept(next.game(), now);
@@ -198,12 +221,55 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     @Override
+    public void enableChat(Predicate<String> send) {
+        requireEdt();
+        chatSender = Objects.requireNonNull(send);
+        chatInput.setVisible(true);
+        footer.setBorder(BorderFactory.createEmptyBorder(CHAT_HISTORY_SIZE * footer.lineHeight() + 4, 0, 0, 0));
+        footer.setToolTipText("");
+        updateControls();
+        root.revalidate();
+        root.repaint();
+    }
+
+    @Override
+    public void showChat(String playerId, String text) {
+        requireEdt();
+        if (chatSender == null) { return; }
+        if (chatHistory.size() == CHAT_HISTORY_SIZE) { chatHistory.removeFirst(); }
+        chatHistory.addLast(playerId + ": " + text);
+        renderer.showChat(playerId, text, clock.getAsLong());
+        root.repaint();
+    }
+
+    private void submitChat() {
+        String text = chatInput.getText().strip();
+        if (text.isEmpty() || chatSender != null && chatSender.test(text)) {
+            chatInput.setText("");
+            root.requestFocusInWindow();
+        }
+    }
+
+    private void updateControls() {
+        controls.setText(CONTROL_HINT + (dungeon == null ? "" : "     열린 문으로 이동")
+                + (chatSender == null ? "" : "     Enter 채팅"));
+    }
+
+    @Override
     public void leaveRoom() {
         requireEdt();
         clearInput(true);
         timer.stop();
         self = null; roomId = null; input = null; lobby = null;
+        chatSender = null;
+        chatHistory.clear();
+        renderer.clearChat();
+        chatInput.setText("");
+        chatInput.setVisible(false);
+        footer.setBorder(null);
+        footer.setToolTipText(null);
         clearGame();
+        updateControls();
         selfLabel.setText("내 플레이어 —");
         lobbyLabel.setText("");
         updateLabels();
@@ -216,6 +282,17 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private void bindKeys() {
+        KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
+        root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(enter, "open-chat");
+        root.getInputMap(JComponent.WHEN_FOCUSED).put(enter, "open-chat");
+        root.getActionMap().put("open-chat", new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+            @Override public void actionPerformed(ActionEvent event) {
+                if (chatSender == null) { return; }
+                clearInput(true);
+                chatInput.requestFocusInWindow();
+            }
+        });
         for (int key : new int[] {KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D,
                 KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT}) {
             for (boolean release : new boolean[] {false, true}) {
@@ -356,6 +433,33 @@ public final class MvpGameScreen implements GameScreen {
         if (!SwingUtilities.isEventDispatchThread()) { throw new IllegalStateException("Use MvpGameScreen on the EDT"); }
     }
 
+    private final class Footer extends JPanel {
+        private static final long serialVersionUID = 1L;
+
+        private Footer() { super(new BorderLayout(10, 0)); }
+
+        private int lineHeight() { return getFontMetrics(getFont()).getHeight(); }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (chatHistory.isEmpty()) { return; }
+            g.setFont(getFont());
+            g.setColor(LIGHT);
+            FontMetrics metrics = g.getFontMetrics();
+            int y = (CHAT_HISTORY_SIZE - chatHistory.size()) * lineHeight() + metrics.getAscent();
+            for (String line : chatHistory) {
+                g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth()), 0, y);
+                y += lineHeight();
+            }
+        }
+
+        @Override public String getToolTipText(MouseEvent event) {
+            int row = event.getY() / lineHeight() - (CHAT_HISTORY_SIZE - chatHistory.size());
+            if (row < 0 || row >= chatHistory.size()) { return null; }
+            return chatHistory.stream().skip(row).findFirst().orElse(null);
+        }
+    }
+
     private final class Arena extends JComponent {
         private static final long serialVersionUID = 1L;
 
@@ -368,11 +472,12 @@ public final class MvpGameScreen implements GameScreen {
                 GameSnapshot world = presentation.frame(now);
                 MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
                 int displayWidth = room.width() + ARENA_SIDE_MARGIN * 2;
-                int displayHeight = room.height() + ARENA_HEADROOM + ARENA_FOOTROOM;
+                int headroom = ARENA_HEADROOM + (chatSender == null ? 0 : CHAT_HEADROOM);
+                int displayHeight = room.height() + headroom + ARENA_FOOTROOM;
                 double scale = Math.min((double) getWidth() / displayWidth, (double) getHeight() / displayHeight);
                 // 위쪽 문에 서도 머리와 이름이 화면 안에 들어오도록 바닥 위 공간을 둔다.
                 g.translate((getWidth() - room.width() * scale) / 2,
-                        (getHeight() - displayHeight * scale) / 2 + ARENA_HEADROOM * scale);
+                        (getHeight() - displayHeight * scale) / 2 + headroom * scale);
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
             } finally { g.dispose(); }
