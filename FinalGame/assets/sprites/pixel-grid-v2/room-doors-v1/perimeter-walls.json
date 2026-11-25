@@ -1,0 +1,100 @@
+{
+  "sheet": "perimeter-wall-sheet.png",
+  "sheetSize": [
+    256,
+    96
+  ],
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "frames": {
+    "wall-face-east": [
+      2,
+      2,
+      34,
+      42
+    ],
+    "wall-face-west": [
+      40,
+      2,
+      34,
+      42
+    ],
+    "wall-face-north": [
+      78,
+      2,
+      42,
+      34
+    ],
+    "wall-face-south": [
+      124,
+      2,
+      42,
+      34
+    ],
+    "wall-corner-northeast": [
+      170,
+      2,
+      34,
+      34
+    ],
+    "wall-corner-northwest": [
+      208,
+      2,
+      34,
+      34
+    ],
+    "wall-corner-southeast": [
+      2,
+      48,
+      34,
+      34
+    ],
+    "wall-corner-southwest": [
+      40,
+      48,
+      34,
+      34
+    ]
+  },
+  "files": {
+    "wall-face-north": "parts/wall-face-north.png",
+    "wall-face-east": "parts/wall-face-east.png",
+    "wall-face-south": "parts/wall-face-south.png",
+    "wall-face-west": "parts/wall-face-west.png",
+    "wall-corner-northwest": "parts/wall-corner-northwest.png",
+    "wall-corner-northeast": "parts/wall-corner-northeast.png",
+    "wall-corner-southeast": "parts/wall-corner-southeast.png",
+    "wall-corner-southwest": "parts/wall-corner-southwest.png"
+  },
+  "schemaVersion": 1,
+  "id": "boogi-room-perimeter-v1",
+  "tileSize": 42,
+  "wallThickness": 34,
+  "source": "source/perimeter-walls.json",
+  "scaleFilter": "nearest-neighbor",
+  "placement": "outside-floor",
+  "floorGapPixels": 0,
+  "drawOrder": [
+    "floor",
+    "perimeterWalls",
+    "door",
+    "actors",
+    "hud"
+  ],
+  "faces": {
+    "north": "wall-face-north",
+    "east": "wall-face-east",
+    "south": "wall-face-south",
+    "west": "wall-face-west"
+  },
+  "corners": {
+    "northwest": "wall-corner-northwest",
+    "northeast": "wall-corner-northeast",
+    "southeast": "wall-corner-southeast",
+    "southwest": "wall-corner-southwest"
+  }
+}
