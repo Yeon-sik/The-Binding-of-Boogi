@@ -1,0 +1,453 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-ingame-chat-v1",
+  "status": "asset-draft",
+  "sheet": "chat-sheet.png",
+  "sheetSize": [
+    640,
+    240
+  ],
+  "frames": {
+    "panel-open": [
+      2,
+      2,
+      326,
+      156
+    ],
+    "scroll-track": [
+      332,
+      2,
+      3,
+      68
+    ],
+    "panel-passive": [
+      339,
+      2,
+      296,
+      54
+    ],
+    "input-disabled": [
+      2,
+      162,
+      300,
+      24
+    ],
+    "input-focused": [
+      306,
+      162,
+      300,
+      24
+    ],
+    "input-idle": [
+      2,
+      190,
+      300,
+      24
+    ],
+    "toggle-disabled": [
+      306,
+      190,
+      98,
+      20
+    ],
+    "toggle-hover": [
+      408,
+      190,
+      98,
+      20
+    ],
+    "toggle-idle": [
+      510,
+      190,
+      98,
+      20
+    ],
+    "toggle-pressed": [
+      2,
+      218,
+      98,
+      20
+    ],
+    "toggle-unread": [
+      104,
+      218,
+      98,
+      20
+    ],
+    "header-label": [
+      206,
+      218,
+      104,
+      18
+    ],
+    "scroll-thumb": [
+      314,
+      218,
+      3,
+      18
+    ],
+    "chat-drawing-0": [
+      321,
+      218,
+      16,
+      16
+    ],
+    "chat-drawing-1": [
+      341,
+      218,
+      16,
+      16
+    ],
+    "chat-drawing-2": [
+      361,
+      218,
+      16,
+      16
+    ],
+    "collapse-disabled": [
+      381,
+      218,
+      16,
+      16
+    ],
+    "collapse-hover": [
+      401,
+      218,
+      16,
+      16
+    ],
+    "collapse-idle": [
+      421,
+      218,
+      16,
+      16
+    ],
+    "collapse-pressed": [
+      441,
+      218,
+      16,
+      16
+    ],
+    "send-disabled": [
+      461,
+      218,
+      16,
+      16
+    ],
+    "send-hover": [
+      481,
+      218,
+      16,
+      16
+    ],
+    "send-idle": [
+      501,
+      218,
+      16,
+      16
+    ],
+    "send-pressed": [
+      521,
+      218,
+      16,
+      16
+    ],
+    "cursor-0": [
+      541,
+      218,
+      2,
+      12
+    ],
+    "cursor-1": [
+      547,
+      218,
+      2,
+      12
+    ],
+    "cursor-2": [
+      553,
+      218,
+      2,
+      12
+    ],
+    "unread-badge-0": [
+      559,
+      218,
+      8,
+      8
+    ],
+    "unread-badge-1": [
+      571,
+      218,
+      8,
+      8
+    ],
+    "unread-badge-2": [
+      583,
+      218,
+      8,
+      8
+    ],
+    "chat-icon": [
+      321,
+      218,
+      16,
+      16
+    ]
+  },
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "files": {
+    "panel-open": "parts/panel-open.png",
+    "panel-passive": "parts/panel-passive.png",
+    "header-label": "parts/header-label.png",
+    "input-idle": "parts/input-idle.png",
+    "input-focused": "parts/input-focused.png",
+    "input-disabled": "parts/input-disabled.png",
+    "send-idle": "parts/send-idle.png",
+    "send-hover": "parts/send-hover.png",
+    "send-pressed": "parts/send-pressed.png",
+    "send-disabled": "parts/send-disabled.png",
+    "collapse-idle": "parts/collapse-idle.png",
+    "collapse-hover": "parts/collapse-hover.png",
+    "collapse-pressed": "parts/collapse-pressed.png",
+    "collapse-disabled": "parts/collapse-disabled.png",
+    "toggle-idle": "parts/toggle-idle.png",
+    "toggle-hover": "parts/toggle-hover.png",
+    "toggle-pressed": "parts/toggle-pressed.png",
+    "toggle-disabled": "parts/toggle-disabled.png",
+    "chat-drawing-0": "parts/chat-drawing-0.png",
+    "unread-badge-0": "parts/unread-badge-0.png",
+    "cursor-0": "parts/cursor-0.png",
+    "chat-drawing-1": "parts/chat-drawing-1.png",
+    "unread-badge-1": "parts/unread-badge-1.png",
+    "cursor-1": "parts/cursor-1.png",
+    "chat-drawing-2": "parts/chat-drawing-2.png",
+    "unread-badge-2": "parts/unread-badge-2.png",
+    "cursor-2": "parts/cursor-2.png",
+    "scroll-track": "parts/scroll-track.png",
+    "scroll-thumb": "parts/scroll-thumb.png",
+    "toggle-unread": "parts/toggle-unread.png",
+    "chat-icon": "parts/chat-drawing-0.png"
+  },
+  "aliases": {
+    "chat-icon": "chat-drawing-0"
+  },
+  "nativeCanvas": [
+    960,
+    540
+  ],
+  "displayScale": 2,
+  "layout": "layout.json",
+  "source": "source/parts.json",
+  "textIsSeparate": true,
+  "scaleFilter": "nearest-neighbor",
+  "font": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+  "fontPixels": 11,
+  "animations": {
+    "typing-drawing": {
+      "frames": [
+        "chat-drawing-0",
+        "chat-drawing-1",
+        "chat-drawing-2"
+      ],
+      "durationsMs": [
+        360,
+        120,
+        360
+      ],
+      "loop": true,
+      "clock": "independent"
+    },
+    "new-message": {
+      "frames": [
+        "unread-badge-0",
+        "unread-badge-1",
+        "unread-badge-2"
+      ],
+      "durationsMs": [
+        360,
+        120,
+        360
+      ],
+      "loop": true,
+      "clock": "independent"
+    },
+    "cursor-blink": {
+      "frames": [
+        "cursor-0",
+        "cursor-1",
+        "cursor-2"
+      ],
+      "durationsMs": [
+        360,
+        120,
+        360
+      ],
+      "loop": true,
+      "clock": "independent"
+    }
+  },
+  "textColors": {
+    "normal": [
+      233,
+      220,
+      199,
+      255
+    ],
+    "self": [
+      153,
+      201,
+      183,
+      255
+    ],
+    "partner": [
+      222,
+      177,
+      127,
+      255
+    ],
+    "system": [
+      183,
+      158,
+      148,
+      255
+    ],
+    "muted": [
+      162,
+      143,
+      139,
+      255
+    ]
+  },
+  "controls": {
+    "send": {
+      "states": {
+        "idle": "send-idle",
+        "hover": "send-hover",
+        "pressed": "send-pressed",
+        "disabled": "send-disabled"
+      },
+      "positionInInput": [
+        274,
+        4
+      ],
+      "hitBox": [
+        0,
+        0,
+        16,
+        16
+      ]
+    },
+    "collapse": {
+      "states": {
+        "idle": "collapse-idle",
+        "hover": "collapse-hover",
+        "pressed": "collapse-pressed",
+        "disabled": "collapse-disabled"
+      },
+      "positionInPanel": [
+        297,
+        8
+      ],
+      "hitBox": [
+        0,
+        0,
+        16,
+        16
+      ]
+    },
+    "toggle": {
+      "states": {
+        "idle": "toggle-idle",
+        "hover": "toggle-hover",
+        "pressed": "toggle-pressed",
+        "disabled": "toggle-disabled"
+      },
+      "hitBox": [
+        0,
+        0,
+        98,
+        20
+      ],
+      "unreadPosition": [
+        87,
+        1
+      ]
+    },
+    "input": {
+      "states": {
+        "idle": "input-idle",
+        "focused": "input-focused",
+        "disabled": "input-disabled"
+      },
+      "textPosition": [
+        35,
+        6
+      ],
+      "textClip": [
+        35,
+        5,
+        231,
+        14
+      ],
+      "nineSliceInsets": [
+        32,
+        5,
+        8,
+        5
+      ]
+    }
+  },
+  "composition": {
+    "panel": "panel-open",
+    "header": {
+      "frame": "header-label",
+      "position": [
+        13,
+        5
+      ]
+    },
+    "drawing": {
+      "idleFrame": "chat-drawing-0",
+      "animation": "typing-drawing",
+      "position": [
+        18,
+        6
+      ]
+    },
+    "titleText": {
+      "position": [
+        38,
+        9
+      ],
+      "color": [
+        51,
+        35,
+        40,
+        255
+      ]
+    },
+    "messageClip": [
+      14,
+      33,
+      294,
+      70
+    ],
+    "scrollTrack": {
+      "frame": "scroll-track",
+      "position": [
+        313,
+        34
+      ]
+    },
+    "scrollThumb": {
+      "frame": "scroll-thumb",
+      "anchor": "bottom"
+    }
+  }
+}

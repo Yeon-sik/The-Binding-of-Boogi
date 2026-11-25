@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-ingame-chat-v1",
+  "status": "design-preview",
+  "canvas": [
+    960,
+    540
+  ],
+  "displayScale": 2,
+  "font": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+  "fontPixels": 11,
+  "source": "source/gameplay-base.png",
+  "open": {
+    "position": [
+      29,
+      304
+    ],
+    "size": [
+      326,
+      156
+    ],
+    "messageRows": [
+      36,
+      54,
+      72,
+      90
+    ],
+    "senderX": 14,
+    "messageX": 51,
+    "input": [
+      13,
+      111,
+      300,
+      24
+    ],
+    "footer": [
+      14,
+      140
+    ]
+  },
+  "passive": {
+    "position": [
+      29,
+      404
+    ],
+    "size": [
+      296,
+      54
+    ],
+    "messageRows": [
+      10,
+      30
+    ],
+    "togglePosition": [
+      29,
+      382
+    ]
+  },
+  "messages": [
+    {
+      "sender": "알림",
+      "text": "보스방에 입장했습니다.",
+      "color": "system"
+    },
+    {
+      "sender": "P1",
+      "text": "왼쪽은 내가 맡을게",
+      "color": "self"
+    },
+    {
+      "sender": "P2",
+      "text": "좋아, 내려찍기 조심해!",
+      "color": "partner"
+    },
+    {
+      "sender": "P1",
+      "text": "신호 주면 같이 피하자",
+      "color": "self"
+    }
+  ],
+  "inputText": "오른쪽으로 같이 가자",
+  "behavior": {
+    "open": "Enter",
+    "send": "Enter",
+    "close": "Esc",
+    "passiveVisibleMessages": 2,
+    "pauseGameplayWhileTyping": false,
+    "blockLocalMovementAndAttackWhileTyping": true,
+    "passiveFadeSeconds": 6
+  }
+}
