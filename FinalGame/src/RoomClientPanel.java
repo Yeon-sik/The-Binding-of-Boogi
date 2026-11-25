@@ -50,7 +50,7 @@ public final class RoomClientPanel extends JPanel {
     private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
     private static final long FADE_IN_NANOS = 850_000_000L;
 
-    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, GAME }
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, SHOP, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
 
@@ -86,6 +86,9 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
     private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
     private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
+    private final RoomMenuArt.MenuButton shopButton = button("상점", "shop", false, null);
+    private final RoomMenuArt.MenuButton buyCrown = button("구매", "buyCrown", true, null);
+    private final JLabel shopGold = label("", 12, RoomMenuArt.INK, SwingConstants.CENTER);
     private final RoomTableModel roomModel = new RoomTableModel();
     private final JTable roomTable = new RoomTable();
     private final JLabel roomCount = label("", 9, RoomMenuArt.MUTED, SwingConstants.LEFT);
@@ -146,6 +149,7 @@ public final class RoomClientPanel extends JPanel {
         content.add(createPage(), Page.CREATE.name());
         content.add(roomsPage(), Page.ROOMS.name());
         content.add(lobbyPage(), Page.LOBBY.name());
+        content.add(shopPage(), Page.SHOP.name());
         content.add(settingsPage(), Page.SETTINGS.name());
         if (gameScreen != null) { content.add(gamePage(gameScreen), Page.GAME.name()); }
         add(content, BorderLayout.CENTER);
@@ -154,6 +158,13 @@ public final class RoomClientPanel extends JPanel {
         startCreate.addActionListener(event -> openRoomFlow(Page.CREATE));
         startJoin.addActionListener(event -> openRoomFlow(Page.ROOMS));
         settings.addActionListener(event -> showPage(Page.SETTINGS));
+        shopButton.addActionListener(event -> {
+            if (current.stage() == RoomClientSession.Stage.ROOMS && !current.busy()) {
+                showPage(Page.SHOP);
+                session.openShop();
+            }
+        });
+        buyCrown.addActionListener(event -> session.buyCrown());
         exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
         hostField.addActionListener(event -> portField.requestFocusInWindow());
@@ -211,6 +222,19 @@ public final class RoomClientPanel extends JPanel {
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
         page.place(exit, 79, 213, 96, 20);
+        page.place(shopButton, 446, 265, 85, 23);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage shopPage() {
+        var page = paperPage(RoomMenuArt.Decorations.NONE);
+        page.place(title("코스튬 상점"), 73, 112, 146, 22);
+        page.place(shopGold, 73, 139, 146, 16);
+        page.place(label("황금 왕관  ·  " + MatchStore.CROWN_PRICE + " 골드", 12, RoomMenuArt.INK, SwingConstants.CENTER),
+                73, 165, 146, 18);
+        page.place(label("구매 시 자동 착용", 9, RoomMenuArt.MUTED, SwingConstants.CENTER), 73, 185, 146, 14);
+        page.place(backButton("shopBack"), 76, 213, 55, 21);
+        page.place(buyCrown, 139, 213, 78, 21);
         return page;
     }
 
@@ -490,8 +514,17 @@ public final class RoomClientPanel extends JPanel {
         RoomClientSession.Stage previous = current == null ? null : current.stage();
         List<RoomCodec.RoomInfo> previousRooms = current == null ? null : current.rooms();
         lampAnimation.setOn(!view.username().isEmpty(), System.nanoTime());
+        boolean crownsChanged = current == null || !current.crowns().equals(view.crowns());
         current = view;
         boolean idle = !view.busy();
+        MatchStore.Wallet wallet = view.wallet();
+        shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && wallet != null);
+        shopButton.setEnabled(idle);
+        shopGold.setText(wallet == null ? "" : "보유 골드  " + wallet.gold());
+        boolean owned = wallet != null && wallet.crown();
+        buyCrown.setText(owned ? "착용 중" : wallet != null && wallet.gold() < MatchStore.CROWN_PRICE ? "골드 부족" : "구매");
+        buyCrown.setEnabled(idle && view.stage() == RoomClientSession.Stage.ROOMS && !owned
+                && wallet != null && wallet.gold() >= MatchStore.CROWN_PRICE);
         boolean disconnected = view.stage() == RoomClientSession.Stage.DISCONNECTED;
         boolean connecting = view.stage() == RoomClientSession.Stage.CONNECTING;
         if (disconnected) { authAfterConnect = null; }
@@ -512,6 +545,7 @@ public final class RoomClientPanel extends JPanel {
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
         updateGameScreen(view);
+        if (gameScreen != null && crownsChanged) { gameScreen.showCrowns(view.crowns()); }
 
         returnToLobby.stop();
         if (view.stage() == RoomClientSession.Stage.LOBBY) {

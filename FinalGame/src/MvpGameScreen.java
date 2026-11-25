@@ -242,6 +242,12 @@ public final class MvpGameScreen implements GameScreen {
         root.repaint();
     }
 
+    @Override public void showCrowns(java.util.Set<String> playerIds) {
+        requireEdt();
+        renderer.setCrowns(playerIds);
+        root.repaint();
+    }
+
     private void submitChat() {
         String text = chatInput.getText().strip();
         if (text.isEmpty() || chatSender != null && chatSender.test(text)) {
@@ -264,6 +270,7 @@ public final class MvpGameScreen implements GameScreen {
         chatSender = null;
         chatHistory.clear();
         renderer.clearChat();
+        renderer.setCrowns(java.util.Set.of());
         chatInput.setText("");
         chatInput.setVisible(false);
         footer.setBorder(null);

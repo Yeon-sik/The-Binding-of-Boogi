@@ -123,11 +123,20 @@ public final class RoomService<S> {
 
     private void login(Session session, long requestId, String account) {
         if (account == null) { session.result(requestId, "INVALID_CREDENTIALS"); return; }
-        if (session.account != null || activeAccounts.putIfAbsent(account, session) != null) {
+        if (session.account != null || activeAccounts.containsKey(account)) {
             session.result(requestId, "ALREADY_LOGGED_IN");
             return;
         }
+        boolean crown;
+        try { crown = matchStore.wallet(account).crown(); }
+        catch (UncheckedIOException e) {
+            LOG.log(System.Logger.Level.ERROR, "Account inventory read failed", e);
+            session.result(requestId, "INTERNAL_ERROR");
+            return;
+        }
+        activeAccounts.put(account, session);
         session.account = account;
+        session.crown = crown;
         session.result(requestId, "OK", account);
     }
 
@@ -140,6 +149,18 @@ public final class RoomService<S> {
     private void dispatch(Session session, RoomCodec.Request request) {
         if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
         switch (request) {
+            case RoomCodec.Shop shop -> {
+                if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
+                try {
+                    MatchStore.Wallet wallet = shop.buy() ? matchStore.buyCrown(session.account) : matchStore.wallet(session.account);
+                    session.shopAware = true;
+                    session.crown = wallet.crown();
+                    session.result(shop.id(), "OK", wallet.gold() + "," + (wallet.crown() ? "1" : "0"));
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Account shop storage failed", e);
+                    session.result(shop.id(), "INTERNAL_ERROR");
+                }
+            }
             case RoomCodec.ListRooms list -> session.result(list.id(), "OK", directory());
             case RoomCodec.Create create -> create(session, create);
             case RoomCodec.Join join -> join(session, join);
@@ -279,6 +300,10 @@ public final class RoomService<S> {
                         sessions.values().stream().filter(session -> session.room == this)
                                 .forEach(session -> roster.put(session.playerId, session.account));
                         accountsByPlayer = Map.copyOf(roster);
+                        String crowns = sessions.values().stream().filter(peer -> peer.room == this && peer.crown)
+                                .map(peer -> peer.playerId).sorted().collect(java.util.stream.Collectors.joining(","));
+                        sessions.values().stream().filter(peer -> peer.room == this && peer.shopAware)
+                                .forEach(peer -> peer.connection.send("COSTUMES|" + id + "|" + crowns));
                     }
                     List<String> events = ledger.append(match.snapshot().tick(), match.events()).stream()
                             .map(MatchLedger.Entry::frame).toList();
@@ -321,6 +346,8 @@ public final class RoomService<S> {
         private HostedRoom room;
         private boolean synced;
         private boolean chatEnabled;
+        private boolean shopAware;
+        private boolean crown;
 
         private Session(ServerReceiver connection) { this.connection = connection; }
         private void enterRoom(HostedRoom joined, String joinedPlayerId) {

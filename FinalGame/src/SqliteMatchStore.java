@@ -243,6 +243,21 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         update("UPDATE matches SET outcome=?,reason=?,ended_at=?,settled=1 WHERE match_id=?", outcome, reason, now, match);
     }
 
+    @Override public synchronized Wallet wallet(String account) {
+        Assets current = assets(account);
+        return new Wallet(current.gold(), current.items().containsKey(CROWN_ITEM));
+    }
+
+    @Override public synchronized Wallet buyCrown(String account) {
+        transaction(() -> {
+            Wallet before = wallet(account);
+            if (before.crown() || before.gold() < CROWN_PRICE) { return; }
+            update("UPDATE account_assets SET gold=gold-? WHERE account_id=?", CROWN_PRICE, account);
+            update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, CROWN_ITEM);
+        });
+        return wallet(account);
+    }
+
     synchronized Assets assets(String account) {
         try {
             long gold;

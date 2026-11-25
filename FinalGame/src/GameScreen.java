@@ -27,6 +27,9 @@ public interface GameScreen {
     /** 서버가 방 채팅을 활성화한 뒤, 입력한 한 줄을 전송할 수 있게 한다. */
     default void enableChat(Predicate<String> send) { }
 
+    /** 이번 경기에서 계정 소유 왕관을 착용한 플레이어들. */
+    default void showCrowns(java.util.Set<String> playerIds) { }
+
     /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
     default void showChat(String playerId, String text) { }
 

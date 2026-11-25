@@ -34,6 +34,10 @@ final class MvpArenaRenderer {
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
     private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
+    private Set<String> crowns = Set.of();
+
+    void setCrowns(Set<String> playerIds) { crowns = Set.copyOf(playerIds); }
+
     private GameSnapshot previous;
     private BossDefeat bossDefeat;
     private int localDx;
@@ -203,6 +207,12 @@ final class MvpArenaRenderer {
                 int size = scaled(MvpGameRules.PLAYER_SIZE, MvpGameRules.ACTOR_SPRITE_SCALE);
                 g.setColor(color);
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
+            }
+            if (crowns.contains(player.playerId())) {
+                int top = feet - scaled(51, MvpGameRules.ACTOR_SPRITE_SCALE);
+                g.setColor(new Color(253, 192, 49));
+                g.fillPolygon(new int[] {cx-10, cx-5, cx, cx+5, cx+10, cx+8, cx-8},
+                        new int[] {top-6, top-2, top-9, top-2, top-6, top+3, top+3}, 7);
             }
             g.setComposite(AlphaComposite.SrcOver);
             paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, feet, room.width());

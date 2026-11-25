@@ -19,7 +19,7 @@ final class RoomCodec {
     static final String CHAT_CAPABILITY = "CHAT";
 
     sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
-            SubscribeChat, Chat {
+            SubscribeChat, Chat, Shop {
         long id();
     }
 
@@ -32,6 +32,7 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
+    record Shop(long id, boolean buy) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
 
@@ -56,6 +57,10 @@ final class RoomCodec {
             case "SIGNUP", "LOGIN" -> {
                 requireLength(f, 4);
                 yield new Credentials(id, f[0].equals("SIGNUP"), text(f[2]), text(f[3]));
+            }
+            case "SHOP_VIEW", "BUY_CROWN" -> {
+                requireLength(f, 2);
+                yield new Shop(id, f[0].equals("BUY_CROWN"));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }

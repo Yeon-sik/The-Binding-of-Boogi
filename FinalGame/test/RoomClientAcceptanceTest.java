@@ -87,7 +87,7 @@ public final class RoomClientAcceptanceTest {
 
     private static void dungeonScreen(Path output) throws Exception {
         var rooms = new RoomService<>(new AuthService(new MemoryUserStore()),
-                MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, MatchStore.TRANSIENT, RoomCodec.DUNGEON_VERSION);
+                MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, new ShopTestStore(), RoomCodec.DUNGEON_VERSION);
         try (Fixture fixture = new Fixture(output.resolve("dungeon"), rooms);
                 UiClient a = new UiClient(fixture, "랜덤 맵 A", false);
                 UiClient b = new UiClient(fixture, "랜덤 맵 B", false);
@@ -98,6 +98,15 @@ public final class RoomClientAcceptanceTest {
                 await("v8 signup", () -> !client.view().busy() && client.view().message().contains("가입했습니다"));
                 client.authenticate(false, account, "test-password-123");
                 await("v8 login", () -> browser(client));
+                if (client == a) {
+                    a.click("shop");
+                    await("shop loads account balance", () -> !a.view().busy() && a.view().wallet().gold() == 10);
+                    capture(a, output.resolve("costume-shop.png"));
+                    a.click("buyCrown");
+                    await("purchase equips crown", () -> !a.view().busy() && a.view().wallet().crown()
+                            && a.view().wallet().gold() == 0);
+                    a.click("shopBack");
+                }
                 client.click("startJoin");
                 int roomRow = client == c ? 1 : 0;
                 edt(() -> { table(client).setRowSelectionInterval(roomRow, roomRow); return null; });
@@ -112,6 +121,8 @@ public final class RoomClientAcceptanceTest {
             await("the lobby reaches black before the dungeon card is shown",
                     () -> a.panelPixel() == 0xff000000 && edt(() -> button(a, "ready").getParent().isVisible()));
             await("both dungeon screens accept input after the reveal", () -> entered(a) && entered(b));
+            check(a.view().crowns().equals(java.util.Set.of(a.view().selfPlayerId()))
+                    && b.view().crowns().equals(a.view().crowns()), "both clients show the buyer's costume");
             for (UiClient client : List.of(a, b)) {
                 edt(() -> {
                     JLabel label = (JLabel) find(client.panel, "dungeonLabel");
@@ -625,6 +636,17 @@ public final class RoomClientAcceptanceTest {
         @Override public void showGame(VerifiedSnapshot view) { check(SwingUtilities.isEventDispatchThread(), "game EDT"); games++; }
         @Override public void leaveRoom() { check(SwingUtilities.isEventDispatchThread(), "leave EDT"); left++; sink = null; }
     }
+    private static final class ShopTestStore implements MatchStore {
+        private final java.util.Set<String> owners = new java.util.HashSet<>();
+        @Override public Wallet wallet(String account) {
+            return owners.contains(account) ? new Wallet(0, true) : new Wallet(CROWN_PRICE, false);
+        }
+        @Override public Wallet buyCrown(String account) { owners.add(account); return wallet(account); }
+        @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
+                java.util.Map<String, String> accounts, List<RewardGrant> rewards) { }
+        @Override public void abort(String matchId, String reason) { }
+    }
+
     private static final class Fixture implements AutoCloseable {
         private final GameServer server;
         private final Thread thread;
