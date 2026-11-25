@@ -6,14 +6,28 @@ interface MatchStore {
     void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
               Map<String, String> accountsByPlayer, List<RewardGrant> rewards);
 
-    String CROWN_ITEM = "costume_crown";
-    int CROWN_PRICE = 10;
-    record Wallet(long gold, boolean crown) {
-        public Wallet { if (gold < 0) { throw new IllegalArgumentException("Negative gold"); } }
+    enum Item {
+        CROWN("costume_crown", 10), HOODIE("costume_mint_hoodie", 10);
+        final String id;
+        final int price;
+        Item(String id, int price) { this.id = id; this.price = price; }
+    }
+    enum Change { BUY, EQUIP, REMOVE }
+    record Wallet(long gold, PlayerOutfit owned, PlayerOutfit equipped) {
+        public Wallet {
+            if (gold < 0 || equipped.crown() && !owned.crown() || equipped.mintHoodie() && !owned.mintHoodie()) {
+                throw new IllegalArgumentException("Invalid wardrobe");
+            }
+        }
+        Wallet(long gold, boolean crown) {
+            this(gold, new PlayerOutfit(crown, false), new PlayerOutfit(crown, false));
+        }
+        boolean owns(Item item) { return item == Item.CROWN ? owned.crown() : owned.mintHoodie(); }
+        boolean wears(Item item) { return item == Item.CROWN ? equipped.crown() : equipped.mintHoodie(); }
     }
 
     Wallet wallet(String account);
-    Wallet buyCrown(String account);
+    Wallet change(String account, Item item, Change change);
 
     void abort(String matchId, String reason);
 
@@ -22,7 +36,7 @@ interface MatchStore {
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
                 Map<String, String> accountsByPlayer, List<RewardGrant> rewards) { }
         @Override public Wallet wallet(String account) { return new Wallet(0, false); }
-        @Override public Wallet buyCrown(String account) { return wallet(account); }
+        @Override public Wallet change(String account, Item item, Change change) { return wallet(account); }
         @Override public void abort(String matchId, String reason) { }
     };
 }

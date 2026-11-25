@@ -34,9 +34,9 @@ final class MvpArenaRenderer {
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
     private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
-    private Set<String> crowns = Set.of();
+    private Map<String, PlayerOutfit> outfits = Map.of();
 
-    void setCrowns(Set<String> playerIds) { crowns = Set.copyOf(playerIds); }
+    void setOutfits(Map<String, PlayerOutfit> players) { outfits = Map.copyOf(players); }
 
     private GameSnapshot previous;
     private BossDefeat bossDefeat;
@@ -201,7 +201,9 @@ final class MvpArenaRenderer {
             shadow(g, cx, feet);
             g.setColor(color); g.setStroke(new BasicStroke(local ? 2.5f : 1.5f));
             g.drawOval(cx - 19, feet - 8, 38, 13);
-            BufferedImage image = sprites.player(playerPose(player, self, world.phase(), now));
+            MvpPlayerAnimation.Pose pose = playerPose(player, self, world.phase(), now);
+            PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
+            BufferedImage image = sprites.player(pose, outfit);
             if (player.hp() == 0) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
             if (image != null) {
                 paintActor(g, image, cx, feet, PLAYER_SPRITE_FOOT_Y, MvpGameRules.ACTOR_SPRITE_SCALE);
@@ -210,14 +212,18 @@ final class MvpArenaRenderer {
                 g.setColor(color);
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
             }
-            if (crowns.contains(player.playerId())) {
-                int top = feet - scaled(51, MvpGameRules.ACTOR_SPRITE_SCALE);
-                g.setColor(new Color(253, 192, 49));
-                g.fillPolygon(new int[] {cx-10, cx-5, cx, cx+5, cx+10, cx+8, cx-8},
-                        new int[] {top-6, top-2, top-9, top-2, top-6, top+3, top+3}, 7);
+            if (outfit.crown()) {
+                BufferedImage crown = sprites.crown(pose.facing());
+                if (crown != null) {
+                    int anchor = switch (pose.facing()) { case LEFT -> 34; case UP -> 33; default -> 32; };
+                    int bob = pose.walkFrame() < 0 ? 0 : pose.walkFrame() % 2;
+                    double scale = MvpGameRules.ACTOR_SPRITE_SCALE;
+                    paintActor(g, crown, cx + scaled(anchor - 32, scale), feet,
+                            PLAYER_SPRITE_FOOT_Y - (5 + bob) + 6, scale);
+                }
             }
             g.setComposite(AlphaComposite.SrcOver);
-            paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, feet, room.width(), roomArt != null);
+            paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
             health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
         if (dungeon != null) { paintMap(g, dungeon, room.width()); }
@@ -250,7 +256,7 @@ final class MvpArenaRenderer {
         for (ChatBubbleLayout layout : layouts) { paintChatBubble(g, layout); }
     }
 
-    private static ChatBubbleLayout layoutChatBubble(FontMetrics metrics, GameSnapshot.Player player,
+    private ChatBubbleLayout layoutChatBubble(FontMetrics metrics, GameSnapshot.Player player,
             String text, int roomWidth) {
         int textWidth = Math.min(CHAT_BUBBLE_TEXT_WIDTH, roomWidth / 2 - 24);
         var lines = new ArrayList<String>(CHAT_BUBBLE_LINES);
@@ -269,7 +275,7 @@ final class MvpArenaRenderer {
         int center = player.x() + MvpGameRules.PLAYER_SIZE / 2;
         int feet = player.y() + MvpGameRules.PLAYER_SIZE;
         int left = Math.clamp(center - width / 2, 4, roomWidth - width - 4);
-        int bottom = feet - scaled(59, MvpGameRules.ACTOR_SPRITE_SCALE) - 16;
+        int bottom = nameBaseline(feet, outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT)) - 16;
         return new ChatBubbleLayout(lines, center, new Rectangle(left, bottom - height, width, height));
     }
 
@@ -353,9 +359,12 @@ final class MvpArenaRenderer {
         }
     }
 
-    private void paintPlayerName(Graphics2D g, String name, int x, int feet, int roomWidth, boolean darkFloor) {
+    private static int nameBaseline(int feet, PlayerOutfit outfit) {
+        return feet - scaled(outfit.crown() ? 65 : 59, MvpGameRules.ACTOR_SPRITE_SCALE);
+    }
+
+    private void paintPlayerName(Graphics2D g, String name, int x, int y, int roomWidth, boolean darkFloor) {
         g.setFont(sprites.font(10));
-        int y = feet - scaled(59, MvpGameRules.ACTOR_SPRITE_SCALE);
         var metrics = g.getFontMetrics();
         int halfWidth = (metrics.stringWidth(name) + 1) / 2;
         boolean overhang = y - metrics.getAscent() < ROOM_BORDER || x - halfWidth < ROOM_BORDER

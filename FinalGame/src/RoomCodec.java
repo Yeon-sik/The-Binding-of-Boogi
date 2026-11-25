@@ -29,10 +29,10 @@ final class RoomCodec {
     record Join(long id, String roomId) implements Request { }
     record Leave(long id, String roomId) implements Request { }
     record Sync(long id, String roomId) implements Request { }
-    record Ready(long id, String roomId, boolean ready) implements Request { }
+    record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
-    record Shop(long id, boolean buy) implements Request { }
+    record Shop(long id, boolean wardrobe, MatchStore.Item item, MatchStore.Change change) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
 
@@ -60,7 +60,12 @@ final class RoomCodec {
             }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
-                yield new Shop(id, f[0].equals("BUY_CROWN"));
+                yield new Shop(id, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
+            }
+            case "WARDROBE" -> { requireLength(f, 2); yield new Shop(id, true, null, null); }
+            case "SET_COSTUME" -> {
+                requireLength(f, 4);
+                yield new Shop(id, true, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
@@ -73,8 +78,8 @@ final class RoomCodec {
                 yield new Chat(id, ContractIds.room(f[2]), decodeChat(f[3]));
             }
             case "SET_READY" -> {
-                requireLength(f, 4);
-                yield new Ready(id, ContractIds.room(f[2]), flag(f[3]));
+                if (f.length != 4 && f.length != 5) { throw badFormat(); }
+                yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), f.length == 5 ? ContractIds.player(f[4]) : null);
             }
             case "MOVE_INPUT", "ATTACK" -> {
                 if (f.length != 7 && f.length != 9) { throw badFormat(); }
@@ -87,6 +92,15 @@ final class RoomCodec {
             }
             default -> throw badFormat();
         };
+    }
+
+    static String outfit(PlayerOutfit outfit) {
+        return (outfit.crown() ? "1" : "0") + (outfit.mintHoodie() ? "1" : "0");
+    }
+
+    static PlayerOutfit outfit(String value) {
+        if (value.length() != 2) { throw badFormat(); }
+        return new PlayerOutfit(flag(value.substring(0, 1)), flag(value.substring(1)));
     }
 
     static String input(long requestId, VerifiedSnapshot view, GameInput input) {
