@@ -1,0 +1,530 @@
+{
+  "schemaVersion": 1,
+  "pixelFormat": "one-character-per-native-pixel",
+  "transparent": ".",
+  "palette": {
+    "K": [
+      16,
+      14,
+      23,
+      255
+    ],
+    "!": [
+      16,
+      14,
+      23,
+      185
+    ],
+    "\"": [
+      20,
+      17,
+      26,
+      190
+    ],
+    "#": [
+      25,
+      21,
+      30,
+      255
+    ],
+    "$": [
+      26,
+      20,
+      30,
+      255
+    ],
+    "%": [
+      31,
+      25,
+      35,
+      245
+    ],
+    "&": [
+      31,
+      25,
+      36,
+      255
+    ],
+    "'": [
+      32,
+      24,
+      35,
+      255
+    ],
+    "(": [
+      35,
+      29,
+      38,
+      255
+    ],
+    ")": [
+      35,
+      30,
+      40,
+      210
+    ],
+    "*": [
+      47,
+      35,
+      44,
+      235
+    ],
+    "+": [
+      47,
+      36,
+      46,
+      247
+    ],
+    ",": [
+      48,
+      40,
+      50,
+      255
+    ],
+    "-": [
+      51,
+      35,
+      40,
+      255
+    ],
+    "/": [
+      56,
+      42,
+      51,
+      255
+    ],
+    "0": [
+      58,
+      49,
+      61,
+      255
+    ],
+    "1": [
+      60,
+      51,
+      63,
+      255
+    ],
+    "2": [
+      62,
+      45,
+      54,
+      245
+    ],
+    "3": [
+      64,
+      47,
+      59,
+      255
+    ],
+    "4": [
+      67,
+      57,
+      71,
+      255
+    ],
+    "5": [
+      73,
+      56,
+      61,
+      255
+    ],
+    "6": [
+      78,
+      58,
+      65,
+      255
+    ],
+    "7": [
+      82,
+      60,
+      67,
+      255
+    ],
+    "8": [
+      83,
+      64,
+      76,
+      120
+    ],
+    "9": [
+      87,
+      65,
+      73,
+      85
+    ],
+    ":": [
+      88,
+      74,
+      81,
+      255
+    ],
+    ";": [
+      91,
+      73,
+      83,
+      255
+    ],
+    "<": [
+      93,
+      73,
+      83,
+      255
+    ],
+    "=": [
+      96,
+      70,
+      66,
+      255
+    ],
+    ">": [
+      98,
+      84,
+      94,
+      255
+    ],
+    "?": [
+      103,
+      84,
+      91,
+      255
+    ],
+    "@": [
+      123,
+      99,
+      97,
+      165
+    ],
+    "A": [
+      128,
+      102,
+      92,
+      255
+    ],
+    "B": [
+      139,
+      64,
+      76,
+      255
+    ],
+    "C": [
+      139,
+      116,
+      109,
+      255
+    ],
+    "D": [
+      151,
+      120,
+      107,
+      255
+    ],
+    "E": [
+      153,
+      119,
+      103,
+      255
+    ],
+    "F": [
+      154,
+      128,
+      108,
+      255
+    ],
+    "G": [
+      158,
+      123,
+      105,
+      255
+    ],
+    "H": [
+      160,
+      106,
+      103,
+      170
+    ],
+    "I": [
+      170,
+      139,
+      111,
+      255
+    ],
+    "J": [
+      172,
+      81,
+      84,
+      255
+    ],
+    "L": [
+      183,
+      150,
+      132,
+      180
+    ],
+    "M": [
+      188,
+      155,
+      121,
+      255
+    ],
+    "N": [
+      190,
+      125,
+      112,
+      255
+    ],
+    "O": [
+      190,
+      166,
+      146,
+      255
+    ],
+    "P": [
+      191,
+      154,
+      112,
+      255
+    ],
+    "Q": [
+      203,
+      171,
+      137,
+      255
+    ],
+    "R": [
+      213,
+      121,
+      108,
+      255
+    ],
+    "S": [
+      234,
+      204,
+      163,
+      255
+    ],
+    "T": [
+      236,
+      172,
+      138,
+      255
+    ],
+    "U": [
+      242,
+      221,
+      187,
+      255
+    ],
+    "V": [
+      248,
+      206,
+      161,
+      255
+    ]
+  },
+  "parts": {
+    "panel-open": {
+      "grid": "parts/panel-open.grid.txt",
+      "size": [
+        326,
+        156
+      ]
+    },
+    "panel-passive": {
+      "grid": "parts/panel-passive.grid.txt",
+      "size": [
+        296,
+        54
+      ]
+    },
+    "header-label": {
+      "grid": "parts/header-label.grid.txt",
+      "size": [
+        104,
+        18
+      ]
+    },
+    "input-idle": {
+      "grid": "parts/input-idle.grid.txt",
+      "size": [
+        300,
+        24
+      ]
+    },
+    "input-focused": {
+      "grid": "parts/input-focused.grid.txt",
+      "size": [
+        300,
+        24
+      ]
+    },
+    "input-disabled": {
+      "grid": "parts/input-disabled.grid.txt",
+      "size": [
+        300,
+        24
+      ]
+    },
+    "send-idle": {
+      "grid": "parts/send-idle.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "send-hover": {
+      "grid": "parts/send-hover.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "send-pressed": {
+      "grid": "parts/send-pressed.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "send-disabled": {
+      "grid": "parts/send-disabled.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "collapse-idle": {
+      "grid": "parts/collapse-idle.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "collapse-hover": {
+      "grid": "parts/collapse-hover.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "collapse-pressed": {
+      "grid": "parts/collapse-pressed.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "collapse-disabled": {
+      "grid": "parts/collapse-disabled.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "toggle-idle": {
+      "grid": "parts/toggle-idle.grid.txt",
+      "size": [
+        98,
+        20
+      ]
+    },
+    "toggle-hover": {
+      "grid": "parts/toggle-hover.grid.txt",
+      "size": [
+        98,
+        20
+      ]
+    },
+    "toggle-pressed": {
+      "grid": "parts/toggle-pressed.grid.txt",
+      "size": [
+        98,
+        20
+      ]
+    },
+    "toggle-disabled": {
+      "grid": "parts/toggle-disabled.grid.txt",
+      "size": [
+        98,
+        20
+      ]
+    },
+    "chat-drawing-0": {
+      "grid": "parts/chat-drawing-0.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "unread-badge-0": {
+      "grid": "parts/unread-badge-0.grid.txt",
+      "size": [
+        8,
+        8
+      ]
+    },
+    "cursor-0": {
+      "grid": "parts/cursor-0.grid.txt",
+      "size": [
+        2,
+        12
+      ]
+    },
+    "chat-drawing-1": {
+      "grid": "parts/chat-drawing-1.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "unread-badge-1": {
+      "grid": "parts/unread-badge-1.grid.txt",
+      "size": [
+        8,
+        8
+      ]
+    },
+    "cursor-1": {
+      "grid": "parts/cursor-1.grid.txt",
+      "size": [
+        2,
+        12
+      ]
+    },
+    "chat-drawing-2": {
+      "grid": "parts/chat-drawing-2.grid.txt",
+      "size": [
+        16,
+        16
+      ]
+    },
+    "unread-badge-2": {
+      "grid": "parts/unread-badge-2.grid.txt",
+      "size": [
+        8,
+        8
+      ]
+    },
+    "cursor-2": {
+      "grid": "parts/cursor-2.grid.txt",
+      "size": [
+        2,
+        12
+      ]
+    },
+    "scroll-track": {
+      "grid": "parts/scroll-track.grid.txt",
+      "size": [
+        3,
+        68
+      ]
+    },
+    "scroll-thumb": {
+      "grid": "parts/scroll-thumb.grid.txt",
+      "size": [
+        3,
+        18
+      ]
+    }
+  }
+}
