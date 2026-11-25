@@ -1,0 +1,94 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-game-hud-v1",
+  "status": "design-preview",
+  "sheet": "hud-sheet.png",
+  "sheetSize": [512, 256],
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "canvas": {
+    "width": 960,
+    "height": 540,
+    "displayScale": 2
+  },
+  "font": {
+    "path": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+    "bodyPixels": 11
+  },
+  "frames": {
+    "player-local": [2, 2, 170, 43],
+    "player-partner": [174, 2, 170, 43],
+    "gold-counter": [208, 51, 64, 25],
+    "boogi-portrait": [354, 136, 29, 26],
+    "shell-full": [2, 191, 16, 18],
+    "shell-half": [23, 191, 16, 18],
+    "shell-empty": [44, 191, 16, 18],
+    "coin": [67, 191, 16, 16],
+    "item-slot-filled": [2, 51, 39, 39],
+    "item-slot-empty": [44, 51, 39, 39],
+    "minimap-paper": [348, 2, 140, 129],
+    "map-room-unvisited": [2, 213, 20, 16],
+    "map-room-visited": [26, 213, 20, 16],
+    "map-room-cleared": [50, 213, 20, 16],
+    "map-room-current": [74, 213, 20, 16],
+    "map-link-horizontal": [100, 213, 6, 5],
+    "map-link-vertical": [110, 213, 5, 6],
+    "map-marker-start": [121, 213, 9, 8],
+    "map-marker-shop": [134, 213, 9, 8],
+    "map-marker-gold": [147, 213, 9, 8],
+    "map-marker-boss": [160, 213, 9, 8],
+    "map-marker-fight": [173, 213, 9, 8],
+    "map-marker-check": [186, 213, 9, 8],
+    "boss-title-paper": [2, 96, 151, 21],
+    "boss-seal": [158, 94, 21, 21],
+    "boss-health-track": [2, 135, 346, 24],
+    "boss-health-fill": [2, 165, 321, 10]
+  },
+  "layout": {
+    "playerLocal": {
+      "position": [29, 23],
+      "portraitOffset": [9, 8],
+      "nameOffset": [47, 7],
+      "shellsOffset": [49, 21],
+      "shellStep": 22
+    },
+    "playerPartner": {
+      "position": [29, 70],
+      "portraitOffset": [9, 8],
+      "nameOffset": [47, 7],
+      "shellsOffset": [49, 21],
+      "shellStep": 22
+    },
+    "gold": {
+      "position": [29, 119],
+      "iconOffset": [7, 3],
+      "countOffset": [28, 6]
+    },
+    "minimap": {
+      "position": [790, 23],
+      "stageOffset": [14, 8],
+      "gridBox": [13, 29, 112, 91],
+      "roomStep": [23, 18],
+      "markerOffset": [5, 4],
+      "maximumRows": 5,
+      "maximumColumns": 5
+    },
+    "items": {
+      "position": [29, 474],
+      "slotStep": 43,
+      "iconOffset": [3, 3]
+    },
+    "boss": {
+      "trackPosition": [307, 486],
+      "titlePosition": [404, 468],
+      "sealPosition": [296, 487],
+      "fillOffset": [12, 7],
+      "fillWidth": 321,
+      "nameCenter": [480, 472]
+    }
+  }
+}

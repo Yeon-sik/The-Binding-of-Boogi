@@ -19,7 +19,7 @@ final class MvpArenaRenderer {
     private static final Color LABEL_LIGHT = new Color(236, 232, 207);
     private static final Color SELF = new Color(42, 200, 172);
     private static final Color OTHER = new Color(247, 188, 81);
-    private static final int ROOM_BORDER = 10;
+    private static final int ROOM_BORDER = MvpRoomArt.BORDER;
     private static final int DOOR_DEPTH = 30;
     private static final int ROOM_LABEL_HEIGHT = 30;
     private static final int PLAYER_SPRITE_FOOT_Y = 60;
@@ -148,10 +148,12 @@ final class MvpArenaRenderer {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
-        paintFloor(g, room);
+        MvpRoomArt roomArt = room.equals(MvpRoomGrid.DUNGEON) ? sprites.roomArt() : null;
+        if (roomArt == null) { paintFloor(g, room); }
+        else { roomArt.paintBackground(g); }
         if (dungeon != null) {
-            paintBlocks(g, dungeon.currentRoom().template());
-            paintDoors(g, dungeon, room);
+            paintBlocks(g, dungeon.currentRoom().template(), roomArt);
+            paintDoors(g, dungeon, room, roomArt);
         }
         DungeonLayout.Kind roomKind = dungeon == null ? DungeonLayout.Kind.NORMAL : dungeon.currentRoom().kind();
         boolean bossRoom = roomKind == DungeonLayout.Kind.BOSS;
@@ -215,7 +217,7 @@ final class MvpArenaRenderer {
                         new int[] {top-6, top-2, top-9, top-2, top-6, top+3, top+3}, 7);
             }
             g.setComposite(AlphaComposite.SrcOver);
-            paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, feet, room.width());
+            paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, feet, room.width(), roomArt != null);
             health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
         if (dungeon != null) { paintMap(g, dungeon, room.width()); }
@@ -351,7 +353,7 @@ final class MvpArenaRenderer {
         }
     }
 
-    private void paintPlayerName(Graphics2D g, String name, int x, int feet, int roomWidth) {
+    private void paintPlayerName(Graphics2D g, String name, int x, int feet, int roomWidth, boolean darkFloor) {
         g.setFont(sprites.font(10));
         int y = feet - scaled(59, MvpGameRules.ACTOR_SPRITE_SCALE);
         var metrics = g.getFontMetrics();
@@ -359,7 +361,7 @@ final class MvpArenaRenderer {
         boolean overhang = y - metrics.getAscent() < ROOM_BORDER || x - halfWidth < ROOM_BORDER
                 || x + halfWidth > roomWidth - ROOM_BORDER;
         g.setColor(INK);
-        if (overhang) {
+        if (darkFloor || overhang) {
             centered(g, name, x + 1, y + 1);
             g.setColor(LABEL_LIGHT);
         }
@@ -422,8 +424,12 @@ final class MvpArenaRenderer {
         return sprites.monster(appearance, direction, now - pose.bornAt);
     }
 
-    private static void paintBlocks(Graphics2D g, MvpRoomTemplate template) {
-        for (MvpRoomTemplate.Block block : template.blocks()) {
+    private static void paintBlocks(Graphics2D g, MvpRoomTemplate template, MvpRoomArt roomArt) {
+        if (roomArt != null) {
+            roomArt.paintBlocks(g, template.blocks());
+            return;
+        }
+        for (var block : template.blocks()) {
             g.setColor(new Color(65, 54, 45, 65));
             g.fillRect(block.x() + 4, block.y() + 5, block.width(), block.height());
             g.setColor(new Color(103, 88, 74));
@@ -433,7 +439,7 @@ final class MvpArenaRenderer {
         }
     }
 
-    private void paintDoors(Graphics2D g, MvpDungeonView dungeon, MvpRoomGrid.Size room) {
+    private void paintDoors(Graphics2D g, MvpDungeonView dungeon, MvpRoomGrid.Size room, MvpRoomArt roomArt) {
         int doorSpan = (MvpDungeonMap.DOOR_HALF_WIDTH + 4) * 2;
         for (MvpDungeonView.Door door : dungeon.doors()) {
             boolean horizontal = door.direction().dx != 0;
@@ -441,6 +447,9 @@ final class MvpArenaRenderer {
             int y = horizontal ? room.centerY() - doorSpan / 2 : (door.direction().dy < 0 ? 0 : room.height() - DOOR_DEPTH);
             int width = horizontal ? DOOR_DEPTH : doorSpan;
             int height = horizontal ? doorSpan : DOOR_DEPTH;
+            if (roomArt != null && door.direction() == MvpDungeonMap.Direction.UP) {
+                roomArt.paintNorthDoorway(g, x, width);
+            }
             g.setColor(door.open() ? new Color(54, 94, 77) : new Color(121, 67, 55));
             g.fillRect(x, y, width, height);
             g.setStroke(new BasicStroke(3));

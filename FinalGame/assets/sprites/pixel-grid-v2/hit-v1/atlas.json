@@ -1,0 +1,41 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-hit-v1",
+  "sheet": "hit-sheet.png",
+  "preview": "hit-preview.gif",
+  "frameWidth": 64,
+  "frameHeight": 64,
+  "columns": 3,
+  "rows": 4,
+  "anchor": [32, 60],
+  "loop": false,
+  "totalDurationMs": 220,
+  "poses": [
+    {"phase": "impact", "durationMs": 60},
+    {"phase": "recoil", "durationMs": 70},
+    {"phase": "recover", "durationMs": 90}
+  ],
+  "animations": {
+    "down": {"row": 0, "source": "source/down.grid.txt"},
+    "left": {"row": 1, "source": "source/left.grid.txt"},
+    "right": {"row": 2, "source": "source/right.grid.txt"},
+    "up": {"row": 3, "source": "source/up.grid.txt"}
+  },
+  "palette": {
+    ".": "#00000000",
+    "K": "#0a0f1e",
+    "N": "#273152",
+    "S": "#404d76",
+    "H": "#7796c1",
+    "B": "#a7bbd7",
+    "F": "#ffedd8",
+    "f": "#dcc1ab",
+    "m": "#545265",
+    "j": "#472641",
+    "q": "#733347",
+    "u": "#a8586a",
+    "v": "#c57a86",
+    "P": "#f7cec0",
+    "t": "#d28d87"
+  }
+}

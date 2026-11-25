@@ -64,6 +64,25 @@ public static class ZombieCatSpitV1 {
         }
     }
 
+    static void ExportFlight(string root){
+        string[] directions={"front","up"};
+        using(var sheet=Canvas(48,32)){
+            for(int row=0;row<directions.Length;row++){
+                for(int frame=0;frame<3;frame++){
+                    string name="spit-"+directions[row]+"-"+frame;
+                    using(var sprite=Read(Path.Combine(root,"source",name+".grid.txt"),16)){
+                        Validate(sprite,name,2);
+                        Place(sheet,sprite,frame*16,row*16);
+                    }
+                }
+            }
+            sheet.Save(Path.Combine(root,"spit-flight-sheet.png"),ImageFormat.Png);
+            using(var preview=Scale(sheet,8)){
+                preview.Save(Path.Combine(root,"spit-flight-sheet-8x.png"),ImageFormat.Png);
+            }
+        }
+    }
+
     public static void Export(string root,string[] directions,int[] frontMuzzle,int[] upMuzzle){
         var overview=new Bitmap[4];
         try{
@@ -93,6 +112,7 @@ public static class ZombieCatSpitV1 {
         }finally{
             foreach(var scene in overview)if(scene!=null)scene.Dispose();
         }
+        ExportFlight(root);
         Console.WriteLine("Exported four motion rows, front and upward projectiles, and native-pixel previews.");
     }
 }

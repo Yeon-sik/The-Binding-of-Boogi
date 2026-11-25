@@ -1,0 +1,207 @@
+{
+  "schemaVersion": 1,
+  "id": "dungeon-room-stone-v1",
+  "tileSize": 42,
+  "columns": 6,
+  "rows": 18,
+  "border": 10,
+  "roomGrid": {
+    "columns": 19,
+    "rows": 11
+  },
+  "sheet": "room-tiles.png",
+  "source": "source/room-tiles.grid.txt",
+  "floorTiles": [
+    [
+      0,
+      0
+    ],
+    [
+      1,
+      0
+    ],
+    [
+      2,
+      0
+    ],
+    [
+      3,
+      0
+    ],
+    [
+      4,
+      0
+    ],
+    [
+      5,
+      0
+    ]
+  ],
+  "wallBlock": [
+    0,
+    1
+  ],
+  "wallEdges": {
+    "north": [
+      1,
+      1
+    ],
+    "east": [
+      2,
+      1
+    ],
+    "south": [
+      3,
+      1
+    ],
+    "west": [
+      4,
+      1
+    ]
+  },
+  "northWallFace": {
+    "tile": [
+      1,
+      1
+    ],
+    "offset": [
+      0,
+      10
+    ],
+    "size": [
+      42,
+      24
+    ]
+  },
+  "wallCorners": {
+    "tile": [
+      5,
+      1
+    ],
+    "order": [
+      "northwest",
+      "northeast",
+      "southwest",
+      "southeast"
+    ]
+  },
+  "palette": {
+    "K": "#19171E",
+    "J": "#231D26",
+    "D": "#322830",
+    "s": "#3B3037",
+    "f": "#41363B",
+    "a": "#473B40",
+    "b": "#483D43",
+    "c": "#45393F",
+    "d": "#4B3F43",
+    "e": "#4D4147",
+    "h": "#54464B",
+    "g": "#5A4C50",
+    "u": "#493D47",
+    "r": "#34303A",
+    "q": "#3B353E",
+    "w": "#51474F",
+    "M": "#594D53",
+    "m": "#63575B",
+    "t": "#6D6164",
+    "l": "#7D7070",
+    "o": "#8A7E7A",
+    "y": "#5C5358",
+    "v": "#514348",
+    "A": "#6E5958",
+    "B": "#7C6561",
+    "C": "#5B474B",
+    "G": "#5D624F",
+    "H": "#71735A",
+    "V": "#464C40"
+  },
+  "wallBlocks": [
+    {
+      "id": "dressed-stone",
+      "tile": [
+        0,
+        1
+      ],
+      "joinedAbove": [
+        0,
+        3
+      ],
+      "joinedBelow": [
+        0,
+        4
+      ],
+      "joinedAboveAndBelow": [
+        0,
+        5
+      ]
+    },
+    {
+      "id": "cracked-stone",
+      "tile": [
+        0,
+        2
+      ],
+      "joinedAbove": [
+        1,
+        3
+      ],
+      "joinedBelow": [
+        1,
+        4
+      ],
+      "joinedAboveAndBelow": [
+        1,
+        5
+      ]
+    },
+    {
+      "id": "worn-bricks",
+      "tile": [
+        1,
+        2
+      ],
+      "joinedAbove": [
+        2,
+        3
+      ],
+      "joinedBelow": [
+        2,
+        4
+      ],
+      "joinedAboveAndBelow": [
+        2,
+        5
+      ]
+    },
+    {
+      "id": "mossy-stone",
+      "tile": [
+        2,
+        2
+      ],
+      "joinedAbove": [
+        3,
+        3
+      ],
+      "joinedBelow": [
+        3,
+        4
+      ],
+      "joinedAboveAndBelow": [
+        3,
+        5
+      ]
+    }
+  ],
+  "sourceRows": 6,
+  "wallConnections": {
+    "joinedRowOffset": 2,
+    "flags": {
+      "above": 1,
+      "below": 2,
+      "left": 4,
+      "right": 8
+    }
+  }
+}

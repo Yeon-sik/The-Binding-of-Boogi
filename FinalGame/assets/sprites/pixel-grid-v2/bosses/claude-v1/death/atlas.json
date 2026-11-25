@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "id": "claude-death-front",
+  "facing": "front",
+  "frameWidth": 128,
+  "frameHeight": 144,
+  "columns": 6,
+  "rows": 1,
+  "frames": 6,
+  "totalDurationMs": 880,
+  "anchor": [64, 132],
+  "loop": false,
+  "sheet": "death-front-sheet.png",
+  "preview": "death-front-preview.gif",
+  "hoverAtlas": "../hover/atlas.json",
+  "previewScene": {"scale": 3, "idleHoldMs": 450, "finalHoldMs": 560, "hoverFrame": 12},
+  "poses": [
+    {"phase": "flash", "source": "source/front-0.grid.txt", "durationMs": 90},
+    {"phase": "extinguish", "source": "source/front-1.grid.txt", "durationMs": 110},
+    {"phase": "drop", "source": "source/front-2.grid.txt", "durationMs": 130},
+    {"phase": "collapse", "source": "source/front-3.grid.txt", "durationMs": 150},
+    {"phase": "land", "source": "source/front-4.grid.txt", "durationMs": 170},
+    {"phase": "settle", "source": "source/front-5.grid.txt", "durationMs": 230}
+  ]
+}

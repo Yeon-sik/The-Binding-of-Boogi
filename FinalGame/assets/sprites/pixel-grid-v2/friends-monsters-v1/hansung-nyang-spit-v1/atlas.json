@@ -412,5 +412,105 @@
     "margin": 4
   },
   "runtimeIntegration": "Select the animation by movement direction at attack start. Left and right use the lateral body from the first frame and the front mouth poses. Up uses the rear pose. Spawn one projectile at muzzle on releaseFrame and travel along aim.",
-  "poseAuthor": "source/author-spit.ps1"
+  "poseAuthor": "source/author-spit.ps1",
+  "projectileFlight": {
+    "sheet": "spit-flight-sheet.png",
+    "sheetPreview": "spit-flight-sheet-8x.png",
+    "frameWidth": 16,
+    "frameHeight": 16,
+    "columns": 3,
+    "rows": 2,
+    "anchor": [
+      8,
+      8
+    ],
+    "loop": true,
+    "totalDurationMs": 300,
+    "animations": [
+      {
+        "direction": "front",
+        "aim": [
+          0,
+          1
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/spit-front-0.grid.txt",
+            "rect": {
+              "x": 0,
+              "y": 0,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          },
+          {
+            "index": 1,
+            "source": "source/spit-front-1.grid.txt",
+            "rect": {
+              "x": 16,
+              "y": 0,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          },
+          {
+            "index": 2,
+            "source": "source/spit-front-2.grid.txt",
+            "rect": {
+              "x": 32,
+              "y": 0,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          }
+        ]
+      },
+      {
+        "direction": "up",
+        "aim": [
+          0,
+          -1
+        ],
+        "frames": [
+          {
+            "index": 0,
+            "source": "source/spit-up-0.grid.txt",
+            "rect": {
+              "x": 0,
+              "y": 16,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          },
+          {
+            "index": 1,
+            "source": "source/spit-up-1.grid.txt",
+            "rect": {
+              "x": 16,
+              "y": 16,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          },
+          {
+            "index": 2,
+            "source": "source/spit-up-2.grid.txt",
+            "rect": {
+              "x": 32,
+              "y": 16,
+              "width": 16,
+              "height": 16
+            },
+            "durationMs": 100
+          }
+        ]
+      }
+    ]
+  }
 }

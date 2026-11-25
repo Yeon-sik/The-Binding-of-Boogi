@@ -23,7 +23,9 @@
     "paperVolley": "attack/atlas.json",
     "eyeBeam": "beam/atlas.json",
     "groundSlam": "slam/atlas.json",
-    "hit": "hit/atlas.json"
+    "hit": "hit/atlas.json",
+    "death": "death/atlas.json",
+    "phaseTwo": "phase2/atlas.json"
   },
   "nativeAuthoring": "128x128 editable grid. Initialize the layout from the approved concept with area sampling and a21-color palette, then regroup cloth/terracotta clusters and manually author seven clean conversation panels, pupil, lid, knuckles and highlights. Final PNGs read the grid directly; no resizing or filtering is used during normal export.",
   "palette": [
