@@ -136,20 +136,12 @@ class PhaseTwo:
             self.heads[direction] = pieces
 
     def actor(self, phase, *, x=0, y=0, arms=None, charge=2, fist=False,
-              turn=0, facing="down", head_lift=0, hem=0, flash=False):
+              turn=0, facing="down", head_lift=0, hem=0, flash=False, lean=0):
         frame = Image.new("RGBA", SIZE)
         ox, oy = x, 8 + y
-        cloak = self.cloak
-        if hem:
-            cloak = self.cloak.copy()
-            start = 99
-            for row in range(start, 128):
-                sample = min(127, row + max(0, hem))
-                cloak.paste(self.cloak.crop((0, sample, 128, sample + 1)), (0, row))
-            if hem > 0:
-                cloak.paste((0,0,0,0), (0, 128-hem, 128, 128))
+        cloak = self.cloak_pose(phase, hem, lean)
         frame.alpha_composite(cloak, (ox, oy))
-        curves = IDLE_ARMS if arms is None else arms
+        curves = self.relaxed_arms(phase, lean) if arms is None else arms
         for shoulder_x, curve in zip((39, 89), curves):
             adjusted = tuple((cx + ox, cy + oy) for cx, cy in curve)
             draw_arm(frame, (shoulder_x + ox, 77 + oy), adjusted, self.palette, "phase2 sleeve", fist=fist)
@@ -177,7 +169,42 @@ class PhaseTwo:
                         pixels[px,py] = self.palette["F"]
         return frame, (eye[0]+ox, eye[1]+oy-head_lift)
 
+    def cloak_pose(self, phase, hem, lean):
+        # Keep the neck and shoulders fixed; cloth follows with a delayed sway.
+        # Every sample stays on the native grid and uses the existing palette.
+        cloak = self.cloak.copy()
+        cloak.paste((0, 0, 0, 0), (0, 79, 128, 128))
+        pen = ImageDraw.Draw(cloak)
+        previous_sample, previous_drift = 78, 0
+        for row in range(79, 128 - hem):
+            depth = (row - 79) / 48
+            sample = min(127, row + hem) if row >= 99 else row
+            drift = round(2.2 * depth * math.sin(phase - depth * 1.3)
+                          - 2 * lean * depth)
+            strip = self.cloak.crop((0, sample, 128, sample + 1))
+            cloak.paste(strip, (drift, row))
+            if drift != previous_drift:
+                # Preserve each vertical native-pixel join when rows shift a pixel.
+                for sx in range(128):
+                    color = self.cloak.getpixel((sx, sample))
+                    if color[3] and self.cloak.getpixel((sx, previous_sample))[3]:
+                        pen.line((sx + previous_drift, row, sx + drift, row), fill=color)
+            previous_sample, previous_drift = sample, drift
+        return cloak
+
+    def relaxed_arms(self, phase, lean):
+        curves = []
+        for side, base in enumerate(IDLE_ARMS):
+            lag = phase - .65 + side * .8
+            dx = round(math.sin(lag) - lean * 1.5)
+            dy = round(1.5 * math.cos(lag))
+            a, b, wrist = base
+            curves.append((a, (b[0] + dx, b[1] + round(dy / 2)),
+                           (wrist[0] + dx, wrist[1] + dy)))
+        return tuple(curves)
+
     def orbit(self, phase, *, progress=1, x=0, y=0):
+        phase %= TAU
         back, front = Image.new("RGBA", FX_SIZE), Image.new("RGBA", FX_SIZE)
         for index, paper in enumerate(self.papers):
             angle = phase + index * TAU / 7
@@ -188,9 +215,20 @@ class PhaseTwo:
                 cx = round((sx+16)*(1-progress) + cx*progress)
                 cy = round((sy+24)*(1-progress) + cy*progress)
             card = Image.new("RGBA", (24,20))
+            pen = ImageDraw.Draw(card)
+            previous_drift = 0
             for row in range(paper.height):
-                drift = round(math.sin(phase*1.7 + index*1.2) * min(1, row/9))
+                depth = row / max(1, paper.height - 1)
+                # Integer harmonics close the loop; each sheet folds on its own beat.
+                drift = round(1.6 * depth * math.sin(phase * 2 + index * 1.2 - depth * .6))
                 card.paste(paper.crop((0,row,18,row+1)),(3+drift,2+row))
+                if row and drift != previous_drift:
+                    for sx in range(paper.width):
+                        color = paper.getpixel((sx, row))
+                        if color[3] and paper.getpixel((sx, row - 1))[3]:
+                            pen.line((3 + sx + previous_drift, 2 + row,
+                                      3 + sx + drift, 2 + row), fill=color)
+                previous_drift = drift
             seal_and_check(card,self.palette["K"],"orbiting paper",padding=1)
             target = back if math.sin(angle) < 0 else front
             target.alpha_composite(card,(cx-12,cy-10))
@@ -241,7 +279,7 @@ def export():
     for i in range(16):
         phase=i*TAU/16
         y=round(-3*math.cos(phase))
-        actor,_=model.actor(phase,y=y,hem=1 if i in (3,4,5,11,12,13) else 0)
+        actor,_=model.actor(phase,y=y)
         frames.append(actor)
         scenes.append(model.scene(actor,phase,y=y))
         back,front=model.orbit(phase,y=y)
@@ -252,19 +290,31 @@ def export():
     atlas["animations"]["hover"]=hover
     save_sheet("orbit-back",backs,4,[100]*16,True)
     save_sheet("orbit-front",fronts,4,[100]*16,True)
-    moving,move_scenes=[],[]
+    hover["orbit"]={"backSheet":"orbit-back-sheet.png","frontSheet":"orbit-front-sheet.png",
+                    "frameWidth":160,"frameHeight":176,"anchor":list(FX_ANCHOR),
+                    "columns":4,"rows":4,"frames":16,"sync":"animation-frame"}
+    moving,move_scenes,move_backs,move_fronts=[],[],[],[]
     for direction in (-1,1):
         for i in range(16):
             phase=i*TAU/16
             x=direction*2
             y=round(-2*math.cos(phase))
-            actor,_=model.actor(phase,x=x,y=y,hem=1)
+            actor,_=model.actor(phase,x=x,y=y,lean=direction)
             moving.append(actor)
             move_scenes.append(model.scene(actor,phase,x=x,y=y))
+            back,front=model.orbit(phase,x=x,y=y)
+            move_backs.append(back)
+            move_fronts.append(front)
     glide=save_sheet("glide",moving,8,[90]*32,True,
                      clips={"left":{"firstFrame":0,"frames":16,"totalDurationMs":1440},
                             "right":{"firstFrame":16,"frames":16,"totalDurationMs":1440}})
     glide["preview"]=model.gif("glide",move_scenes,[90]*32)
+    save_sheet("glide-orbit-back",move_backs,8,[90]*32,True)
+    save_sheet("glide-orbit-front",move_fronts,8,[90]*32,True)
+    glide["orbit"]={"backSheet":"glide-orbit-back-sheet.png",
+                    "frontSheet":"glide-orbit-front-sheet.png",
+                    "frameWidth":160,"frameHeight":176,"anchor":list(FX_ANCHOR),
+                    "columns":8,"rows":4,"frames":32,"sync":"animation-frame"}
     atlas["animations"]["glide"]=glide
     old_hover=read_atlas(BOSS / "hover/atlas.json")
     old_sheet=Image.open(BOSS / "hover" / old_hover["sheet"]).convert("RGBA")
@@ -285,9 +335,10 @@ def export():
             back,front=Image.new("RGBA",FX_SIZE),Image.new("RGBA",FX_SIZE)
         else:
             progress=min(1,(i-4)/4)
-            actor,_=model.actor(phase,y=(0,4,2,0,-2,-1,0)[i-5],charge=4 if i<=7 else 2,flash=i==5)
-            scene=model.scene(actor,phase,progress=progress)
-            back,front=model.orbit(phase,progress=progress)
+            y=(0,4,2,0,-2,-1,0)[i-5]
+            actor,_=model.actor(phase,y=y,charge=4 if i<=7 else 2,flash=i==5)
+            scene=model.scene(actor,phase,progress=progress,y=y)
+            back,front=model.orbit(phase,progress=progress,y=y)
         transition.append(actor)
         transition_scenes.append(scene)
         transition_backs.append(back)
@@ -308,111 +359,16 @@ def export():
 
 
 def export_attacks(model,atlas):
-    palette=model.palette
-    paper=run_path(str(BOSS / "attack/export-attack.py"))
-    spec=read_atlas(BOSS / "attack/atlas.json")
-    card=Image.open(BOSS / "attack/torn-note.png").convert("RGBA")
-    frames,scenes=[],[]
-    for i,(pose,arms) in enumerate(zip(spec["poses"],paper["ARM_CURVES"])):
-        phase=i*.45
-        actor,_=model.actor(phase,y=pose["y"],arms=arms,charge=2+min(2,pose["eye"]))
-        frame=model.scene(actor,phase)
-        if i>=spec["releaseFrame"]:
-            age=sum(p["durationMs"] for p in spec["poses"][spec["releaseFrame"]:i])
-            distance=12+age*.12
-            for angle in (-32,-16,0,16,32):
-                radians=math.radians(angle)
-                x=80+round(math.sin(radians)*distance)-12
-                y=94+round(math.cos(radians)*distance)-8
-                frame.alpha_composite(card,(x,y))
-        frames.append(actor)
-        scenes.append(frame)
-    duration=[pose["durationMs"] for pose in spec["poses"]]
-    rec=save_sheet("paper-attack",frames,3,duration,False,
-                   releaseFrame=spec["releaseFrame"],releaseAtMs=spec["releaseAtMs"],
-                   origin=[64,78],projectile="../attack/torn-note.png",
-                   aimAnglesDegrees=[-32,-16,0,16,32])
-    rec["preview"]=model.gif("paper-attack",scenes,duration,hold=420)
-    atlas["animations"]["paperVolley"]=rec
-    slam=run_path(str(BOSS / "slam/export-slam.py"))
-    spec=read_atlas(BOSS / "slam/atlas.json")
-    ground=spec["groundEffects"]
-    frames,scenes=[],[]
-    for i,(pose,arms) in enumerate(zip(spec["poses"],slam["ARM_CURVES"])):
-        phase=i*.4
-        if i in (6,7):
-            arms=(((30,95),(38,104),(38,110)),((98,95),(90,104),(90,110)))
-        actor,_=model.actor(phase,y=pose["y"],arms=arms,charge=2+min(2,pose["eye"]),
-                            fist=pose.get("fist",False),hem=min(3,len(pose.get("hemCuts",[]))))
-        floor,debris=slam["make_ground"](ground,spec["impactPoints"],palette,i)
-        scene=model.scene(actor,phase,floor=floor,debris=debris)
-        frames.append(actor)
-        scenes.append(scene)
-    durations=[pose["durationMs"] for pose in spec["poses"]]
-    rec=save_sheet("slam",frames,4,durations,False,
-                   impactFrame=spec["impactFrame"],groundEffects="../slam/atlas.json",
-                   impactAtMs=spec["impactAtMs"],impactPoints=spec["impactPoints"],
-                   wavePatterns="../slam/patterns/atlas.json")
-    rec["preview"]=model.gif("slam",scenes,durations,hold=350)
-    atlas["animations"]["groundSlam"]=rec
-    export_beam(model,atlas)
-    frames,scenes=[],[]
-    for i,(y,charge) in enumerate(((0,4),(-1,3),(0,2))):
-        actor,_=model.actor(i*.12,y=y,charge=charge)
+    exporter = run_path(str(ROOT / "attack_motion.py"))["export_attacks"]
+    exporter(model, atlas, save_sheet)
+    frames, scenes = [], []
+    for i, (y, charge) in enumerate(((0,4),(-1,3),(0,2))):
+        actor, _ = model.actor(i*.12, y=y, charge=charge)
         frames.append(actor)
         scenes.append(model.scene(actor,i*.12))
-    rec=save_sheet("hit",frames,3,[50,60,70],False)
-    rec["preview"]=model.gif("hit",scenes,[50,60,70],hold=500)
-    atlas["animations"]["hit"]=rec
-
-
-def export_beam(model,atlas):
-    spec=read_atlas(BOSS / "beam/atlas.json")
-    palette=model.palette
-    beam=model.beam
-    bodies,effects,clips=[],[],{}
-    durations=[pose["durationMs"] for pose in spec["poses"]]
-    for order,(direction,(aim,rotation,eyes)) in enumerate(beam["DIRECTIONS"].items()):
-        origins=[]
-        for i,(pose,arms,turn) in enumerate(zip(spec["poses"],beam["ARM_CURVES"],beam["HEAD_TURNS"])):
-            y=max(-2,min(pose["y"],2))
-            lift=y+2 if turn==2 else 0
-            actor,origin=model.actor(i*.35,y=y,arms=arms,charge=2+min(2,pose["eye"]),
-                                     turn=turn,facing=direction,head_lift=lift)
-            ray=beam["effect_frame"](spec,i,pose,palette,reach=190)
-            if rotation is not None:
-                ray=ray.transpose(rotation)
-            square=Image.new("RGBA",(224,224))
-            square.paste(ray,(0,0))
-            bodies.append(actor)
-            effects.append(square)
-            origins.append(list(origin))
-        ax,ay=spec["effects"]["anchor"]
-        anchors={"down":[ax,ay],"left":[223-ay,ax],"right":[ay,71-ax],"up":[71-ax,223-ay]}
-        clips[direction]={"firstFrame":order*12,"frames":12,"aim":list(aim),
-                          "durationsMs":durations,"totalDurationMs":sum(durations),
-                          "eyeOrigins":origins,"effectAnchor":anchors[direction]}
-    record=save_sheet("beam-4dir",bodies,4,durations*4,False,clips=clips,
-                       framesPerDirection=12,durationPerDirectionMs=sum(durations),
-                       warning=spec["warning"],beam=spec["beam"],
-                       effects={"sheet":"beam-effects-sheet.png","frameWidth":224,"frameHeight":224})
-    save_sheet("beam-effects",effects,4,durations*4,False)
-    scene_frames=[]
-    scene_size=(554,454)
-    placements=beam["PREVIEW_OFFSETS"]
-    for i in range(12):
-        scene=Image.new("RGBA",scene_size,(*PREVIEW_BACKGROUND,255))
-        for order,direction in enumerate(beam["DIRECTIONS"]):
-            body=bodies[order*12+i]
-            ray=effects[order*12+i]
-            origin=clips[direction]["eyeOrigins"][i]
-            anchor=clips[direction]["effectAnchor"]
-            x,y=placements[direction]
-            scene.alpha_composite(body,(x,y))
-            scene.alpha_composite(ray,(x+origin[0]-anchor[0],y+origin[1]-anchor[1]))
-        scene_frames.append(scene)
-    record["preview"]=model.gif("beam-4dir",scene_frames,durations,hold=350,scale=2)
-    atlas["animations"]["eyeBeam"]=record
+    record = save_sheet("hit", frames, 3, [50,60,70], False)
+    record["preview"] = model.gif("hit", scenes, [50,60,70], hold=500)
+    atlas["animations"]["hit"] = record
 
 
 if __name__ == "__main__":
