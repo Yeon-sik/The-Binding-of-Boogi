@@ -1,0 +1,541 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-result-screens-v1",
+  "status": "asset-draft",
+  "sheet": "result-sheet.png",
+  "sheetSize": [
+    1024,
+    928
+  ],
+  "frames": {
+    "clear-panel": [
+      2,
+      2,
+      426,
+      416
+    ],
+    "death-panel": [
+      432,
+      2,
+      426,
+      416
+    ],
+    "clear-labels": [
+      2,
+      422,
+      355,
+      387
+    ],
+    "death-labels": [
+      361,
+      422,
+      355,
+      387
+    ],
+    "clear-portrait": [
+      720,
+      422,
+      64,
+      64
+    ],
+    "death-portrait": [
+      788,
+      422,
+      64,
+      64
+    ],
+    "clear-stamp": [
+      856,
+      422,
+      39,
+      62
+    ],
+    "death-stamp": [
+      899,
+      422,
+      39,
+      62
+    ],
+    "clear-lobby-focused": [
+      2,
+      813,
+      174,
+      32
+    ],
+    "clear-lobby-idle": [
+      180,
+      813,
+      174,
+      32
+    ],
+    "clear-lobby-pressed": [
+      358,
+      813,
+      174,
+      32
+    ],
+    "clear-retry-focused": [
+      536,
+      813,
+      174,
+      32
+    ],
+    "clear-retry-idle": [
+      714,
+      813,
+      174,
+      32
+    ],
+    "clear-retry-pressed": [
+      2,
+      849,
+      174,
+      32
+    ],
+    "death-lobby-focused": [
+      180,
+      849,
+      174,
+      32
+    ],
+    "death-lobby-idle": [
+      358,
+      849,
+      174,
+      32
+    ],
+    "death-lobby-pressed": [
+      536,
+      849,
+      174,
+      32
+    ],
+    "death-retry-focused": [
+      714,
+      849,
+      174,
+      32
+    ],
+    "death-retry-idle": [
+      2,
+      885,
+      174,
+      32
+    ],
+    "death-retry-pressed": [
+      180,
+      885,
+      174,
+      32
+    ],
+    "clear-title": [
+      358,
+      885,
+      144,
+      30
+    ],
+    "death-title": [
+      506,
+      885,
+      141,
+      30
+    ],
+    "clear-ring-partner": [
+      651,
+      885,
+      47,
+      10
+    ],
+    "clear-ring-self": [
+      702,
+      885,
+      47,
+      10
+    ],
+    "death-ring": [
+      753,
+      885,
+      47,
+      10
+    ]
+  },
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "files": {
+    "death-panel": "parts/death-panel.png",
+    "death-title": "parts/death-title.png",
+    "death-labels": "parts/death-labels.png",
+    "death-portrait": "parts/death-portrait.png",
+    "death-ring": "parts/death-ring.png",
+    "death-stamp": "parts/death-stamp.png",
+    "death-retry-idle": "parts/death-retry-idle.png",
+    "death-retry-focused": "parts/death-retry-focused.png",
+    "death-retry-pressed": "parts/death-retry-pressed.png",
+    "death-lobby-idle": "parts/death-lobby-idle.png",
+    "death-lobby-focused": "parts/death-lobby-focused.png",
+    "death-lobby-pressed": "parts/death-lobby-pressed.png",
+    "clear-panel": "parts/clear-panel.png",
+    "clear-title": "parts/clear-title.png",
+    "clear-labels": "parts/clear-labels.png",
+    "clear-portrait": "parts/clear-portrait.png",
+    "clear-ring-self": "parts/clear-ring-self.png",
+    "clear-ring-partner": "parts/clear-ring-partner.png",
+    "clear-stamp": "parts/clear-stamp.png",
+    "clear-lobby-idle": "parts/clear-lobby-idle.png",
+    "clear-lobby-focused": "parts/clear-lobby-focused.png",
+    "clear-lobby-pressed": "parts/clear-lobby-pressed.png",
+    "clear-retry-idle": "parts/clear-retry-idle.png",
+    "clear-retry-focused": "parts/clear-retry-focused.png",
+    "clear-retry-pressed": "parts/clear-retry-pressed.png"
+  },
+  "source": "source/parts.json",
+  "layout": "layout.json",
+  "nativeCanvas": [
+    960,
+    540
+  ],
+  "panelPosition": [
+    267,
+    55
+  ],
+  "panelSize": [
+    426,
+    416
+  ],
+  "displayScale": 2,
+  "scaleFilter": "nearest-neighbor",
+  "font": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+  "fontPixels": 11,
+  "textMaskHeight": 14,
+  "textBaselineInMask": 11,
+  "dynamicTextIsSeparate": true,
+  "animations": {},
+  "composition": {
+    "death": [
+      {
+        "frame": "death-panel",
+        "position": [
+          0,
+          0
+        ]
+      },
+      {
+        "frame": "death-title",
+        "position": [
+          137,
+          58
+        ]
+      },
+      {
+        "frame": "death-labels",
+        "position": [
+          32,
+          18
+        ]
+      },
+      {
+        "frame": "death-ring",
+        "position": [
+          157,
+          184
+        ]
+      },
+      {
+        "frame": "death-portrait",
+        "position": [
+          148,
+          127
+        ]
+      },
+      {
+        "frame": "death-ring",
+        "position": [
+          223,
+          184
+        ]
+      },
+      {
+        "frame": "death-portrait",
+        "position": [
+          214,
+          127
+        ]
+      },
+      {
+        "frame": "death-stamp",
+        "position": [
+          321,
+          147
+        ]
+      },
+      {
+        "frame": "death-retry-focused",
+        "position": [
+          32,
+          350
+        ]
+      },
+      {
+        "frame": "death-lobby-idle",
+        "position": [
+          220,
+          350
+        ]
+      }
+    ],
+    "clear": [
+      {
+        "frame": "clear-panel",
+        "position": [
+          0,
+          0
+        ]
+      },
+      {
+        "frame": "clear-title",
+        "position": [
+          137,
+          58
+        ]
+      },
+      {
+        "frame": "clear-labels",
+        "position": [
+          32,
+          18
+        ]
+      },
+      {
+        "frame": "clear-ring-self",
+        "position": [
+          157,
+          184
+        ]
+      },
+      {
+        "frame": "clear-portrait",
+        "position": [
+          148,
+          127
+        ]
+      },
+      {
+        "frame": "clear-ring-partner",
+        "position": [
+          223,
+          184
+        ]
+      },
+      {
+        "frame": "clear-portrait",
+        "position": [
+          214,
+          127
+        ]
+      },
+      {
+        "frame": "clear-stamp",
+        "position": [
+          321,
+          147
+        ]
+      },
+      {
+        "frame": "clear-lobby-focused",
+        "position": [
+          32,
+          350
+        ]
+      },
+      {
+        "frame": "clear-retry-idle",
+        "position": [
+          220,
+          350
+        ]
+      }
+    ]
+  },
+  "controls": {
+    "death": {
+      "retry": {
+        "label": "다시 도전",
+        "positionInPanel": [
+          32,
+          350
+        ],
+        "hitBox": [
+          0,
+          0,
+          174,
+          32
+        ],
+        "states": {
+          "idle": "death-retry-idle",
+          "focused": "death-retry-focused",
+          "pressed": "death-retry-pressed"
+        },
+        "defaultState": "focused"
+      },
+      "lobby": {
+        "label": "로비로 돌아가기",
+        "positionInPanel": [
+          220,
+          350
+        ],
+        "hitBox": [
+          0,
+          0,
+          174,
+          32
+        ],
+        "states": {
+          "idle": "death-lobby-idle",
+          "focused": "death-lobby-focused",
+          "pressed": "death-lobby-pressed"
+        },
+        "defaultState": "idle"
+      }
+    },
+    "clear": {
+      "lobby": {
+        "label": "로비로 돌아가기",
+        "positionInPanel": [
+          32,
+          350
+        ],
+        "hitBox": [
+          0,
+          0,
+          174,
+          32
+        ],
+        "states": {
+          "idle": "clear-lobby-idle",
+          "focused": "clear-lobby-focused",
+          "pressed": "clear-lobby-pressed"
+        },
+        "defaultState": "focused"
+      },
+      "retry": {
+        "label": "다시 도전",
+        "positionInPanel": [
+          220,
+          350
+        ],
+        "hitBox": [
+          0,
+          0,
+          174,
+          32
+        ],
+        "states": {
+          "idle": "clear-retry-idle",
+          "focused": "clear-retry-focused",
+          "pressed": "clear-retry-pressed"
+        },
+        "defaultState": "idle"
+      }
+    }
+  },
+  "dynamicText": {
+    "death": [
+      {
+        "key": "stage",
+        "positionInPanel": [
+          392,
+          235
+        ],
+        "align": "right",
+        "color": [
+          231,
+          213,
+          190,
+          255
+        ],
+        "sampleIndex": 0
+      },
+      {
+        "key": "elapsed",
+        "positionInPanel": [
+          392,
+          265
+        ],
+        "align": "right",
+        "color": [
+          231,
+          213,
+          190,
+          255
+        ],
+        "sampleIndex": 1
+      },
+      {
+        "key": "gold",
+        "positionInPanel": [
+          392,
+          295
+        ],
+        "align": "right",
+        "color": [
+          231,
+          213,
+          190,
+          255
+        ],
+        "sampleIndex": 2
+      }
+    ],
+    "clear": [
+      {
+        "key": "stage",
+        "positionInPanel": [
+          392,
+          235
+        ],
+        "align": "right",
+        "color": [
+          57,
+          39,
+          42,
+          255
+        ],
+        "sampleIndex": 0
+      },
+      {
+        "key": "elapsed",
+        "positionInPanel": [
+          392,
+          265
+        ],
+        "align": "right",
+        "color": [
+          57,
+          39,
+          42,
+          255
+        ],
+        "sampleIndex": 1
+      },
+      {
+        "key": "gold",
+        "positionInPanel": [
+          392,
+          295
+        ],
+        "align": "right",
+        "color": [
+          57,
+          39,
+          42,
+          255
+        ],
+        "sampleIndex": 2
+      }
+    ]
+  }
+}
