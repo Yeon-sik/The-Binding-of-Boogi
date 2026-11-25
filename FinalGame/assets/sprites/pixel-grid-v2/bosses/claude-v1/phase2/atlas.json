@@ -80,7 +80,21 @@
       ],
       "totalDurationMs": 1600,
       "loop": true,
-      "preview": "hover-preview.gif"
+      "preview": "hover-preview.gif",
+      "orbit": {
+        "backSheet": "orbit-back-sheet.png",
+        "frontSheet": "orbit-front-sheet.png",
+        "frameWidth": 160,
+        "frameHeight": 176,
+        "anchor": [
+          80,
+          148
+        ],
+        "columns": 4,
+        "rows": 4,
+        "frames": 16,
+        "sync": "animation-frame"
+      }
     },
     "glide": {
       "sheet": "glide-sheet.png",
@@ -141,7 +155,21 @@
           "totalDurationMs": 1440
         }
       },
-      "preview": "glide-preview.gif"
+      "preview": "glide-preview.gif",
+      "orbit": {
+        "backSheet": "glide-orbit-back-sheet.png",
+        "frontSheet": "glide-orbit-front-sheet.png",
+        "frameWidth": 160,
+        "frameHeight": 176,
+        "anchor": [
+          80,
+          148
+        ],
+        "columns": 8,
+        "rows": 4,
+        "frames": 32,
+        "sync": "animation-frame"
+      }
     },
     "transition": {
       "sheet": "transition-sheet.png",
@@ -186,46 +214,6 @@
       "sheet": "paper-attack-sheet.png",
       "frameWidth": 128,
       "frameHeight": 144,
-      "columns": 3,
-      "rows": 3,
-      "frames": 9,
-      "anchor": [
-        64,
-        132
-      ],
-      "durationsMs": [
-        120,
-        140,
-        150,
-        170,
-        200,
-        90,
-        80,
-        160,
-        260
-      ],
-      "totalDurationMs": 1370,
-      "loop": false,
-      "releaseFrame": 6,
-      "releaseAtMs": 870,
-      "origin": [
-        64,
-        78
-      ],
-      "projectile": "../attack/torn-note.png",
-      "aimAnglesDegrees": [
-        -32,
-        -16,
-        0,
-        16,
-        32
-      ],
-      "preview": "paper-attack-preview.gif"
-    },
-    "groundSlam": {
-      "sheet": "slam-sheet.png",
-      "frameWidth": 128,
-      "frameHeight": 144,
       "columns": 4,
       "rows": 3,
       "frames": 12,
@@ -234,36 +222,220 @@
         132
       ],
       "durationsMs": [
-        110,
-        130,
-        150,
-        170,
-        230,
-        50,
-        70,
-        90,
         100,
         120,
+        140,
         150,
-        250
+        180,
+        200,
+        70,
+        60,
+        90,
+        120,
+        160,
+        210
       ],
-      "totalDurationMs": 1620,
+      "totalDurationMs": 1600,
       "loop": false,
-      "impactFrame": 6,
-      "groundEffects": "../slam/atlas.json",
-      "impactAtMs": 840,
-      "impactPoints": [
-        [
-          38,
-          132
-        ],
-        [
-          90,
-          132
-        ]
+      "releaseFrame": 7,
+      "releaseAtMs": 960,
+      "origin": [
+        64,
+        87
       ],
-      "wavePatterns": "../slam/patterns/atlas.json",
-      "preview": "slam-preview.gif"
+      "projectile": "../attack/torn-note.png",
+      "projectileAnchor": [
+        12,
+        8
+      ],
+      "aimAnglesDegrees": [
+        -32,
+        -16,
+        0,
+        16,
+        32
+      ],
+      "orbit": {
+        "backSheet": "attack-orbit-back-sheet.png",
+        "frontSheet": "attack-orbit-front-sheet.png",
+        "frameWidth": 160,
+        "frameHeight": 176,
+        "anchor": [
+          80,
+          148
+        ],
+        "columns": 4,
+        "rows": 4,
+        "frames": 16,
+        "durationsMs": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true,
+        "clock": "independent",
+        "frameDurationMs": 100,
+        "drawOrder": [
+          "orbitBack",
+          "boss",
+          "orbitFront",
+          "attackEffects"
+        ],
+        "bodyOffsets": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -3
+          ],
+          [
+            0,
+            -4
+          ],
+          [
+            0,
+            -5
+          ],
+          [
+            0,
+            -3
+          ],
+          [
+            0,
+            3
+          ],
+          [
+            0,
+            4
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "poseNames": [
+        "hover",
+        "raise",
+        "gather",
+        "gather-high",
+        "charge",
+        "hold",
+        "coil",
+        "release",
+        "recoil",
+        "settle",
+        "relax",
+        "recover"
+      ],
+      "charge": {
+        "sheet": "paper-charge-sheet.png",
+        "frameWidth": 96,
+        "frameHeight": 64,
+        "anchor": [
+          48,
+          30
+        ],
+        "origins": [
+          [
+            64,
+            104
+          ],
+          [
+            64,
+            103
+          ],
+          [
+            64,
+            100
+          ],
+          [
+            64,
+            94
+          ],
+          [
+            64,
+            89
+          ],
+          [
+            64,
+            86
+          ],
+          [
+            64,
+            91
+          ],
+          [
+            64,
+            87
+          ],
+          [
+            64,
+            100
+          ],
+          [
+            64,
+            106
+          ],
+          [
+            64,
+            105
+          ],
+          [
+            64,
+            104
+          ]
+        ],
+        "columns": 4,
+        "rows": 3,
+        "frames": 12,
+        "sync": "animation-frame"
+      },
+      "preview": "paper-attack-preview.gif",
+      "previewHoldMs": 400,
+      "previewScene": {
+        "nativeSize": [
+          320,
+          272
+        ],
+        "scale": 2,
+        "bodyOffset": [
+          96,
+          16
+        ],
+        "projectileSpeedPixelsPerMs": 0.2
+      }
     },
     "eyeBeam": {
       "sheet": "beam-4dir-sheet.png",
@@ -279,54 +451,54 @@
       "durationsMs": [
         120,
         140,
-        160,
-        170,
         180,
+        200,
+        240,
         50,
         100,
+        160,
+        160,
+        110,
         140,
-        130,
-        100,
-        140,
-        280,
+        240,
         120,
         140,
-        160,
-        170,
         180,
+        200,
+        240,
         50,
         100,
+        160,
+        160,
+        110,
         140,
-        130,
-        100,
-        140,
-        280,
+        240,
         120,
         140,
-        160,
-        170,
         180,
+        200,
+        240,
         50,
         100,
+        160,
+        160,
+        110,
         140,
-        130,
-        100,
-        140,
-        280,
+        240,
         120,
         140,
-        160,
-        170,
         180,
+        200,
+        240,
         50,
         100,
+        160,
+        160,
+        110,
         140,
-        130,
-        100,
-        140,
-        280
+        240
       ],
-      "totalDurationMs": 6840,
+      "totalDurationMs": 7360,
       "loop": false,
       "clips": {
         "down": {
@@ -339,18 +511,18 @@
           "durationsMs": [
             120,
             140,
-            160,
-            170,
             180,
+            200,
+            240,
             50,
             100,
+            160,
+            160,
+            110,
             140,
-            130,
-            100,
-            140,
-            280
+            240
           ],
-          "totalDurationMs": 1710,
+          "totalDurationMs": 1840,
           "eyeOrigins": [
             [
               63,
@@ -358,7 +530,7 @@
             ],
             [
               63,
-              43
+              44
             ],
             [
               63,
@@ -416,18 +588,18 @@
           "durationsMs": [
             120,
             140,
-            160,
-            170,
             180,
+            200,
+            240,
             50,
             100,
+            160,
+            160,
+            110,
             140,
-            130,
-            100,
-            140,
-            280
+            240
           ],
-          "totalDurationMs": 1710,
+          "totalDurationMs": 1840,
           "eyeOrigins": [
             [
               63,
@@ -435,7 +607,7 @@
             ],
             [
               56,
-              39
+              40
             ],
             [
               49,
@@ -493,18 +665,18 @@
           "durationsMs": [
             120,
             140,
-            160,
-            170,
             180,
+            200,
+            240,
             50,
             100,
+            160,
+            160,
+            110,
             140,
-            130,
-            100,
-            140,
-            280
+            240
           ],
-          "totalDurationMs": 1710,
+          "totalDurationMs": 1840,
           "eyeOrigins": [
             [
               63,
@@ -512,7 +684,7 @@
             ],
             [
               70,
-              39
+              40
             ],
             [
               77,
@@ -570,18 +742,18 @@
           "durationsMs": [
             120,
             140,
-            160,
-            170,
             180,
+            200,
+            240,
             50,
             100,
+            160,
+            160,
+            110,
             140,
-            130,
-            100,
-            140,
-            280
+            240
           ],
-          "totalDurationMs": 1710,
+          "totalDurationMs": 1840,
           "eyeOrigins": [
             [
               63,
@@ -589,7 +761,7 @@
             ],
             [
               63,
-              34
+              35
             ],
             [
               63,
@@ -639,19 +811,19 @@
         }
       },
       "framesPerDirection": 12,
-      "durationPerDirectionMs": 1710,
+      "durationPerDirectionMs": 1840,
       "warning": {
         "firstFrame": 2,
         "lastFrame": 4,
         "startAtMs": 260,
-        "durationMs": 510,
+        "durationMs": 620,
         "halfWidth": 18
       },
       "beam": {
         "firstFrame": 5,
         "lastFrame": 8,
-        "startAtMs": 770,
-        "durationMs": 420,
+        "startAtMs": 880,
+        "durationMs": 470,
         "aim": [
           0,
           1
@@ -660,12 +832,484 @@
         "halfWidth": 18,
         "openingLength": 92
       },
+      "orbit": {
+        "backSheet": "attack-orbit-back-sheet.png",
+        "frontSheet": "attack-orbit-front-sheet.png",
+        "frameWidth": 160,
+        "frameHeight": 176,
+        "anchor": [
+          80,
+          148
+        ],
+        "columns": 4,
+        "rows": 4,
+        "frames": 16,
+        "durationsMs": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true,
+        "clock": "independent",
+        "frameDurationMs": 100,
+        "drawOrder": [
+          "orbitBack",
+          "boss",
+          "orbitFront",
+          "attackEffects"
+        ],
+        "bodyOffsets": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
       "effects": {
         "sheet": "beam-effects-sheet.png",
         "frameWidth": 224,
-        "frameHeight": 224
+        "frameHeight": 224,
+        "columns": 4,
+        "rows": 12,
+        "frames": 48
       },
-      "preview": "beam-4dir-preview.gif"
+      "poseNames": [
+        "hover",
+        "lift",
+        "warn",
+        "charge",
+        "lock",
+        "release",
+        "beam",
+        "beam",
+        "beam",
+        "fade",
+        "lower",
+        "recover"
+      ],
+      "preview": "beam-4dir-preview.gif",
+      "singleDirectionPreview": "beam-down-preview.gif",
+      "previewHoldMs": 400,
+      "singleDirectionScene": {
+        "nativeSize": [
+          224,
+          320
+        ],
+        "scale": 2,
+        "bodyOffset": [
+          48,
+          16
+        ],
+        "direction": "down"
+      }
+    },
+    "groundSlam": {
+      "sheet": "slam-sheet.png",
+      "frameWidth": 128,
+      "frameHeight": 144,
+      "columns": 4,
+      "rows": 3,
+      "frames": 12,
+      "anchor": [
+        64,
+        132
+      ],
+      "durationsMs": [
+        110,
+        140,
+        180,
+        210,
+        260,
+        50,
+        70,
+        100,
+        120,
+        150,
+        180,
+        240
+      ],
+      "totalDurationMs": 1810,
+      "loop": false,
+      "impactFrame": 6,
+      "impactAtMs": 950,
+      "impactPoints": [
+        [
+          38,
+          132
+        ],
+        [
+          90,
+          132
+        ]
+      ],
+      "groundEffects": {
+        "sheet": "slam-ground-sheet.png",
+        "frameWidth": 104,
+        "frameHeight": 80,
+        "layerOrder": [
+          "floor",
+          "debris"
+        ],
+        "anchor": [
+          52,
+          48
+        ],
+        "origin": [
+          64,
+          132
+        ],
+        "patternAtlas": "../slam/patterns/atlas.json",
+        "footprint": {
+          "shape": "circle",
+          "radius": 44
+        },
+        "warning": {
+          "firstFrame": 2,
+          "frames": 4,
+          "startAtMs": 250,
+          "durationMs": 700
+        },
+        "shockwave": {
+          "firstFrame": 6,
+          "frames": 5,
+          "startAtMs": 950,
+          "durationMs": 620
+        },
+        "columns": 4,
+        "rows": 6,
+        "framesPerLayer": 12,
+        "layerRows": {
+          "floor": 0,
+          "debris": 3
+        },
+        "sync": "animation-frame"
+      },
+      "orbit": {
+        "backSheet": "attack-orbit-back-sheet.png",
+        "frontSheet": "attack-orbit-front-sheet.png",
+        "frameWidth": 160,
+        "frameHeight": 176,
+        "anchor": [
+          80,
+          148
+        ],
+        "columns": 4,
+        "rows": 4,
+        "frames": 16,
+        "durationsMs": [
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100,
+          100
+        ],
+        "loop": true,
+        "clock": "independent",
+        "frameDurationMs": 100,
+        "drawOrder": [
+          "orbitBack",
+          "boss",
+          "orbitFront",
+          "attackEffects"
+        ],
+        "bodyOffsets": [
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            -2
+          ],
+          [
+            0,
+            -4
+          ],
+          [
+            0,
+            -7
+          ],
+          [
+            0,
+            -8
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            6
+          ],
+          [
+            0,
+            5
+          ],
+          [
+            0,
+            2
+          ],
+          [
+            0,
+            -1
+          ],
+          [
+            0,
+            0
+          ],
+          [
+            0,
+            0
+          ]
+        ]
+      },
+      "wavePatterns": "../slam/patterns/atlas.json",
+      "drawOrder": [
+        "orbitBack",
+        "groundFloor",
+        "boss",
+        "orbitFront",
+        "groundDebris"
+      ],
+      "poseNames": [
+        "hover",
+        "brace",
+        "raise",
+        "lift",
+        "hold",
+        "drop",
+        "impact",
+        "settle",
+        "rebound",
+        "rise",
+        "relax",
+        "recover"
+      ],
+      "preview": "slam-preview.gif",
+      "previewHoldMs": 400,
+      "previewScene": {
+        "nativeSize": [
+          208,
+          208
+        ],
+        "scale": 3,
+        "bodyOffset": [
+          40,
+          16
+        ]
+      }
     },
     "hit": {
       "sheet": "hit-sheet.png",
@@ -687,5 +1331,71 @@
       "loop": false,
       "preview": "hit-preview.gif"
     }
+  },
+  "attackSource": "source/attack-poses.json",
+  "attackOrbit": {
+    "backSheet": "attack-orbit-back-sheet.png",
+    "frontSheet": "attack-orbit-front-sheet.png",
+    "frameWidth": 160,
+    "frameHeight": 176,
+    "anchor": [
+      80,
+      148
+    ],
+    "columns": 4,
+    "rows": 4,
+    "frames": 16,
+    "durationsMs": [
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100,
+      100
+    ],
+    "loop": true,
+    "clock": "independent",
+    "frameDurationMs": 100,
+    "drawOrder": [
+      "orbitBack",
+      "boss",
+      "orbitFront",
+      "attackEffects"
+    ]
+  },
+  "attackPreview": {
+    "preview": "attacks-preview.gif",
+    "segments": [
+      {
+        "animation": "paperVolley",
+        "startAtMs": 0,
+        "durationMs": 2000
+      },
+      {
+        "animation": "eyeBeam",
+        "startAtMs": 2000,
+        "durationMs": 2240
+      },
+      {
+        "animation": "groundSlam",
+        "startAtMs": 4240,
+        "durationMs": 2210
+      }
+    ],
+    "nativeSize": [
+      320,
+      320
+    ],
+    "scale": 2
   }
 }
