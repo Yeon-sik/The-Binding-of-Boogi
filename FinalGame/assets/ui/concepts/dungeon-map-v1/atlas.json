@@ -1,0 +1,278 @@
+{
+  "sheet": "map-sheet.png",
+  "sheetSize": [
+    512,
+    304
+  ],
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "frames": {
+    "paper-expanded": [
+      2,
+      2,
+      320,
+      272
+    ],
+    "paper-compact": [
+      326,
+      2,
+      140,
+      129
+    ],
+    "room-cleared": [
+      470,
+      2,
+      20,
+      16
+    ],
+    "room-current-0": [
+      2,
+      278,
+      20,
+      16
+    ],
+    "room-current-1": [
+      26,
+      278,
+      20,
+      16
+    ],
+    "room-current-2": [
+      50,
+      278,
+      20,
+      16
+    ],
+    "room-unvisited": [
+      74,
+      278,
+      20,
+      16
+    ],
+    "room-visited": [
+      98,
+      278,
+      20,
+      16
+    ],
+    "marker-boss": [
+      122,
+      278,
+      9,
+      8
+    ],
+    "marker-check": [
+      135,
+      278,
+      9,
+      8
+    ],
+    "marker-entrance": [
+      148,
+      278,
+      9,
+      8
+    ],
+    "marker-gold": [
+      161,
+      278,
+      9,
+      8
+    ],
+    "marker-normal": [
+      174,
+      278,
+      9,
+      8
+    ],
+    "marker-shop": [
+      187,
+      278,
+      9,
+      8
+    ],
+    "link-vertical": [
+      200,
+      278,
+      3,
+      7
+    ],
+    "link-horizontal": [
+      207,
+      278,
+      7,
+      3
+    ]
+  },
+  "files": {
+    "paper-compact": "parts/paper-compact.png",
+    "paper-expanded": "parts/paper-expanded.png",
+    "room-unvisited": "parts/room-unvisited.png",
+    "room-visited": "parts/room-visited.png",
+    "room-cleared": "parts/room-cleared.png",
+    "room-current-0": "parts/room-current-0.png",
+    "room-current-1": "parts/room-current-1.png",
+    "room-current-2": "parts/room-current-2.png",
+    "link-horizontal": "parts/link-horizontal.png",
+    "link-vertical": "parts/link-vertical.png",
+    "marker-entrance": "parts/marker-entrance.png",
+    "marker-gold": "parts/marker-gold.png",
+    "marker-shop": "parts/marker-shop.png",
+    "marker-boss": "parts/marker-boss.png",
+    "marker-normal": "parts/marker-normal.png",
+    "marker-check": "parts/marker-check.png"
+  },
+  "schemaVersion": 1,
+  "id": "boogi-dungeon-map-v1",
+  "source": "source/parts.json",
+  "nativeCanvas": [
+    960,
+    540
+  ],
+  "displayScale": 2,
+  "scaleFilter": "nearest-neighbor",
+  "font": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+  "fontPixels": 11,
+  "gridSize": [
+    5,
+    5
+  ],
+  "maximumRooms": 9,
+  "cellSize": [
+    20,
+    16
+  ],
+  "cellStep": [
+    23,
+    18
+  ],
+  "markerOffset": [
+    5,
+    4
+  ],
+  "textIsSeparate": true,
+  "linkOffsets": {
+    "horizontal": [
+      17,
+      6
+    ],
+    "vertical": [
+      8,
+      13
+    ]
+  },
+  "drawOrder": [
+    "links",
+    "roomStates",
+    "kindMarkers",
+    "text"
+  ],
+  "kindFrames": {
+    "START": "marker-entrance",
+    "NORMAL": "marker-normal",
+    "GOLD": "marker-gold",
+    "SHOP": "marker-shop",
+    "BOSS": "marker-boss"
+  },
+  "layout": {
+    "compact": {
+      "position": [
+        790,
+        23
+      ],
+      "gridOrigin": [
+        14,
+        30
+      ],
+      "scale": 1
+    },
+    "expanded": {
+      "position": [
+        320,
+        134
+      ],
+      "gridOrigin": [
+        48,
+        43
+      ],
+      "scale": 2
+    }
+  },
+  "animations": {
+    "current-room": {
+      "frames": [
+        "room-current-0",
+        "room-current-1",
+        "room-current-2"
+      ],
+      "durationsMs": [
+        360,
+        180,
+        420
+      ],
+      "loop": true
+    }
+  },
+  "sampleRooms": [
+    {
+      "id": "START",
+      "kind": "entrance",
+      "x": 0,
+      "y": 2,
+      "state": "cleared",
+      "parent": null
+    },
+    {
+      "id": "FIGHT_1",
+      "kind": "normal",
+      "x": 1,
+      "y": 2,
+      "state": "cleared",
+      "parent": "START"
+    },
+    {
+      "id": "FIGHT_2",
+      "kind": "normal",
+      "x": 2,
+      "y": 2,
+      "state": "current",
+      "parent": "FIGHT_1"
+    },
+    {
+      "id": "BOSS",
+      "kind": "boss",
+      "x": 3,
+      "y": 2,
+      "state": "unvisited",
+      "parent": "FIGHT_2"
+    },
+    {
+      "id": "GOLD",
+      "kind": "gold",
+      "x": 2,
+      "y": 1,
+      "state": "unvisited",
+      "parent": "FIGHT_2"
+    },
+    {
+      "id": "SHOP",
+      "kind": "shop",
+      "x": 1,
+      "y": 3,
+      "state": "visited",
+      "parent": "FIGHT_1"
+    },
+    {
+      "id": "FIGHT_3",
+      "kind": "normal",
+      "x": 2,
+      "y": 3,
+      "state": "visited",
+      "parent": "FIGHT_2"
+    }
+  ]
+}

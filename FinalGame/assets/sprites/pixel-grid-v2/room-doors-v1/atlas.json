@@ -1,0 +1,653 @@
+{
+  "sheet": "door-sheet.png",
+  "sheetSize": [
+    400,
+    1200
+  ],
+  "frameFormat": [
+    "x",
+    "y",
+    "width",
+    "height"
+  ],
+  "frames": {
+    "boss-east-closed": [
+      2,
+      2,
+      96,
+      96
+    ],
+    "boss-east-open": [
+      102,
+      2,
+      96,
+      96
+    ],
+    "boss-east-opening": [
+      202,
+      2,
+      96,
+      96
+    ],
+    "boss-north-closed": [
+      302,
+      2,
+      96,
+      96
+    ],
+    "boss-north-open": [
+      2,
+      102,
+      96,
+      96
+    ],
+    "boss-north-opening": [
+      102,
+      102,
+      96,
+      96
+    ],
+    "boss-south-closed": [
+      202,
+      102,
+      96,
+      96
+    ],
+    "boss-south-open": [
+      302,
+      102,
+      96,
+      96
+    ],
+    "boss-south-opening": [
+      2,
+      202,
+      96,
+      96
+    ],
+    "boss-west-closed": [
+      102,
+      202,
+      96,
+      96
+    ],
+    "boss-west-open": [
+      202,
+      202,
+      96,
+      96
+    ],
+    "boss-west-opening": [
+      302,
+      202,
+      96,
+      96
+    ],
+    "entrance-east-closed": [
+      2,
+      302,
+      96,
+      96
+    ],
+    "entrance-east-open": [
+      102,
+      302,
+      96,
+      96
+    ],
+    "entrance-east-opening": [
+      202,
+      302,
+      96,
+      96
+    ],
+    "entrance-north-closed": [
+      302,
+      302,
+      96,
+      96
+    ],
+    "entrance-north-open": [
+      2,
+      402,
+      96,
+      96
+    ],
+    "entrance-north-opening": [
+      102,
+      402,
+      96,
+      96
+    ],
+    "entrance-south-closed": [
+      202,
+      402,
+      96,
+      96
+    ],
+    "entrance-south-open": [
+      302,
+      402,
+      96,
+      96
+    ],
+    "entrance-south-opening": [
+      2,
+      502,
+      96,
+      96
+    ],
+    "entrance-west-closed": [
+      102,
+      502,
+      96,
+      96
+    ],
+    "entrance-west-open": [
+      202,
+      502,
+      96,
+      96
+    ],
+    "entrance-west-opening": [
+      302,
+      502,
+      96,
+      96
+    ],
+    "gold-east-closed": [
+      2,
+      602,
+      96,
+      96
+    ],
+    "gold-east-open": [
+      102,
+      602,
+      96,
+      96
+    ],
+    "gold-east-opening": [
+      202,
+      602,
+      96,
+      96
+    ],
+    "gold-north-closed": [
+      302,
+      602,
+      96,
+      96
+    ],
+    "gold-north-open": [
+      2,
+      702,
+      96,
+      96
+    ],
+    "gold-north-opening": [
+      102,
+      702,
+      96,
+      96
+    ],
+    "gold-south-closed": [
+      202,
+      702,
+      96,
+      96
+    ],
+    "gold-south-open": [
+      302,
+      702,
+      96,
+      96
+    ],
+    "gold-south-opening": [
+      2,
+      802,
+      96,
+      96
+    ],
+    "gold-west-closed": [
+      102,
+      802,
+      96,
+      96
+    ],
+    "gold-west-open": [
+      202,
+      802,
+      96,
+      96
+    ],
+    "gold-west-opening": [
+      302,
+      802,
+      96,
+      96
+    ],
+    "shop-east-closed": [
+      2,
+      902,
+      96,
+      96
+    ],
+    "shop-east-open": [
+      102,
+      902,
+      96,
+      96
+    ],
+    "shop-east-opening": [
+      202,
+      902,
+      96,
+      96
+    ],
+    "shop-north-closed": [
+      302,
+      902,
+      96,
+      96
+    ],
+    "shop-north-open": [
+      2,
+      1002,
+      96,
+      96
+    ],
+    "shop-north-opening": [
+      102,
+      1002,
+      96,
+      96
+    ],
+    "shop-south-closed": [
+      202,
+      1002,
+      96,
+      96
+    ],
+    "shop-south-open": [
+      302,
+      1002,
+      96,
+      96
+    ],
+    "shop-south-opening": [
+      2,
+      1102,
+      96,
+      96
+    ],
+    "shop-west-closed": [
+      102,
+      1102,
+      96,
+      96
+    ],
+    "shop-west-open": [
+      202,
+      1102,
+      96,
+      96
+    ],
+    "shop-west-opening": [
+      302,
+      1102,
+      96,
+      96
+    ]
+  },
+  "files": {
+    "entrance-north-closed": "parts/entrance-north-closed.png",
+    "entrance-north-opening": "parts/entrance-north-opening.png",
+    "entrance-north-open": "parts/entrance-north-open.png",
+    "entrance-east-closed": "parts/entrance-east-closed.png",
+    "entrance-east-opening": "parts/entrance-east-opening.png",
+    "entrance-east-open": "parts/entrance-east-open.png",
+    "entrance-south-closed": "parts/entrance-south-closed.png",
+    "entrance-south-opening": "parts/entrance-south-opening.png",
+    "entrance-south-open": "parts/entrance-south-open.png",
+    "entrance-west-closed": "parts/entrance-west-closed.png",
+    "entrance-west-opening": "parts/entrance-west-opening.png",
+    "entrance-west-open": "parts/entrance-west-open.png",
+    "gold-north-closed": "parts/gold-north-closed.png",
+    "gold-north-opening": "parts/gold-north-opening.png",
+    "gold-north-open": "parts/gold-north-open.png",
+    "gold-east-closed": "parts/gold-east-closed.png",
+    "gold-east-opening": "parts/gold-east-opening.png",
+    "gold-east-open": "parts/gold-east-open.png",
+    "gold-south-closed": "parts/gold-south-closed.png",
+    "gold-south-opening": "parts/gold-south-opening.png",
+    "gold-south-open": "parts/gold-south-open.png",
+    "gold-west-closed": "parts/gold-west-closed.png",
+    "gold-west-opening": "parts/gold-west-opening.png",
+    "gold-west-open": "parts/gold-west-open.png",
+    "shop-north-closed": "parts/shop-north-closed.png",
+    "shop-north-opening": "parts/shop-north-opening.png",
+    "shop-north-open": "parts/shop-north-open.png",
+    "shop-east-closed": "parts/shop-east-closed.png",
+    "shop-east-opening": "parts/shop-east-opening.png",
+    "shop-east-open": "parts/shop-east-open.png",
+    "shop-south-closed": "parts/shop-south-closed.png",
+    "shop-south-opening": "parts/shop-south-opening.png",
+    "shop-south-open": "parts/shop-south-open.png",
+    "shop-west-closed": "parts/shop-west-closed.png",
+    "shop-west-opening": "parts/shop-west-opening.png",
+    "shop-west-open": "parts/shop-west-open.png",
+    "boss-north-closed": "parts/boss-north-closed.png",
+    "boss-north-opening": "parts/boss-north-opening.png",
+    "boss-north-open": "parts/boss-north-open.png",
+    "boss-east-closed": "parts/boss-east-closed.png",
+    "boss-east-opening": "parts/boss-east-opening.png",
+    "boss-east-open": "parts/boss-east-open.png",
+    "boss-south-closed": "parts/boss-south-closed.png",
+    "boss-south-opening": "parts/boss-south-opening.png",
+    "boss-south-open": "parts/boss-south-open.png",
+    "boss-west-closed": "parts/boss-west-closed.png",
+    "boss-west-opening": "parts/boss-west-opening.png",
+    "boss-west-open": "parts/boss-west-open.png"
+  },
+  "schemaVersion": 1,
+  "id": "boogi-room-doors-v1",
+  "nativeCell": [
+    96,
+    96
+  ],
+  "tileSize": 42,
+  "physicalPassageWidth": 72,
+  "source": "source/doors.json",
+  "scaleFilter": "nearest-neighbor",
+  "perimeterWalls": "perimeter-walls.json",
+  "states": [
+    "closed",
+    "opening",
+    "open"
+  ],
+  "directions": [
+    "north",
+    "east",
+    "south",
+    "west"
+  ],
+  "gameDirections": {
+    "UP": "north",
+    "RIGHT": "east",
+    "DOWN": "south",
+    "LEFT": "west"
+  },
+  "roomKinds": {
+    "START": "entrance",
+    "NORMAL": "entrance",
+    "GOLD": "gold",
+    "SHOP": "shop",
+    "BOSS": "boss"
+  },
+  "anchors": {
+    "north": [
+      48,
+      91
+    ],
+    "east": [
+      4,
+      48
+    ],
+    "south": [
+      47,
+      4
+    ],
+    "west": [
+      91,
+      47
+    ]
+  },
+  "placement": {
+    "align": "visible-threshold-edge-to-floor-boundary",
+    "gapPixels": 0,
+    "doorBody": "outside-floor",
+    "wallThickness": 34,
+    "previewFloor": {
+      "origin": [
+        102,
+        123
+      ],
+      "tiles": [
+        18,
+        7
+      ]
+    },
+    "gameRoomGrid": [
+      19,
+      11
+    ],
+    "previewOnly": true
+  },
+  "animations": {
+    "entrance-north": {
+      "frames": [
+        "entrance-north-closed",
+        "entrance-north-opening",
+        "entrance-north-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "entrance-east": {
+      "frames": [
+        "entrance-east-closed",
+        "entrance-east-opening",
+        "entrance-east-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "entrance-south": {
+      "frames": [
+        "entrance-south-closed",
+        "entrance-south-opening",
+        "entrance-south-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "entrance-west": {
+      "frames": [
+        "entrance-west-closed",
+        "entrance-west-opening",
+        "entrance-west-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "gold-north": {
+      "frames": [
+        "gold-north-closed",
+        "gold-north-opening",
+        "gold-north-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "gold-east": {
+      "frames": [
+        "gold-east-closed",
+        "gold-east-opening",
+        "gold-east-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "gold-south": {
+      "frames": [
+        "gold-south-closed",
+        "gold-south-opening",
+        "gold-south-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "gold-west": {
+      "frames": [
+        "gold-west-closed",
+        "gold-west-opening",
+        "gold-west-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "shop-north": {
+      "frames": [
+        "shop-north-closed",
+        "shop-north-opening",
+        "shop-north-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "shop-east": {
+      "frames": [
+        "shop-east-closed",
+        "shop-east-opening",
+        "shop-east-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "shop-south": {
+      "frames": [
+        "shop-south-closed",
+        "shop-south-opening",
+        "shop-south-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "shop-west": {
+      "frames": [
+        "shop-west-closed",
+        "shop-west-opening",
+        "shop-west-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "boss-north": {
+      "frames": [
+        "boss-north-closed",
+        "boss-north-opening",
+        "boss-north-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "boss-east": {
+      "frames": [
+        "boss-east-closed",
+        "boss-east-opening",
+        "boss-east-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "boss-south": {
+      "frames": [
+        "boss-south-closed",
+        "boss-south-opening",
+        "boss-south-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    },
+    "boss-west": {
+      "frames": [
+        "boss-west-closed",
+        "boss-west-opening",
+        "boss-west-open"
+      ],
+      "durationsMs": [
+        180,
+        110,
+        270
+      ],
+      "loop": false,
+      "holdLastFrame": true
+    }
+  }
+}
