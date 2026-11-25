@@ -68,6 +68,10 @@ final class RoomMatchReplica {
                     && before.dungeon().clearedRooms().equals(game.dungeon().clearedRooms()));
             layout = random ? before.dungeon().layout() : MvpDungeonMap.FIXED_LAYOUT;
         }
+        if (game.phase() == GameSnapshot.Phase.TRANSITION || game.phase() == GameSnapshot.Phase.CLEARED) {
+            require(layout.cell(game.roomVisit().roomId()).kind() == DungeonLayout.Kind.BOSS
+                    && game.dungeon().clearedRooms().contains(game.roomVisit().roomId()));
+        }
         if (latest != null) { verifyRoomChange(latest.game(), game, layout); }
         return random ? layout : null;
     }
@@ -99,7 +103,8 @@ final class RoomMatchReplica {
                     DungeonLayout.Cell room = layout.cell(visit.roomId());
                     long previous = lastDiscovery == null ? 0 : lastDiscovery.number();
                     if (visited.isEmpty()) {
-                        require(room.parent() == -1 && visit.number() - 1 == previous);
+                        // 재방문은 발견 이벤트를 추가하지 않으므로 지난 스테이지의 마지막 발견 회차보다 클 수 있다.
+                        require(room.parent() == -1 && (lastDiscovery == null ? visit.number() == 1 : visit.number() > previous));
                     } else {
                         DungeonLayout currentLayout = layout;
                         require(visit.number() > previous && cleared.stream().anyMatch(id -> currentLayout.connects(id, room.id())));
@@ -113,8 +118,8 @@ final class RoomMatchReplica {
                 }
                 case GameDomainEvent.StageCleared finished -> {
                     require(!stageCleared && layout != null && finished.stageId() == stage && lastDiscovery != null
-                            && layout.cell(lastDiscovery.roomId()).kind() == DungeonLayout.Kind.BOSS
-                            && cleared.contains(lastDiscovery.roomId()));
+                            && layout.cells().stream().anyMatch(cell -> cell.kind() == DungeonLayout.Kind.BOSS
+                                    && cleared.contains(cell.id())));
                     stageCleared = true;
                 }
                 default -> { }
@@ -124,7 +129,10 @@ final class RoomMatchReplica {
         require(stage == game.stageId() && layout != null && lastDiscovery != null
                 && game.dungeon().visitedRooms().equals(visited) && game.dungeon().clearedRooms().equals(cleared));
         require(visit.equals(lastDiscovery) || visit.number() > lastDiscovery.number() && visited.equals(cleared));
-        if (stageCleared) { require(visit.equals(lastDiscovery) && game.phase() != GameSnapshot.Phase.RUNNING); }
+        if (stageCleared) {
+            require(game.phase() != GameSnapshot.Phase.RUNNING
+                    && layout.cell(visit.roomId()).kind() == DungeonLayout.Kind.BOSS && cleared.contains(visit.roomId()));
+        }
         if (game.phase() == GameSnapshot.Phase.TRANSITION || game.phase() == GameSnapshot.Phase.CLEARED) {
             require(stageCleared);
         }

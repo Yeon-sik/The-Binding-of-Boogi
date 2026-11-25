@@ -59,5 +59,10 @@ public record MvpDungeonView(long tick, int stageId, String currentRoomId, long 
 
     public Room currentRoom() { return room(currentRoomId); }
 
+    boolean stageExitOpen(GameSnapshot.Phase phase) {
+        Room current = currentRoom();
+        return MvpStageExit.available(phase, current.kind(), current.cleared());
+    }
+
     Room room(String id) { return rooms.stream().filter(room -> room.id().equals(id)).findFirst().orElseThrow(); }
 }

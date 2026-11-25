@@ -25,6 +25,9 @@ final class MvpSprites {
     private final Map<String, BufferedImage> images = new HashMap<>();
     private final Font font;
     private final MvpRoomArt roomArt;
+    private final MvpDoorArt doorArt;
+    private final MvpMapArt mapArt;
+    private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
@@ -77,10 +80,16 @@ final class MvpSprites {
         }
         roomArt = MvpRoomArt.fromSheet(loadImage(assets, "sprites/pixel-grid-v2/dungeon-room-v1/room-tiles.png"));
         font = loadFont(assets);
+        doorArt = MvpDoorArt.load(path -> loadImage(assets, path));
+        mapArt = MvpMapArt.load(path -> loadImage(assets, path), font.deriveFont(11f));
+        vscodeArt = MvpVscodeBossArt.load(path -> loadImage(assets, path));
     }
 
     Font font(float size) { return font.deriveFont(size); }
     MvpRoomArt roomArt() { return roomArt; }
+    MvpDoorArt doorArt() { return doorArt; }
+    MvpMapArt mapArt() { return mapArt; }
+    MvpVscodeBossArt vscodeArt() { return vscodeArt; }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose) {
         return playerSprites == null ? null : playerSprites.frame(pose);
@@ -122,7 +131,7 @@ final class MvpSprites {
 
     BossFrame boss(boolean moving, long walkAgeNanos) {
         if (!moving || bossWalk.length == 0) { return bossIdle; }
-        int frame = (int) (Math.max(0, walkAgeNanos) / 110_000_000L % bossWalk.length);
+        int frame = (int) (Math.max(0, walkAgeNanos) / 75_000_000L % bossWalk.length);
         return bossWalk[frame];
     }
 

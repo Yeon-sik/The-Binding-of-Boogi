@@ -26,9 +26,58 @@ public final class MvpDungeonScreenTest {
         SwingUtilities.invokeAndWait(() -> {
             roomBoundary();
             explore(artifacts);
+            authoredRoom(artifacts);
         });
-        System.out.println("ALL MVP DUNGEON SCREEN TESTS PASSED: 2 groups (headless local exploration)");
+        System.out.println("ALL MVP DUNGEON SCREEN TESTS PASSED: 3 groups (headless local exploration and room practice)");
         System.out.println("DUNGEON_SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
+    }
+
+    private static void authoredRoom(Path artifacts) {
+        MvpGameScreen screen = new MvpGameScreen(() -> 0, false);
+        var session = new MvpLocalPreview.Session(screen, MvpRoomTemplate.STONE_COURT);
+        session.restart();
+        check(session.dungeon().currentRoomId().equals("FIGHT_1")
+                && session.dungeon().currentRoom().template() == MvpRoomTemplate.STONE_COURT,
+                "Room practice enters the authored template using the real dungeon module");
+        var spawn = MvpRoomTemplate.STONE_COURT.monsterSpawns().getFirst();
+        GameSnapshot.Monster monster = session.snapshot().monsters().getFirst();
+        check(monster.x() == spawn.centerX() && monster.y() == spawn.centerY(), "Spawn matches the M cell in the blueprint");
+        authoredFloor(artifacts);
+        save(screen, artifacts.resolve("stone-court.png"));
+        session.select("P2");
+        session.restart();
+        check(session.dungeon().currentRoom().template() == MvpRoomTemplate.STONE_COURT,
+                "Changing player and restarting retains the selected room");
+        screen.leaveRoom();
+        System.out.println("PASS authored stone room practice uses real entry, monster spawning and rendered art");
+    }
+
+    private static void authoredFloor(Path artifacts) {
+        try {
+            Path assets = Path.of(System.getProperty("mvp.assets",
+                    Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
+            BufferedImage sheet = ImageIO.read(assets.resolve("sprites/pixel-grid-v2/dungeon-room-v1/room-tiles.png").toFile());
+            MvpRoomArt art = MvpRoomArt.fromSheet(sheet);
+            check(art != null, "Room tile atlas loads");
+            var room = MvpRoomGrid.DUNGEON;
+            BufferedImage terrain = new BufferedImage(room.width(), room.height() + 24, BufferedImage.TYPE_INT_RGB);
+            Graphics2D g = terrain.createGraphics();
+            try {
+                g.translate(0, 24);
+                art.paintBackground(g, MvpRoomTemplate.STONE_COURT);
+                art.paintBackground(g, MvpRoomTemplate.OPEN);
+                art.paintBackground(g, MvpRoomTemplate.STONE_COURT);
+                int tile = MvpRoomGrid.TILE_SIZE;
+                for (int y = 0; y < tile; y++) {
+                    for (int x = 0; x < tile; x++) {
+                        check(terrain.getRGB(9 * tile + x, 4 * tile + y + 24) == sheet.getRGB(2 * tile + x, y),
+                                "Authored floor selects the native tile after switching rooms");
+                    }
+                }
+                art.paintBlocks(g, MvpRoomTemplate.STONE_COURT.blocks());
+            } finally { g.dispose(); }
+            ImageIO.write(terrain, "png", artifacts.resolve("stone-court-terrain.png").toFile());
+        } catch (java.io.IOException error) { throw new AssertionError(error); }
     }
 
     private static void roomBoundary() {
@@ -79,11 +128,21 @@ public final class MvpDungeonScreenTest {
         check(local.snapshot().monsters().isEmpty(), "Returning to a cleared room stays peaceful");
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         check(local.dungeon().currentRoom().kind() == DungeonLayout.Kind.BOSS
-                && local.snapshot().monsters().getFirst().kindId().equals("chaser"), "Boss room displays the normal placeholder enemy");
+                && local.snapshot().monsters().getFirst().kindId().equals(MvpVscodeBossAttack.KIND_ID), "Boss room displays the VS Code boss");
         save(screen, artifacts.resolve("boss.png"));
         fight(screen, local, clock);
-        check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Only the boss starts the stage transition");
-        check(screen.resultAnimationMillisRemaining() == 770, "The stage-one clear snapshot starts the boss defeat animation");
+        check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING, "The defeated boss leaves the stage playable");
+        check(screen.resultAnimationMillisRemaining() == 770, "Boss defeat animates without ending the stage");
+        clock.addAndGet(770_000_000L);
+        screen.pulse(); local.step();
+        save(screen, artifacts.resolve("boss-exit-open.png"));
+        check(label(screen.component(), "controls").contains("계단"), "Controls explain the optional stairs");
+        travel(screen, local, clock, MvpDungeonMap.Direction.LEFT);
+        travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
+        check(local.snapshot().monsters().isEmpty() && local.snapshot().phase() == GameSnapshot.Phase.RUNNING,
+                "The player can leave and return to the empty boss room");
+        useExit(screen, local, clock);
+        check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
         for (int i = 0; i < 40; i++) { clock.addAndGet(50_000_000L); screen.pulse(); local.step(); }
         check(local.snapshot().stageId() == 2 && local.dungeon().currentRoomId().equals("FIGHT_1"), "Stage two starts on the same fixed map");
         check(screen.resultAnimationMillisRemaining() == 0, "Stage two discards the previous boss animation");
@@ -93,17 +152,33 @@ public final class MvpDungeonScreenTest {
         fight(screen, local, clock);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         fight(screen, local, clock);
+        check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING && screen.resultAnimationMillisRemaining() == 770,
+                "The last boss also leaves an optional exit after its defeat");
+        clock.addAndGet(770_000_000L);
+        screen.pulse(); local.step();
+        save(screen, artifacts.resolve("boss-final-exit.png"));
+        useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.CLEARED && label(screen.component(), "phaseLabel").equals("클리어"),
                 "Keyboard -> local game -> both stages -> final screen");
-        check(screen.resultAnimationMillisRemaining() == 770, "The final clear snapshot starts the boss defeat animation");
-        clock.addAndGet(770_000_000L);
-        check(screen.resultAnimationMillisRemaining() == 0, "The result becomes available when the animation ends");
+        check(screen.resultAnimationMillisRemaining() == 0, "The exit does not replay the completed defeat animation");
         save(screen, artifacts.resolve("cleared.png"));
         local.restart();
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
                 "Restart discards the old visited and cleared map");
         screen.leaveRoom();
-        System.out.println("PASS actual local keyboard exploration, branch revisit, placeholder bosses and two-stage completion");
+        System.out.println("PASS actual local keyboard exploration, branch revisit, VS Code bosses and two-stage completion");
+    }
+
+    private static void useExit(MvpGameScreen screen, MvpLocalPreview.Session local, AtomicLong clock) {
+        var size = MvpRoomGrid.sizeOf(local.snapshot());
+        for (int tick = 0; tick < 100 && local.snapshot().phase() == GameSnapshot.Phase.RUNNING; tick++) {
+            var player = local.snapshot().players().getFirst();
+            int dx = MvpStageExit.centerX(size) - player.x() - 14;
+            int dy = MvpStageExit.centerY(size) - player.y() - 14;
+            keys(screen, Math.abs(dx) > 6 ? Integer.signum(dx) : 0, Math.abs(dy) > 6 ? Integer.signum(dy) : 0, 0);
+            clock.addAndGet(50_000_000L); screen.pulse(); local.step();
+        }
+        keys(screen, 0, 0, 0);
     }
 
     private static void fight(MvpGameScreen screen, MvpLocalPreview.Session local, AtomicLong clock) {

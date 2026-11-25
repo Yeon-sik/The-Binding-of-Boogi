@@ -211,11 +211,11 @@ public final class MvpAssetsScreenTest {
         equalPixels(idle.image(), ImageIO.read(boss.resolve("idle-front-128.png").toFile()), "Boss idle image");
         BufferedImage sheet = ImageIO.read(boss.resolve("walk/walk-front-sheet.png").toFile());
         for (int i = 0; i < 16; i++) {
-            MvpSprites.BossFrame frame = sprites.boss(true, ms(110L * i));
+            MvpSprites.BossFrame frame = sprites.boss(true, ms(75L * i));
             check(frame.footY() == 132 && frame.image().getWidth() == 144, "Boss walk frame and anchor");
             equalPixels(frame.image(), sheet.getSubimage(i % 4 * 144, i / 4 * 144, 144, 144), "Boss walk frame and timing");
         }
-        check(sprites.boss(true, ms(1760)) == sprites.boss(true, 0), "Boss animation loops");
+        check(sprites.boss(true, ms(1200)) == sprites.boss(true, 0), "The faster boss walking animation loops");
 
         MvpArenaRenderer renderer = new MvpArenaRenderer(sprites);
         GameSnapshot standing = world(0, List.of());
@@ -280,7 +280,7 @@ public final class MvpAssetsScreenTest {
         Graphics2D graphics = board.createGraphics();
         try { renderer.paint(graphics, world, "P1", now, metadata("BOSS")); }
         finally { graphics.dispose(); }
-        opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), 1.25);
+        opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), MvpVscodeBossAttack.SPRITE_SCALE);
         ImageIO.write(board, "png", path.toFile());
     }
 

@@ -11,7 +11,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     public static final MatchPlan RANDOM_PLAN = new MatchPlan("mvp-random-rooms-gold-1", List.of("stage-1", "stage-2"));
 
     private enum Mode {
-        LINEAR(PLAN), FIXED(DUNGEON_PLAN), RANDOM(RANDOM_PLAN);
+        LINEAR(PLAN), FIXED(DUNGEON_PLAN), RANDOM(RANDOM_PLAN), BOSS_PRACTICE(RANDOM_PLAN);
 
         private final MatchPlan plan;
         Mode(MatchPlan plan) { this.plan = plan; }
@@ -27,6 +27,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     public static MvpGameModule fixedRooms() { return new MvpGameModule(Mode.FIXED); }
 
     public static MvpGameModule randomRooms() { return new MvpGameModule(Mode.RANDOM); }
+
+    static MvpGameModule bossPractice() { return new MvpGameModule(Mode.BOSS_PRACTICE); }
 
     /** A는 이 상태를 보관해 다음 호출에 전달하기만 하며, 공개 정보는 snapshot으로 얻는다. */
     public static final class State {
@@ -50,8 +52,9 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private State(MatchSetup setup, List<MvpGameRules.Stage> stages, Mode mode) {
             this.stages = stages;
             this.mode = mode;
-            roomSize = mode == Mode.RANDOM ? MvpRoomGrid.DUNGEON : MvpRoomGrid.CLASSIC;
-            matchSeed = mode == Mode.RANDOM ? Long.parseUnsignedLong(setup.matchId().substring(16), 16) : 0;
+            boolean tiled = mode == Mode.RANDOM || mode == Mode.BOSS_PRACTICE;
+            roomSize = tiled ? MvpRoomGrid.DUNGEON : MvpRoomGrid.CLASSIC;
+            matchSeed = tiled ? Long.parseUnsignedLong(setup.matchId().substring(16), 16) : 0;
             tick = setup.startTick();
             for (String id : setup.playerIds()) { fighters.put(id, new Fighter(id)); }
         }
@@ -138,20 +141,25 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private final String id;
         private final String kind;
         private final MvpNyangAttack nyangAttack;
+        private final MvpVscodeBossAttack bossAttack;
         private final MvpWanderingMovement chickenMovement;
         private final MvpSangchiMovement sangchiMovement;
         private final double speed;
         private double x;
         private double y;
-        private int hp = MvpGameRules.MONSTER_HP;
+        private final int maxHp;
+        private int hp;
 
-        private Monster(String id, String kind, int x, int y, double chaseSpeed, long seed) {
+        private Monster(String id, String kind, int x, int y, double chaseSpeed, long seed, long tick) {
             this.id = id;
             this.kind = kind;
             nyangAttack = kind.equals(MvpNyangAttack.KIND_ID) ? new MvpNyangAttack() : null;
+            bossAttack = kind.equals(MvpVscodeBossAttack.KIND_ID) ? new MvpVscodeBossAttack(tick) : null;
             chickenMovement = kind.equals(MvpGameRules.CHICKEN) ? MvpWanderingMovement.chicken(seed) : null;
             sangchiMovement = kind.equals(MvpSangchiMovement.KIND_ID) ? new MvpSangchiMovement(seed) : null;
-            speed = nyangAttack == null ? chaseSpeed : MvpNyangAttack.WALK_SPEED;
+            speed = bossAttack != null ? MvpVscodeBossAttack.WALK_SPEED : nyangAttack == null ? chaseSpeed : MvpNyangAttack.WALK_SPEED;
+            maxHp = bossAttack == null ? MvpGameRules.MONSTER_HP : MvpVscodeBossAttack.MAX_HP;
+            hp = maxHp;
             this.x = x;
             this.y = y;
         }
@@ -163,10 +171,17 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private final double dx;
         private final double dy;
         private final GameSnapshot.Facing facing;
+        private final int damage;
+        private final double radius;
         private double x;
         private double y;
 
         private Bullet(String id, String owner, double x, double y, double dx, double dy, GameSnapshot.Facing facing) {
+            this(id, owner, x, y, dx, dy, facing, facing == null ? MvpGameRules.SHOT_DAMAGE : MvpNyangAttack.DAMAGE, 0);
+        }
+
+        private Bullet(String id, String owner, double x, double y, double dx, double dy,
+                GameSnapshot.Facing facing, int damage, double radius) {
             this.id = id;
             this.owner = owner;
             this.x = x;
@@ -174,6 +189,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             this.dx = dx;
             this.dy = dy;
             this.facing = facing;
+            this.damage = damage;
+            this.radius = radius;
         }
 
         private boolean hostile() { return facing != null; }
@@ -233,7 +250,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         } else if (state.phase == GameSnapshot.Phase.RUNNING) {
             MvpRoomTemplate template = state.dungeon == null ? MvpRoomTemplate.OPEN
                     : MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).template();
-            movePlayers(state, template);
+            boolean enteredStageExit = movePlayers(state, template);
             collectGold(state, rewards);
             firePendingShots(state);
             updateBullets(state, template, events);
@@ -248,7 +265,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                     if (!state.dungeon.clearedRooms().contains(current.roomId())) {
                         clearDungeonRoom(state, events);
                     }
-                    if (MvpDungeonMap.room(state.rooms, current.roomId()).kind() == DungeonLayout.Kind.BOSS) {
+                    if (enteredStageExit) {
                         clearStage(state, events);
                     } else { tryDoor(state, events); }
                 }
@@ -274,8 +291,9 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 new GameSnapshot.Player(f.id, f.x, f.y, f.hp, MvpGameRules.PLAYER_HP)).toList();
         List<GameSnapshot.Monster> monsters = state.monsters.values().stream().map(m ->
                 new GameSnapshot.Monster(m.id, m.kind, (int) Math.round(m.x), (int) Math.round(m.y), m.hp,
-                        MvpGameRules.MONSTER_HP, m.nyangAttack == null || state.phase != GameSnapshot.Phase.RUNNING
-                                ? null : m.nyangAttack.pose(state.tick))).toList();
+                        m.maxHp, state.phase != GameSnapshot.Phase.RUNNING ? null
+                                : m.bossAttack != null ? m.bossAttack.pose(state.tick)
+                                : m.nyangAttack == null ? null : m.nyangAttack.pose(state.tick))).toList();
         List<GameSnapshot.Bullet> bullets = state.bullets.stream().map(b ->
                 new GameSnapshot.Bullet(b.id, b.owner, (int) Math.round(b.x), (int) Math.round(b.y), b.facing)).toList();
         List<GameSnapshot.Pickup> pickups = goldVisible(state)
@@ -303,7 +321,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             slot++;
         }
         MvpGameRules.Stage stage = state.stages.get(state.stageId - 1);
-        DungeonLayout layout = state.mode == Mode.RANDOM ? MvpDungeonMap.generate(state.stageId, state.matchSeed) : null;
+        DungeonLayout layout = switch (state.mode) {
+            case RANDOM -> MvpDungeonMap.generate(state.stageId, state.matchSeed);
+            case BOSS_PRACTICE -> MvpDungeonMap.BOSS_PRACTICE_LAYOUT;
+            default -> null;
+        };
         events.add(new GameDomainEvent.StageStarted(state.stageId, stage.id(), layout));
         if (state.mode == Mode.LINEAR) {
             spawnMonster(state, MvpGameRules.CHASER, stage.monsterX(), stage.monsterY(), stage.monsterSpeed(), events);
@@ -341,9 +363,9 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     private static void spawnMonster(State state, String kind, int x, int y, double chaseSpeed, List<GameDomainEvent> events) {
         long number = ++state.monsterCounter;
         long seed = state.matchSeed ^ (0xD1342543DE82EF95L * number);
-        Monster monster = new Monster("M" + number, kind, x, y, chaseSpeed, seed);
+        Monster monster = new Monster("M" + number, kind, x, y, chaseSpeed, seed, state.tick);
         state.monsters.put(monster.id, monster);
-        events.add(new GameDomainEvent.MonsterSpawned(state.stageId, monster.id, monster.kind, x, y, MvpGameRules.MONSTER_HP));
+        events.add(new GameDomainEvent.MonsterSpawned(state.stageId, monster.id, monster.kind, x, y, monster.maxHp));
     }
 
     private static void clearStage(State state, List<GameDomainEvent> events) {
@@ -417,6 +439,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             clearDungeonRoom(state, events);
             return;
         }
+        if (room.kind() == DungeonLayout.Kind.BOSS) {
+            var spawn = room.template().monsterSpawns().getFirst();
+            spawnMonster(state, MvpVscodeBossAttack.KIND_ID, spawn.centerX(), spawn.centerY(), MvpVscodeBossAttack.WALK_SPEED, events);
+            return;
+        }
         if (state.mode == Mode.FIXED) {
             spawnMonster(state, MvpGameRules.CHASER, fixedX, fixedY, stage.monsterSpeed(), events);
             return;
@@ -433,12 +460,18 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         events.add(new GameDomainEvent.DungeonRoomCleared(state.stageId, state.dungeon.current()));
     }
 
-    private static void movePlayers(State state, MvpRoomTemplate template) {
-        boolean inertia = state.mode == Mode.RANDOM;
+    private static boolean movePlayers(State state, MvpRoomTemplate template) {
+        boolean inertia = state.mode == Mode.RANDOM || state.mode == Mode.BOSS_PRACTICE;
+        boolean exitOpen = state.dungeon != null && MvpStageExit.available(state.phase,
+                MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).kind(),
+                state.dungeon.clearedRooms().contains(state.dungeon.current().roomId()));
+        boolean enteredExit = false;
         int size = MvpGameRules.PLAYER_SIZE;
         for (Fighter fighter : state.fighters.values()) {
             if (fighter.hp == 0) { continue; }
             GameInput.Move move = fighter.movement.next(state.tick);
+            int oldX = fighter.x;
+            int oldY = fighter.y;
             // 문 진입은 남은 속도와 별도로 현재 이동 입력을 확인한다.
             fighter.lastMove = move;
             fighter.updateVelocity(move, inertia);
@@ -450,7 +483,13 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             if (!template.blocksMovement(fighter.x, y, size)) { fighter.y = y; }
             if (fighter.x != targetX) { fighter.velocityX = 0; }
             if (fighter.y != targetY) { fighter.velocityY = 0; }
+            // 처치한 틱, 계단 위에 서 있기, 입력을 놓은 뒤의 관성은 진입으로 처리하지 않는다.
+            if (exitOpen && move != null && (move.dx() != 0 || move.dy() != 0)
+                    && MvpStageExit.entered(state.roomSize, oldX, oldY, fighter.x, fighter.y)) {
+                enteredExit = true;
+            }
         }
+        return enteredExit;
     }
 
     private static void firePendingShots(State state) {
@@ -487,7 +526,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             List<GameDomainEvent> events) {
         Monster hit = null;
         for (Monster monster : state.monsters.values()) {
-            double time = collisionTime(bullet.x, bullet.y, endX, endY, monster.x, monster.y, MvpGameRules.HIT_RADIUS);
+            double radius = monster.bossAttack == null ? MvpGameRules.HIT_RADIUS : MvpVscodeBossAttack.HIT_RADIUS;
+            double time = collisionTime(bullet.x, bullet.y, endX, endY, monster.x, monster.y, radius);
             if (time >= 0 && time < first) { first = time; hit = monster; }
         }
         if (hit == null) { return false; }
@@ -505,11 +545,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         for (Fighter fighter : state.fighters.values()) {
             if (fighter.hp == 0) { continue; }
             double time = collisionTime(bullet.x, bullet.y, endX, endY,
-                    centerX(fighter), centerY(fighter), MvpGameRules.PLAYER_SIZE / 2.0);
+                    centerX(fighter), centerY(fighter), MvpGameRules.PLAYER_SIZE / 2.0 + bullet.radius);
             if (time >= 0 && time < first) { first = time; hit = fighter; }
         }
         if (hit == null) { return false; }
-        hurt(state, hit, MvpNyangAttack.DAMAGE, "PROJECTILE", events);
+        hurt(state, hit, bullet.damage, "PROJECTILE", events);
         return true;
     }
 
@@ -557,6 +597,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             if (nearest == null) { continue; }
             double targetX = centerX(nearest);
             double targetY = centerY(nearest);
+            if (monster.bossAttack != null) {
+                updateBoss(state, monster, template, targetX, targetY, events);
+                continue;
+            }
             MvpNyangAttack attack = monster.nyangAttack;
             if (attack != null && (attack.active(state.tick)
                     || attack.tryStart(state.tick, template, monster.x, monster.y, targetX, targetY))) {
@@ -577,6 +621,50 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 if (!template.blocksMovement(monster.x - radius, y - radius, radius * 2)) { monster.y = y; }
             }
             if (attack == null) { touchPlayer(state, monster, nearest, events); }
+        }
+    }
+
+    private static void updateBoss(State state, Monster monster, MvpRoomTemplate template,
+            double targetX, double targetY, List<GameDomainEvent> events) {
+        var attack = monster.bossAttack;
+        if (attack.tryStart(state.tick, (int) Math.round(monster.x), (int) Math.round(monster.y), targetX, targetY)) {
+            // 공격 동안 이 좌표를 고정해 예고, 화면 프레임과 서버 판정이 일치하게 한다.
+            monster.x = Math.round(monster.x);
+            monster.y = Math.round(monster.y);
+        }
+        if (attack.active(state.tick)) {
+            var shots = attack.releasedAt(state.tick);
+            if (state.bullets.size() + shots.size() <= MvpGameRules.MAX_BULLETS) {
+                for (var shot : shots) {
+                    state.bullets.add(new Bullet("B" + ++state.bulletCounter, monster.id,
+                            shot.x(), shot.y(), shot.dx(), shot.dy(), shot.facing(),
+                            MvpVscodeBossAttack.SHOT_DAMAGE, MvpVscodeBossAttack.SHOT_RADIUS));
+                }
+            }
+            var ground = MvpVscodeBossAttack.ground(attack.pose(state.tick), (int) monster.x, (int) monster.y);
+            for (Fighter player : state.fighters.values()) {
+                if (player.hp == 0) { continue; }
+                if (ground.stream().anyMatch(area -> area.hits(player.x, player.y, MvpGameRules.PLAYER_SIZE))) {
+                    hurt(state, player, MvpVscodeBossAttack.GROUND_DAMAGE, "BOSS_ATTACK", events);
+                }
+            }
+        } else {
+            double distance = Math.hypot(targetX - monster.x, targetY - monster.y);
+            double step = Math.min(monster.speed, distance - MvpVscodeBossAttack.STOP_DISTANCE);
+            if (step > 0) {
+                double radius = MvpVscodeBossAttack.HIT_RADIUS;
+                double x = Math.clamp(monster.x + (targetX - monster.x) / distance * step, radius, state.roomSize.width() - radius);
+                double y = Math.clamp(monster.y + (targetY - monster.y) / distance * step, radius,
+                        state.roomSize.height() - MvpVscodeBossAttack.FEET_OFFSET);
+                if (!template.blocksMovement(x - radius, monster.y - radius, radius * 2)) { monster.x = x; }
+                if (!template.blocksMovement(monster.x - radius, y - radius, radius * 2)) { monster.y = y; }
+            }
+        }
+        for (Fighter player : state.fighters.values()) {
+            if (player.hp > 0 && Math.hypot(centerX(player) - monster.x, centerY(player) - monster.y)
+                    <= MvpVscodeBossAttack.HIT_RADIUS + MvpGameRules.PLAYER_SIZE / 2.0) {
+                hurt(state, player, MvpGameRules.CONTACT_DAMAGE, "CONTACT", events);
+            }
         }
     }
 

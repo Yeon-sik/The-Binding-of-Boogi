@@ -2,7 +2,9 @@ import java.awt.Color;
 import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
+import java.util.EnumMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 
 /** 던전 타일 원점에 맞춰 바닥과 외벽을 미리 합성한다. */
@@ -20,7 +22,9 @@ final class MvpRoomArt {
     private static final int[] FLOOR_VARIANTS = {0, 0, 0, 1, 1, 1, 2, 2, 3, 3, 4, 5};
     private static final Color BLOCK_SHADOW = new Color(19, 15, 22, 105);
 
-    private final BufferedImage background;
+    private final BufferedImage sheet;
+    private final Map<MvpRoomTemplate, BufferedImage> backgrounds = new EnumMap<>(MvpRoomTemplate.class);
+    private final Map<MvpRoomTemplate, BufferedImage> floors = new EnumMap<>(MvpRoomTemplate.class);
     private final BufferedImage[][] blockTiles;
 
     static MvpRoomArt fromSheet(BufferedImage sheet) {
@@ -35,9 +39,8 @@ final class MvpRoomArt {
     }
 
     private MvpRoomArt(BufferedImage sheet) {
+        this.sheet = sheet;
         int tile = MvpRoomGrid.TILE_SIZE;
-        var room = MvpRoomGrid.DUNGEON;
-        background = new BufferedImage(room.width(), room.height() + NORTH_FACE_HEIGHT, BufferedImage.TYPE_INT_RGB);
         int styles = sheet.getHeight() >= tile * VARIANT_ATLAS_ROWS ? BLOCK_VARIANTS : 1;
         int connections = switch (sheet.getHeight() / tile) {
             case CONNECTED_ATLAS_ROWS -> 16;
@@ -55,19 +58,40 @@ final class MvpRoomArt {
                 blockTiles[joined][index] = sheet.getSubimage(index * tile, row * tile, tile, tile);
             }
         }
+    }
 
+    private BufferedImage background(MvpRoomTemplate template) {
+        int tile = MvpRoomGrid.TILE_SIZE;
+        var room = MvpRoomGrid.DUNGEON;
+        var background = new BufferedImage(room.width(), room.height() + NORTH_FACE_HEIGHT, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = background.createGraphics();
         try {
             g.translate(0, NORTH_FACE_HEIGHT);
-            paintTiles(g, sheet, tile);
+            paintTiles(g, sheet, tile, template.blueprint());
             paintWallShadow(g, room.width(), room.height(), 11, 45);
             paintWallShadow(g, room.width(), room.height(), 5, 53);
             paintWalls(g, sheet, tile, room.width(), room.height());
         } finally { g.dispose(); }
+        return background;
     }
 
-    void paintBackground(Graphics2D g) {
-        g.drawImage(background, 0, -NORTH_FACE_HEIGHT, null);
+    void paintBackground(Graphics2D g, MvpRoomTemplate template) {
+        g.drawImage(backgrounds.computeIfAbsent(template, this::background), 0, -NORTH_FACE_HEIGHT, null);
+    }
+
+    void paintFloor(Graphics2D g, MvpRoomTemplate template) {
+        BufferedImage floor = floors.computeIfAbsent(template, key -> {
+            var room = MvpRoomGrid.DUNGEON;
+            var image = new BufferedImage(room.width(), room.height(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D target = image.createGraphics();
+            try {
+                paintTiles(target, sheet, MvpRoomGrid.TILE_SIZE, key.blueprint());
+                paintWallShadow(target, room.width(), room.height(), 11, 45);
+                paintWallShadow(target, room.width(), room.height(), 5, 53);
+            } finally { target.dispose(); }
+            return image;
+        });
+        g.drawImage(floor, 0, 0, null);
     }
 
     void paintBlocks(Graphics2D g, List<MvpRoomTemplate.Block> blocks) {
@@ -138,7 +162,7 @@ final class MvpRoomArt {
         g.fillRect(x + 5, -3, width - 10, 3);
     }
 
-    private static void paintTiles(Graphics2D g, BufferedImage sheet, int tile) {
+    private static void paintTiles(Graphics2D g, BufferedImage sheet, int tile, MvpRoomBlueprint blueprint) {
         BufferedImage[] floor = new BufferedImage[ATLAS_COLUMNS];
         for (int i = 0; i < floor.length; i++) {
             floor[i] = sheet.getSubimage(i * tile, 0, tile, tile);
@@ -146,7 +170,9 @@ final class MvpRoomArt {
         Random variation = new Random(42);
         for (int row = 0; row < MvpRoomGrid.ROWS; row++) {
             for (int column = 0; column < MvpRoomGrid.COLUMNS; column++) {
-                int index = FLOOR_VARIANTS[variation.nextInt(FLOOR_VARIANTS.length)];
+                int automatic = FLOOR_VARIANTS[variation.nextInt(FLOOR_VARIANTS.length)];
+                int specified = blueprint.floorAt(column, row);
+                int index = specified < 0 ? automatic : specified;
                 g.drawImage(floor[index], column * tile, row * tile, null);
             }
         }

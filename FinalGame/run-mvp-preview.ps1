@@ -1,5 +1,6 @@
-param([string]$JdkHome)
+param([string]$JdkHome, [string]$RoomTemplate, [switch]$Boss)
 $ErrorActionPreference = 'Stop'
+if ($Boss -and ![string]::IsNullOrWhiteSpace($RoomTemplate)) { throw 'Use either -Boss or -RoomTemplate.' }
 . (Join-Path $PSScriptRoot 'build-common.ps1')
 $previewJdk = Resolve-GameJdk -JdkHome $JdkHome
 $previewBuild = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'mvp-preview'
@@ -12,5 +13,8 @@ $sources += Join-Path $PSScriptRoot 'test/MvpLocalPreview.java'
 & (Join-Path $previewJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'B preview compilation failed.' }
 $assets = Join-Path $PSScriptRoot 'assets'
-& (Join-Path $previewJdk 'bin/java.exe') '-Dfile.encoding=UTF-8' "-Dmvp.assets=$assets" -cp $classes MvpLocalPreview
+$previewArgs = @('-Dfile.encoding=UTF-8', "-Dmvp.assets=$assets", '-cp', $classes, 'MvpLocalPreview')
+if (![string]::IsNullOrWhiteSpace($RoomTemplate)) { $previewArgs += $RoomTemplate.Trim() }
+if ($Boss) { $previewArgs += '--boss' }
+& (Join-Path $previewJdk 'bin/java.exe') @previewArgs
 if ($LASTEXITCODE -ne 0) { throw 'B preview failed.' }

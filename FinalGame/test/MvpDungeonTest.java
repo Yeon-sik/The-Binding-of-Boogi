@@ -124,15 +124,20 @@ public final class MvpDungeonTest {
             for (int room = 0; room < 3; room++) {
                 GameSnapshot.Monster monster = game(driver).monsters().getFirst();
                 check(monsters.add(monster.entityId()), "Monster IDs are unique across rooms and stages");
-                check(monster.hp() == 40 && monster.kindId().equals("chaser"), "Boss placeholder uses normal enemy stats and kind");
+                check(room < 2 ? monster.hp() == 40 && monster.kindId().equals("chaser")
+                        : monster.hp() == MvpVscodeBossAttack.MAX_HP && monster.kindId().equals(MvpVscodeBossAttack.KIND_ID),
+                        "Normal enemies and the real VS Code boss use their own stats");
                 List<GameDomainEvent> events = fight(driver);
                 if (room < 2) {
                     check(events.stream().noneMatch(GameDomainEvent.StageCleared.class::isInstance), "Normal rooms do not clear a stage");
                     travel(module, driver, MvpDungeonMap.Direction.RIGHT);
                 } else {
                     check(view(module, driver).currentRoom().kind() == DungeonLayout.Kind.BOSS
-                            && events.stream().filter(GameDomainEvent.StageCleared.class::isInstance).count() == 1,
-                            "Only killing the boss-room placeholder clears a stage");
+                            && events.stream().noneMatch(GameDomainEvent.StageCleared.class::isInstance)
+                            && game(driver).phase() == GameSnapshot.Phase.RUNNING,
+                            "Killing the boss opens stairs and leaves the stage running");
+                    check(MvpStageExitTest.useExit(driver, "P1").stream().filter(GameDomainEvent.StageCleared.class::isInstance).count() == 1,
+                            "Entering the stairs clears the stage exactly once");
                 }
             }
             if (stage == 1) {
@@ -144,8 +149,8 @@ public final class MvpDungeonTest {
                         "New stage returns to the first fixed room with a fresh room map");
             }
         }
-        check(game(driver).phase() == GameSnapshot.Phase.CLEARED && driver.step().isEmpty(), "Second boss ends the match exactly once");
-        pass("placeholder bosses, optional branch, stage progression and global entity IDs");
+        check(game(driver).phase() == GameSnapshot.Phase.CLEARED && driver.step().isEmpty(), "The final boss exit ends the match exactly once");
+        pass("VS Code bosses, optional branch, stage progression and global entity IDs");
     }
 
     private static void cancellationAndIsolation() {
@@ -200,7 +205,7 @@ public final class MvpDungeonTest {
         }
         check(firstStageMaps.size() > 1, "Different seeds change the map");
         check(battleTemplates.containsAll(List.of(MvpRoomTemplate.OPEN, MvpRoomTemplate.TWO_PILLARS,
-                MvpRoomTemplate.CORNER_BLOCKS)), "All combat templates appear across seeds");
+                MvpRoomTemplate.CORNER_BLOCKS, MvpRoomTemplate.STONE_COURT)), "All combat templates appear across seeds");
         pass("4,096 deterministic stage layouts have the right sizes, boss routes, doors and room templates");
     }
 

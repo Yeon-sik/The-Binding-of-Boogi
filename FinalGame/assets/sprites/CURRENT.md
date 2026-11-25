@@ -2,6 +2,7 @@
 
 캐릭터와 아이템의 최신 사용 파일은 `pixel-grid-v2/`에 있습니다.
 
+- [방 문·사방 외벽](pixel-grid-v2/room-doors-v1/README.md)과 [미니맵·확대 지도](../ui/concepts/dungeon-map-v1/README.md)는 게임 화면에 연결되어 있습니다. Tab으로 확대 지도를 열고 Tab·Esc로 닫습니다.
 - 캐릭터 원본: `pixel-grid-v2/boogi-idle-64.png`
 - 캐릭터 확대 미리보기 / Docs 삽입 파일: `pixel-grid-v2/boogi-idle-8x.png`
 - 아이템 원본 20종: `pixel-grid-v2/items/`
@@ -32,6 +33,7 @@
 - VS Code 보스 케이블 가로 휘두르기는 `pixel-grid-v2/bosses/vscode-v1/sweep/`에 있습니다. 144×144 정면 프레임 7장, 전방 바닥 예고 2장과 충격파 3장, 32×32 타격 스파크를 제공합니다.
 - VS Code 보스 정면 피격은 `pixel-grid-v2/bosses/vscode-v1/hit/`에 있습니다. 모니터 점멸을 담은 144×144 투명 프레임 3장, 180ms 재생, 스프라이트 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.
+- VS Code의 오류탄·내려찍기·휘두르기는 서버 공격 판정과 B 화면에 연결했습니다. 게임에서는 플레이어 위치로 패턴을 고릅니다. 내려찍기 예고는 0.7초, 오류탄·휘두르기 예고는 0.5초입니다. 보스는 1.5배, 오류탄은 36px·3발로 표시합니다. [구현과 보스 연습](../../../docs/VSCODE_BOSS.md)
 - 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
 - [던전 바닥·벽·연결 벽돌·구멍](pixel-grid-v2/dungeon-room-v1/README.md)은 42×42 타일입니다. 바닥·벽은 게임 렌더러와 실행 리소스에 연결되어 있습니다.
 - [게임 HUD 시안](../ui/concepts/game-hud-v1/README.md)은 세로 등껍질의 가득 참·반 칸·빈 칸 체력 표시, 플레이어 패널·미니맵·아이템 슬롯·보스 체력바를 제공합니다.

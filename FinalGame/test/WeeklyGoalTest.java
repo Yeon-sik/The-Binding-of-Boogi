@@ -23,6 +23,7 @@ public final class WeeklyGoalTest {
     public static void main(String[] args) throws Exception {
         codecAndLedger();
         dungeonCodecAndLedger();
+        bossRevisitCheckpoint();
         randomLayoutLedger("mvp-random-rooms-2");
         randomLayoutLedger("mvp-random-rooms-3");
         randomLayoutLedger("mvp-random-rooms-4");
@@ -141,8 +142,8 @@ public final class WeeklyGoalTest {
             other.request("JOIN_ROOM", "|R1", "ROOM_PLAYING");
             other.join("R2");
 
-            playStage(one, two, other, true);
-            check(one.hasPhase(GameSnapshot.Phase.TRANSITION, 1), "stage one boss starts the transition");
+            playStage(one, two, other, true, database.getParent().getParent());
+            check(one.hasPhase(GameSnapshot.Phase.TRANSITION, 1), "stage one stairs start the transition");
             check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 1,
                     "one pickup is recorded from the first stage");
             check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 0,
@@ -154,7 +155,7 @@ public final class WeeklyGoalTest {
             two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 2));
             check(two.view.game().dungeon().visitedRooms().equals(Set.of("START"))
                     && two.view.game().dungeon().clearedRooms().equals(Set.of("START")), "stage two opens at a new starting room");
-            playStage(two, one, other, false);
+            playStage(two, one, other, false, database.getParent().getParent());
             one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             long clearedRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
@@ -204,7 +205,7 @@ public final class WeeklyGoalTest {
         }
     }
 
-    private static void playStage(Client active, Client partner, Client isolated, boolean explore) throws IOException {
+    private static void playStage(Client active, Client partner, Client isolated, boolean explore, Path artifacts) throws IOException {
         int stage = active.view.game().stageId();
         MvpDungeonView map = MvpDungeonView.from(active.view.game());
         check(map.rooms().size() >= 4 + 2 * stage && map.rooms().size() <= 5 + 2 * stage
@@ -238,6 +239,21 @@ public final class WeeklyGoalTest {
             check(active.view.game().dungeon().clearedRooms().containsAll(Set.of("SHOP", "GOLD")), "both special rooms are reachable and safe");
         }
         walkTo(active, partner, isolated, "BOSS");
+        active.inputFrom(active.view, new GameInput.Move(0, 0));
+        syncParty(active, partner, isolated);
+        check(active.view.game().phase() == GameSnapshot.Phase.RUNNING
+                && MvpDungeonView.from(active.view.game()).stageExitOpen(active.view.game().phase()),
+                "both clients keep playing after the boss and see the unlocked stairs");
+        if (explore) {
+            long kills = active.count(GameDomainEvent.MonsterKilled.class);
+            String previousRoom = MvpDungeonView.from(active.view.game()).doors().getFirst().targetRoomId();
+            walkTo(active, partner, isolated, previousRoom);
+            walkTo(active, partner, isolated, "BOSS");
+            check(active.count(GameDomainEvent.MonsterKilled.class) == kills && active.view.game().monsters().isEmpty(),
+                    "both clients can revisit the defeated boss without another spawn or kill");
+        }
+        Files.writeString(artifacts.resolve("stage-" + stage + "-boss-exit.frame"), RoomCodec.snapshot(active.view));
+        active.useStageExit();
     }
 
     private static void walkTo(Client active, Client partner, Client isolated, String target) throws IOException {
@@ -269,7 +285,9 @@ public final class WeeklyGoalTest {
                 if (entered.roomVisit() == 2 && next.equals("FIGHT_1")) { observeNyangShot(active, partner); }
                 if (next.equals("FIGHT_2")) { observeMonsterMovement(active, partner, MvpGameRules.CHICKEN); }
                 if (next.equals("FIGHT_3")) { observeMonsterMovement(active, partner, MvpSangchiMovement.KIND_ID); }
-                active.finishRoom();
+                if (next.equals("BOSS")) { observeBossPatterns(active, partner); }
+                if (next.equals("BOSS")) { active.finishRoom(partner); }
+                else { active.finishRoom(); }
                 syncParty(active, partner, isolated);
             } else {
                 check(active.view.game().monsters().isEmpty() && entered.doors().stream().allMatch(MvpDungeonView.Door::open),
@@ -287,6 +305,70 @@ public final class WeeklyGoalTest {
         partner.await(() -> partner.view.game().tick() >= moved.tick());
         check(moved.tick() == partner.view.game().tick() && moved.monsters().equals(partner.view.game().monsters()),
                 "both clients see " + kind + " move on the same tick");
+    }
+
+    private static void observeBossPatterns(Client active, Client partner) throws IOException {
+        active.inputFrom(active.view, new GameInput.Move(0, 0));
+        for (var pattern : MvpVscodeBossAttack.Pattern.values()) {
+            positionForBossPattern(active, partner, pattern);
+            active.inputFrom(active.view, pattern == MvpVscodeBossAttack.Pattern.CABLE_SWEEP
+                    ? new GameInput.Move(-1, 0) : new GameInput.Move(0, 0));
+            partner.inputFrom(partner.view, new GameInput.Move(0, 0));
+            active.await(() -> active.view.game().monsters().stream().anyMatch(monster -> {
+                var time = MvpVscodeBossAttack.timeline(monster.attack());
+                return time != null && time.pattern() == pattern && time.elapsed() == pattern.windupTicks();
+            }));
+            GameSnapshot release = active.view.game();
+            var boss = release.monsters().getFirst();
+            check(boss.kindId().equals("vscode") && boss.hp() == 400 && boss.maxHp() == 400,
+                    "The server spawns the real VS Code boss without placeholder HP");
+            if (pattern == MvpVscodeBossAttack.Pattern.ERROR_SHOT) {
+                check(release.bullets().stream().filter(shot -> shot.hostile() && shot.ownerId().equals(boss.entityId())
+                        && shot.x() == boss.x() && shot.y() == boss.y()).count() == 3,
+                        "The server emits three error projectiles together at its release pose");
+            } else {
+                check(MvpVscodeBossAttack.ground(boss.attack(), boss.x(), boss.y()).stream()
+                        .anyMatch(MvpVscodeBossAttack.Ground::damaging), "Ground effects activate on their release pose");
+            }
+            partner.await(() -> partner.view.game().tick() >= release.tick());
+            check(partner.view.game().tick() == release.tick() && partner.view.game().monsters().equals(release.monsters())
+                    && partner.view.game().bullets().equals(release.bullets()), "Both clients receive the same boss attack timeline and projectiles");
+        }
+        System.out.println("[PASS] both TLS clients share position-selected VS Code triple volleys, slams and sweeps");
+    }
+
+    private static void positionForBossPattern(Client active, Client partner, MvpVscodeBossAttack.Pattern wanted) throws IOException {
+        for (int step = 0; step < 240; step++) {
+            GameSnapshot game = active.view.game();
+            var boss = game.monsters().getFirst();
+            var time = MvpVscodeBossAttack.timeline(boss.attack());
+            if (time != null && time.pattern() == wanted && time.elapsed() < 4) { return; }
+            var size = MvpRoomGrid.sizeOf(game);
+            for (Client client : List.of(active, partner)) {
+                var player = client.self(game);
+                int targetX;
+                int targetY;
+                if (wanted == MvpVscodeBossAttack.Pattern.ERROR_SHOT) {
+                    // 두 명 모두 멀리 있어야 가장 가까운 생존자도 원거리 대상이 된다.
+                    targetX = boss.x() > size.centerX() ? 48 : size.width() - 48;
+                    targetY = boss.y() > size.centerY() ? 48 : size.height() - 48;
+                } else if (client == partner) {
+                    client.inputFrom(client.view, new GameInput.Move(0, 0));
+                    continue;
+                } else {
+                    targetX = boss.x() - (wanted == MvpVscodeBossAttack.Pattern.CABLE_SLAM ? 156 : 0);
+                    targetY = (int) Math.round(MvpVscodeBossAttack.impactY(boss.y())
+                            + (wanted == MvpVscodeBossAttack.Pattern.CABLE_SWEEP ? 57 : 0));
+                }
+                int dx = targetX - player.x() - 14;
+                int dy = targetY - player.y() - 14;
+                client.inputFrom(client.view, new GameInput.Move(Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                        Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
+            }
+            active.await(() -> active.view.game().tick() > game.tick());
+            partner.await(() -> partner.view.game().tick() >= active.view.game().tick());
+        }
+        throw new AssertionError("Could not position TLS players for " + wanted);
     }
 
     private static void syncParty(Client active, Client partner, Client isolated) throws IOException {
@@ -408,6 +490,56 @@ public final class WeeklyGoalTest {
         check(input.visit().equals(first) && input.stageId() == 1, "input round trip keeps the room visit");
         rejects(() -> RoomCodec.request(RoomCodec.input(1, view, new GameInput.Move(1, 0)).replace("|FIGHT_1|1", "|FIGHT_1|0")),
                 "nonpositive room visit");
+        for (var pattern : MvpVscodeBossAttack.Pattern.values()) {
+            for (var facing : GameSnapshot.Facing.values()) {
+                for (int elapsed = 0; elapsed < pattern.duration; elapsed++) {
+                    var attack = new GameSnapshot.MonsterAttack(facing, pattern.ordinal() * 32 + elapsed);
+                    var boss = new GameSnapshot.Monster("M1", "vscode", 420, 180, 380, 400, attack);
+                    var bossShot = new GameSnapshot.Bullet("B1", "M1", 310, 180, facing);
+                    var attacking = ledger.checkpoint(new GameSnapshot(1, game.phase(), 1, game.players(),
+                            List.of(boss), List.of(bossShot), dungeon));
+                    check(RoomCodec.snapshot(RoomCodec.snapshot(attacking)).equals(attacking),
+                            "Existing monster attack fields round-trip every boss pattern, direction and timeline tick");
+                }
+            }
+        }
+    }
+
+    private static void bossRevisitCheckpoint() {
+        var key = new MatchLedger.Key("R1", "2".repeat(32), MvpGameModule.DUNGEON_PLAN.rulesVersion());
+        var ledger = new MatchLedger(key);
+        var replica = new RoomMatchReplica(key.room());
+        var events = new ArrayList<GameDomainEvent>();
+        events.add(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 2));
+        events.add(new GameDomainEvent.StageStarted(1, "stage-1"));
+        for (var visit : List.of(new GameSnapshot.RoomVisit("FIGHT_1", 1), new GameSnapshot.RoomVisit("FIGHT_2", 2),
+                new GameSnapshot.RoomVisit("BOSS", 3), new GameSnapshot.RoomVisit("FIGHT_3", 5))) {
+            events.add(new GameDomainEvent.DungeonRoomDiscovered(1, visit));
+            events.add(new GameDomainEvent.DungeonRoomCleared(1, visit));
+        }
+        events.add(new GameDomainEvent.StageCleared(1));
+        for (var entry : ledger.append(10, events)) { replica.accept(entry); }
+        Set<String> rooms = Set.of("FIGHT_1", "FIGHT_2", "FIGHT_3", "BOSS");
+        var returned = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("BOSS", 7), rooms, rooms);
+        var transition = new GameSnapshot(10, GameSnapshot.Phase.TRANSITION, 1, List.of(), List.of(), List.of(), returned);
+        check(replica.accept(ledger.checkpoint(transition)), "a boss exit checkpoint accepts detours and a new boss visit");
+        var wrongRoom = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("FIGHT_2", 8), rooms, rooms);
+        rejects(() -> replica.accept(ledger.checkpoint(new GameSnapshot(11, GameSnapshot.Phase.TRANSITION, 1,
+                List.of(), List.of(), List.of(), wrongRoom))), "a finished stage must remain in the cleared boss room");
+        var nextVisit = new GameSnapshot.RoomVisit("FIGHT_1", 8);
+        for (var entry : ledger.append(50, List.of(new GameDomainEvent.StageStarted(2, "stage-2"),
+                new GameDomainEvent.DungeonRoomDiscovered(2, nextVisit), new GameDomainEvent.DungeonRoomCleared(2, nextVisit)))) {
+            replica.accept(entry);
+        }
+        var nextDungeon = new GameSnapshot.Dungeon(nextVisit, Set.of("FIGHT_1"), Set.of("FIGHT_1"));
+        var next = new GameSnapshot(50, GameSnapshot.Phase.RUNNING, 2, List.of(), List.of(), List.of(), nextDungeon);
+        check(replica.accept(ledger.checkpoint(next)), "stage two starts after the actual boss return visit");
+        var replay = new RoomMatchReplica(key.room());
+        for (var entry : ledger.entries()) { replay.accept(entry); }
+        check(replay.accept(ledger.checkpoint(next)), "a durable checkpoint replays without earlier visit snapshots");
+        var skipped = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("FIGHT_1", 10), Set.of("FIGHT_1"), Set.of("FIGHT_1"));
+        rejects(() -> replica.accept(ledger.checkpoint(new GameSnapshot(51, GameSnapshot.Phase.RUNNING, 2,
+                List.of(), List.of(), List.of(), skipped))), "live room visits still cannot skip numbers");
     }
 
     private static void randomLayoutLedger(String rulesVersion) {
@@ -560,29 +692,54 @@ public final class WeeklyGoalTest {
             check(view.game().pickups().isEmpty(), "server confirms pickup disappearance");
         }
 
-        private void finishRoom() throws IOException {
+        private void finishRoom() throws IOException { finishRoom(null); }
+
+        private void finishRoom(Client companion) throws IOException {
             GameSnapshot.RoomVisit visit = view.game().roomVisit();
             long start = view.game().tick();
-            long nextShot = start;
+            Map<Client, Long> nextShots = new HashMap<>();
+            List<Client> attackers = companion == null ? List.of(this) : List.of(this, companion);
             while (!view.game().monsters().isEmpty() && view.game().phase() == GameSnapshot.Phase.RUNNING
                     && view.game().tick() - start < 240) {
                 GameSnapshot game = view.game();
-                GameSnapshot.Player self = self(game);
                 GameSnapshot.Monster monster = game.monsters().getFirst();
-                int dx = monster.x() - (self.x() + MvpGameRules.PLAYER_SIZE / 2);
-                int dy = monster.y() - (self.y() + MvpGameRules.PLAYER_SIZE / 2);
-                boolean horizontal = Math.abs(dx) >= Math.abs(dy);
-                inputFrom(view, new GameInput.Move(!horizontal && Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
-                        horizontal && Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
-                if (game.tick() >= nextShot) {
-                    inputFrom(view, new GameInput.Attack(horizontal ? (dx >= 0 ? 1 : -1) : 0,
-                            horizontal ? 0 : (dy >= 0 ? 1 : -1)));
-                    nextShot = game.tick() + MvpGameRules.SHOT_COOLDOWN;
+                for (Client attacker : attackers) {
+                    GameSnapshot.Player self = attacker.self(game);
+                    if (self.hp() == 0) { continue; }
+                    int dx = monster.x() - (self.x() + MvpGameRules.PLAYER_SIZE / 2);
+                    int dy = monster.y() - (self.y() + MvpGameRules.PLAYER_SIZE / 2);
+                    boolean horizontal = Math.abs(dx) >= Math.abs(dy);
+                    attacker.inputFrom(attacker.view, new GameInput.Move(!horizontal && Math.abs(dx) > 8 ? Integer.signum(dx) : 0,
+                            horizontal && Math.abs(dy) > 8 ? Integer.signum(dy) : 0));
+                    if (game.tick() >= nextShots.getOrDefault(attacker, start)) {
+                        attacker.inputFrom(attacker.view, new GameInput.Attack(horizontal ? (dx >= 0 ? 1 : -1) : 0,
+                                horizontal ? 0 : (dy >= 0 ? 1 : -1)));
+                        nextShots.put(attacker, game.tick() + MvpGameRules.SHOT_COOLDOWN);
+                    }
                 }
                 await(() -> view.game().tick() > game.tick());
+                if (companion != null) { companion.await(() -> companion.view.game().tick() >= view.game().tick()); }
             }
             check(view.game().roomVisit().equals(visit) && view.game().dungeon().clearedRooms().contains(visit.roomId()),
-                    "real projectiles clear room " + visit);
+                    "real projectiles clear room " + visit + ": " + view.game());
+        }
+
+        private void useStageExit() throws IOException {
+            long start = view.game().tick();
+            var size = MvpRoomGrid.sizeOf(view.game());
+            boolean leaveFirst = MvpStageExit.contains(size, self(view.game()).x(), self(view.game()).y());
+            while (view.game().phase() == GameSnapshot.Phase.RUNNING && view.game().tick() - start < 180) {
+                GameSnapshot game = view.game();
+                var player = self(game);
+                if (leaveFirst && !MvpStageExit.contains(size, player.x(), player.y())) { leaveFirst = false; }
+                int dx = MvpStageExit.centerX(size) - player.x() - MvpGameRules.PLAYER_SIZE / 2;
+                int dy = MvpStageExit.centerY(size) - player.y() - MvpGameRules.PLAYER_SIZE / 2;
+                inputFrom(view, leaveFirst ? new GameInput.Move(-1, 0)
+                        : new GameInput.Move(Math.abs(dx) > 6 ? Integer.signum(dx) : 0, Math.abs(dy) > 6 ? Integer.signum(dy) : 0));
+                await(() -> view.game().tick() > game.tick());
+            }
+            check(view.game().phase() == GameSnapshot.Phase.TRANSITION || view.game().phase() == GameSnapshot.Phase.CLEARED,
+                    "the server accepts deliberate stair entry for both players");
         }
 
         private void goThrough(MvpDungeonMap.Direction direction, String target) throws IOException {
