@@ -88,6 +88,13 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     FOREIGN KEY(match_id, account_id) REFERENCES match_players(match_id, account_id)
                 ) STRICT
                 """);
+        // Existing purchased items were automatically equipped. A row records an explicit removal.
+        execute("""
+                CREATE TABLE IF NOT EXISTS unequipped_costumes (
+                    account_id TEXT NOT NULL, item_id TEXT NOT NULL, PRIMARY KEY(account_id,item_id),
+                    FOREIGN KEY(account_id,item_id) REFERENCES account_items(account_id,item_id) ON DELETE CASCADE
+                ) STRICT
+                """);
         execute("CREATE VIEW IF NOT EXISTS cleared_matches AS SELECT * FROM matches WHERE outcome = 'CLEARED' AND settled = 1");
         execute("""
                 CREATE TRIGGER IF NOT EXISTS account_assets_on_signup AFTER INSERT ON accounts BEGIN
@@ -245,15 +252,34 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
 
     @Override public synchronized Wallet wallet(String account) {
         Assets current = assets(account);
-        return new Wallet(current.gold(), current.items().containsKey(CROWN_ITEM));
+        boolean crown = current.items().containsKey(Item.CROWN.id);
+        boolean hoodie = current.items().containsKey(Item.HOODIE.id);
+        var owned = new PlayerOutfit(crown, hoodie);
+        try (var query = statement("SELECT item_id FROM unequipped_costumes WHERE account_id=?", account);
+                var rows = query.executeQuery()) {
+            while (rows.next()) {
+                String id = rows.getString(1);
+                if (Item.CROWN.id.equals(id)) { crown = false; }
+                if (Item.HOODIE.id.equals(id)) { hoodie = false; }
+            }
+            return new Wallet(current.gold(), owned, new PlayerOutfit(crown, hoodie));
+        } catch (SQLException e) { throw storageFailure(e); }
     }
 
-    @Override public synchronized Wallet buyCrown(String account) {
+    @Override public synchronized Wallet change(String account, Item item, Change change) {
         transaction(() -> {
             Wallet before = wallet(account);
-            if (before.crown() || before.gold() < CROWN_PRICE) { return; }
-            update("UPDATE account_assets SET gold=gold-? WHERE account_id=?", CROWN_PRICE, account);
-            update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, CROWN_ITEM);
+            if (change == Change.BUY) {
+                if (before.owns(item) || before.gold() < item.price) { return; }
+                update("UPDATE account_assets SET gold=gold-? WHERE account_id=?", item.price, account);
+                update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
+            } else if (before.owns(item)) {
+                if (change == Change.EQUIP) {
+                    update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item.id);
+                } else {
+                    update("INSERT OR IGNORE INTO unequipped_costumes VALUES (?,?)", account, item.id);
+                }
+            }
         });
         return wallet(account);
     }

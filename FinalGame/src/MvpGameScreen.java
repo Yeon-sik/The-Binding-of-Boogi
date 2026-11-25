@@ -55,6 +55,7 @@ public final class MvpGameScreen implements GameScreen {
     private final Footer footer = new Footer();
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
+    private final MvpSprites sprites;
     private final MvpArenaRenderer renderer;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
     private final LongSupplier clock;
@@ -77,7 +78,7 @@ public final class MvpGameScreen implements GameScreen {
         requireEdt();
         this.clock = Objects.requireNonNull(clock);
         this.animate = animate;
-        MvpSprites sprites = new MvpSprites();
+        sprites = new MvpSprites();
         renderer = new MvpArenaRenderer(sprites);
         root.setName("mvpGameScreen");
         root.setBackground(BACKGROUND);
@@ -242,9 +243,13 @@ public final class MvpGameScreen implements GameScreen {
         root.repaint();
     }
 
-    @Override public void showCrowns(java.util.Set<String> playerIds) {
+    @Override public java.util.concurrent.CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {
+        return sprites.prepare(outfit);
+    }
+
+    @Override public void showOutfits(java.util.Map<String, PlayerOutfit> players) {
         requireEdt();
-        renderer.setCrowns(playerIds);
+        renderer.setOutfits(players);
         root.repaint();
     }
 
@@ -270,7 +275,7 @@ public final class MvpGameScreen implements GameScreen {
         chatSender = null;
         chatHistory.clear();
         renderer.clearChat();
-        renderer.setCrowns(java.util.Set.of());
+        renderer.setOutfits(java.util.Map.of());
         chatInput.setText("");
         chatInput.setVisible(false);
         footer.setBorder(null);

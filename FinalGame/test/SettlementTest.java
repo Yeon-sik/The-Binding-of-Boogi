@@ -258,7 +258,16 @@ public final class SettlementTest {
                     check(query(database, "SELECT COUNT(*) FROM match_settlements") == 4, "TLS path settles each player once");
                     try (Client again = new Client(server)) {
                         again.login("network_one");
-                        check(again.request("SHOP_VIEW", "").equals("40,1"), "relogin restores balance and costume");
+                        check(again.request("WARDROBE", "").equals("40,10,10"), "legacy crown remains equipped");
+                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("40,10,10"), "unowned hoodie stays off");
+                        check(again.request("SET_COSTUME", "|HOODIE|BUY").equals("30,11,11"), "buy equips both slots");
+                        check(again.request("SET_COSTUME", "|HOODIE|BUY").equals("30,11,11"), "duplicate buy is free");
+                        check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("30,11,01"), "remove retains ownership");
+                        check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("30,11,00"), "restore default outfit");
+                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("30,11,01"), "reequip without charge");
+                        again.request("JOIN_ROOM", "|R2");
+                        again.send("SET_COSTUME|" + ++again.request + "|CROWN|EQUIP");
+                        again.result("SHOP_IN_ROOM");
                     }
                 } finally { server.close(); serving.join(5000); }
             } finally { server.close(); }
@@ -266,7 +275,8 @@ public final class SettlementTest {
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            check(reopened.wallet(account).equals(new MatchStore.Wallet(40, true)), "reopen retains purchased costume");
+            check(reopened.wallet(account).equals(new MatchStore.Wallet(30, new PlayerOutfit(true, true),
+                    new PlayerOutfit(false, true))), "reopen preserves ownership and selected outfit");
         }
         System.out.println("[PASS] account shop, purchase restrictions, relogin and database reopen");
         System.out.println("[PASS] authenticated TLS clients, teammate reward API, leave and disconnect settlement");

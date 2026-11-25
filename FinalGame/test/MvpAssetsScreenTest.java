@@ -24,6 +24,7 @@ public final class MvpAssetsScreenTest {
                 clocks();
                 MvpSprites sprites = new MvpSprites();
                 compositions(sprites, artifacts);
+                costumes(sprites, artifacts);
                 paperAndDedupe(sprites);
                 monsters(sprites);
                 keyboard();
@@ -33,7 +34,7 @@ public final class MvpAssetsScreenTest {
                 nyangWalkingDirection(sprites);
             } catch (java.io.IOException error) { throw new AssertionError(error); }
         });
-        System.out.println("ALL MVP ASSET TESTS PASSED: 9 groups, including the cat's walk and attack sprites");
+        System.out.println("ALL MVP ASSET TESTS PASSED: 10 groups, including two moving, attacking players with cached outfits");
         System.out.println("ASSET_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -92,6 +93,79 @@ public final class MvpAssetsScreenTest {
         check(count == 80, "All gait/attack combinations checked");
         ImageIO.write(contact, "png", artifacts.resolve("moving-attacks.png").toFile());
         pass("all eighty composed poses preserve hood and walking feet");
+    }
+
+    private static void costumes(MvpSprites sprites, Path artifacts) throws java.io.IOException {
+        var mint = new PlayerOutfit(false, true);
+        var crown = new PlayerOutfit(true, false);
+        var both = new PlayerOutfit(true, true);
+        check(sprites.composedPlayerFrames() == 100, "only base frames are prepared at startup");
+        var pending = sprites.prepare(mint);
+        check(pending == sprites.prepare(both), "concurrent requests share hoodie preparation");
+        pending.join();
+        check(sprites.composedPlayerFrames() == 200, "exactly 100 hoodie frames prepared");
+        for (var facing : MvpPlayerAnimation.Facing.values()) {
+            for (int walk = -1; walk < 4; walk++) {
+                for (int attack = -1; attack < 4; attack++) {
+                    var pose = new MvpPlayerAnimation.Pose(facing, walk, attack);
+                    var original = sprites.player(pose);
+                    var tinted = sprites.player(pose, mint);
+                    check(original == sprites.player(pose, crown) && tinted == sprites.player(pose, both),
+                            "different headwear shares body frames");
+                    int cloth = 0;
+                    for (int y = 0; y < 64; y++) {
+                        for (int x = 0; x < 64; x++) {
+                            int before = original.getRGB(x, y), after = tinted.getRGB(x, y);
+                            if (before == after) { continue; }
+                            check(after == 0xff25594f || after == 0xff448c78 || after == 0xff75bea2 || after == 0xffa9e2c7,
+                                    "only cloth shades can change");
+                            check(before == 0xff273152 || before == 0xff404d76 || before == 0xff7796c1 || before == 0xffa7bbd7,
+                                    "skin, outline and transparency stay identical");
+                            cloth++;
+                        }
+                    }
+                    check(cloth > 150, "mint cloth present in every pose");
+                }
+            }
+        }
+        int shell = sprites.player(new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.UP, -1, -1), mint).getRGB(33, 45);
+        check(shell == 0xff7796c1, "back shell keeps its blue material");
+        for (String self : List.of("P1", "P2")) {
+            var renderer = new MvpArenaRenderer(sprites);
+            renderer.setOutfits(java.util.Map.of("P1", crown, "P2", mint));
+            renderer.accept(world(0, List.of()), self, 0);
+            renderer.localInput(self, self.equals("P1") ? 1 : -1, 0, null, 0);
+            var shots = List.of(new GameSnapshot.Bullet("B1", "P1", 340, 164), new GameSnapshot.Bullet("B2", "P2", 50, 214));
+            boolean bobbed = false;
+            for (int tick = 1; tick <= 5; tick++) {
+                long now = ms(tick * 40L);
+                var game = new GameSnapshot(tick, GameSnapshot.Phase.RUNNING, 1, List.of(
+                        new GameSnapshot.Player("P1", 110 + tick * 3, 150, 100, 100),
+                        new GameSnapshot.Player("P2", 240 - tick * 3, 200, 80, 100)), List.of(), shots);
+                renderer.accept(game, self, now);
+                var board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
+                Graphics2D g = board.createGraphics();
+                try { renderer.paint(g, game, self, now, null); } finally { g.dispose(); }
+                for (var player : game.players()) {
+                    var pose = renderer.playerPose(player, self, game.phase(), now);
+                    check(pose.walkFrame() >= 0 && pose.attackFrame() >= 0, "both players walk and attack simultaneously");
+                    int cx = player.x() + 14, feet = player.y() + 28;
+                    if (player.playerId().equals("P2")) {
+                        opaqueScaledPixels(board, sprites.player(pose, mint), cx, feet, 60, 1.5);
+                    } else {
+                        check(pose.facing() == MvpPlayerAnimation.Facing.RIGHT, "crown follows attack direction");
+                        int bob = pose.walkFrame() % 2;
+                        opaqueScaledPixels(board, sprites.crown(pose.facing()), cx, feet, 61 - bob, 1.5);
+                        bobbed |= bob == 1;
+                    }
+                }
+                if (tick == 5) { ImageIO.write(board, "png", artifacts.resolve("costumes-" + self + ".png").toFile()); }
+            }
+            check(bobbed, "crown followed the one-pixel gait offset");
+        }
+        check(sprites.prepare(mint) == pending && sprites.composedPlayerFrames() == 200,
+                "room reuse, ten two-player renders and re-equipping added zero frame compositions");
+        pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
     }
 
     private static void paperAndDedupe(MvpSprites sprites) {

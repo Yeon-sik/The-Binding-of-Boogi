@@ -2,6 +2,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.HashMap;
 import java.util.Set;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -14,11 +16,11 @@ import javax.swing.Timer;
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
-        SUBSCRIBE_CHAT, SHOP_VIEW, BUY_CROWN }
+        SUBSCRIBE_CHAT, SHOP_VIEW, BUY_CROWN, WARDROBE, SET_COSTUME }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wallet wallet, Set<String> crowns) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wallet wallet, boolean wardrobe, Map<String, PlayerOutfit> outfits) { }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -44,7 +46,8 @@ final class RoomClientSession {
     private RoomMatchReplica replica;
     private boolean chatEnabled;
     private MatchStore.Wallet wallet;
-    private Set<String> crowns = Set.of();
+    private boolean wardrobe;
+    private Map<String, PlayerOutfit> outfits = Map.of();
 
     private final String version;
 
@@ -57,7 +60,7 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, wallet, crowns);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, wallet, wardrobe, outfits);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -100,6 +103,7 @@ final class RoomClientSession {
         requestId = 0;
         username = "";
         wallet = null;
+        wardrobe = false;
         rooms = List.of();
         clearRoom();
         message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
@@ -118,13 +122,18 @@ final class RoomClientSession {
 
     void openShop() {
         requireEdt();
-        if (stage == Stage.ROOMS && pending == null) { begin(Action.SHOP_VIEW, "", ""); }
+        if (stage == Stage.ROOMS && pending == null) { begin(wardrobe ? Action.WARDROBE : Action.SHOP_VIEW, "", ""); }
     }
 
-    void buyCrown() {
+    void changeCostume(MatchStore.Item item) {
         requireEdt();
-        if (stage == Stage.ROOMS && pending == null && wallet != null && !wallet.crown()
-                && wallet.gold() >= MatchStore.CROWN_PRICE) { begin(Action.BUY_CROWN, "", ""); }
+        if (stage != Stage.ROOMS || pending != null || wallet == null) { return; }
+        if (!wallet.owns(item) && wallet.gold() < item.price) { return; }
+        if (wardrobe) {
+            MatchStore.Change change = !wallet.owns(item) ? MatchStore.Change.BUY
+                    : wallet.wears(item) ? MatchStore.Change.REMOVE : MatchStore.Change.EQUIP;
+            begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
+        } else if (item == MatchStore.Item.CROWN && !wallet.owns(item)) { begin(Action.BUY_CROWN, "", ""); }
     }
 
     void refreshRooms() {
@@ -160,7 +169,14 @@ final class RoomClientSession {
         if (stage != Stage.LOBBY || pending != null || lobby == null || lobby.phase() != LobbySnapshot.Phase.WAITING) { return; }
         boolean ready = lobby.members().stream().filter(member -> member.playerId().equals(selfPlayerId))
                 .findFirst().orElseThrow().ready();
-        begin(Action.SET_READY, "", "|" + roomId + "|" + (ready ? "0" : "1"));
+        String teammate = "";
+        if (wardrobe && !ready) {
+            var partner = lobby.members().stream().map(LobbySnapshot.Member::playerId)
+                    .filter(id -> !id.equals(selfPlayerId) && outfits.containsKey(id)).findFirst();
+            if (partner.isEmpty()) { return; }
+            teammate = "|" + partner.get();
+        }
+        begin(Action.SET_READY, "", "|" + roomId + "|" + (ready ? "0" : "1") + teammate);
     }
 
     boolean sendInput(GameInput input) {
@@ -200,7 +216,8 @@ final class RoomClientSession {
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
             case LOGIN -> "로그인 중입니다…";
-            case SHOP_VIEW -> "계정 골드를 확인하는 중입니다…";
+            case WARDROBE, SHOP_VIEW -> "계정 골드를 확인하는 중입니다…";
+            case SET_COSTUME -> "착용 정보를 갱신하는 중입니다…";
             case BUY_CROWN -> "왕관을 구매하는 중입니다…";
             case LIST_ROOMS -> "방 목록을 불러오는 중입니다…";
             case CREATE_ROOM -> "방을 만드는 중입니다…";
@@ -254,8 +271,26 @@ final class RoomClientSession {
             case "COSTUMES" -> {
                 RoomCodec.requireLength(fields, 3);
                 if (!fields[1].equals(roomId)) { throw invalid(); }
-                crowns = fields[2].isEmpty() ? Set.of() : Set.of(fields[2].split(",", -1));
-                crowns.forEach(ContractIds::player);
+                Map<String, PlayerOutfit> roster = new HashMap<>();
+                if (!fields[2].isEmpty()) {
+                    for (String player : fields[2].split(",", -1)) {
+                        roster.put(ContractIds.player(player), new PlayerOutfit(true, false));
+                    }
+                }
+                outfits = Map.copyOf(roster);
+                changed();
+            }
+            case "OUTFITS" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!wardrobe || !fields[1].equals(roomId)) { throw invalid(); }
+                Map<String, PlayerOutfit> roster = new HashMap<>();
+                for (String entry : fields[2].split(",", -1)) {
+                    String[] pair = entry.split(":", -1);
+                    RoomCodec.requireLength(pair, 2);
+                    if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1])) != null) { throw invalid(); }
+                }
+                if (!roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
+                outfits = Map.copyOf(roster);
                 changed();
             }
             case "ROOM_CHAT" -> {
@@ -281,6 +316,11 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE
+                && pending.argument().equals("login")) {
+            begin(Action.SHOP_VIEW, "login", "");
+            return;
+        }
         // Earlier room servers return BAD_FORMAT with request ID zero for the optional shop probe.
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.SHOP_VIEW
                 && pending.argument().equals("login")) {
@@ -306,7 +346,17 @@ final class RoomClientSession {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
                 stage = Stage.ROOMS;
-                begin(Action.SHOP_VIEW, "login", "");
+                begin(Action.WARDROBE, "login", "");
+            }
+            case WARDROBE, SET_COSTUME -> {
+                String[] values = fields[3].split(",", -1);
+                RoomCodec.requireLength(values, 3);
+                wallet = new MatchStore.Wallet(Long.parseLong(values[0]), RoomCodec.outfit(values[1]), RoomCodec.outfit(values[2]));
+                wardrobe = true;
+                if (completed.argument().equals("login")) { refreshRooms(); }
+                else if (completed.action() == Action.SET_COSTUME && !wallet.owns(MatchStore.Item.valueOf(completed.argument()))) {
+                    fail("상품을 구매할 골드가 부족합니다.");
+                } else { message = ""; }
             }
             case SHOP_VIEW, BUY_CROWN -> {
                 String[] values = fields[3].split(",", -1);
@@ -314,7 +364,7 @@ final class RoomClientSession {
                 if (!values[1].equals("0") && !values[1].equals("1")) { throw invalid(); }
                 wallet = new MatchStore.Wallet(Long.parseLong(values[0]), values[1].equals("1"));
                 if (completed.argument().equals("login")) { refreshRooms(); }
-                else if (completed.action() == Action.BUY_CROWN && !wallet.crown()) { fail("골드가 부족합니다."); }
+                else if (completed.action() == Action.BUY_CROWN && !wallet.owned().crown()) { fail("골드가 부족합니다."); }
                 else { message = ""; }
             }
             case LIST_ROOMS -> {
@@ -362,7 +412,7 @@ final class RoomClientSession {
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
-        crowns = Set.of();
+        outfits = Map.of();
         gameRequests.clear();
     }
 
@@ -389,6 +439,7 @@ final class RoomClientSession {
 
     private static String reason(String code) {
         return switch (code) {
+            case "ROSTER_CHANGED" -> "팀원이 바뀌었습니다. 외형을 확인한 뒤 다시 준비하세요.";
             case "ACCOUNT_EXISTS" -> "이미 사용 중인 아이디입니다. 다른 아이디를 사용하거나 로그인하세요.";
             case "INVALID_CREDENTIALS" -> "아이디 또는 비밀번호가 올바르지 않습니다.";
             case "ALREADY_LOGGED_IN" -> "이미 로그인한 계정입니다. 다른 창의 연결을 종료한 뒤 다시 시도하세요.";

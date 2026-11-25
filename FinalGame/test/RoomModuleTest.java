@@ -11,6 +11,7 @@ public final class RoomModuleTest {
 
     public static void main(String[] args) {
         check("capacity, ready cancellation and exactly one start", RoomModuleTest::readyOnce);
+        check("replacement teammate requires a new ready", RoomModuleTest::replacement);
         check("ordered tick inputs, stale IDs and restart", RoomModuleTest::ticksAndRestart);
         check("leave in combat and disconnect during transition", RoomModuleTest::departures);
         check("two rooms isolate state, commands and recipients", RoomModuleTest::isolatedRooms);
@@ -18,7 +19,7 @@ public final class RoomModuleTest {
         check("start failure clears readiness without opening a match", RoomModuleTest::startFailure);
         check("tick failure discards unpublished events and keeps both rooms usable", RoomModuleTest::tickFailure);
         check("abort failure still removes the member and ends the match", RoomModuleTest::abortFailure);
-        System.out.println("ALL ROOM TESTS PASSED: 8 groups");
+        System.out.println("ALL ROOM TESTS PASSED: 9 groups");
     }
 
     private static void readyOnce() {
@@ -44,6 +45,20 @@ public final class RoomModuleTest {
         equal(List.of(FIRST, SECOND), f.latest().sessionIds(), "start recipients");
         equal(LobbySnapshot.Phase.PLAYING, f.latest().lobby().phase(), "playing lobby");
         equal(0L, f.match().snapshot().tick(), "start tick");
+    }
+
+    private static void replacement() {
+        ProbeModule module = new ProbeModule(Fault.NONE);
+        Fixture f = new Fixture("R1", module);
+        f.room.join(FIRST);
+        f.room.join(SECOND);
+        f.ok(f.ready(FIRST, 1, true));
+        f.room.disconnect(SECOND);
+        f.room.join(THIRD);
+        f.ok(f.ready(THIRD, 1, true));
+        equal(0, module.starts, "new teammate cannot reuse previous ready");
+        f.ok(f.ready(FIRST, 2, true));
+        equal(1, module.starts, "both ready for replacement roster");
     }
 
     private static void ticksAndRestart() {
