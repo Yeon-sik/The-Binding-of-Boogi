@@ -3,6 +3,7 @@ import java.awt.Container;
 import java.awt.DefaultKeyboardFocusManager;
 import java.awt.Graphics2D;
 import java.awt.KeyboardFocusManager;
+import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
@@ -33,10 +34,11 @@ public final class MvpGameScreenTest {
             interpolationAndStaleFrames();
             localPreview();
             localInertia();
+            chatTracking(artifacts);
             render(artifacts);
         });
         expect(IllegalStateException.class, MvpGameScreen::new);
-        System.out.println("ALL MVP SCREEN TESTS PASSED: 8 groups (headless Swing; no server)");
+        System.out.println("ALL MVP SCREEN TESTS PASSED: 9 groups (headless Swing; no server)");
         System.out.println("SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -253,6 +255,7 @@ public final class MvpGameScreenTest {
                 List.of(), List.of(), dungeon);
         h.screen.showGame(new VerifiedSnapshot(1, "R1", match(2), MvpGameModule.RANDOM_PLAN.rulesVersion(), 4, "0".repeat(64), nearDoor));
         save(h.screen, artifacts.resolve("near-door.png"));
+        chatDisplay(h, artifacts);
         var spawn = MvpRoomTemplate.TWO_PILLARS.monsterSpawns().getFirst();
         var combatRoom = new GameSnapshot(11, GameSnapshot.Phase.RUNNING, 1,
                 List.of(new GameSnapshot.Player("P1", 112, 232, 100, 100), new GameSnapshot.Player("P2", 184, 232, 100, 100)),
@@ -269,13 +272,121 @@ public final class MvpGameScreenTest {
         pass("rendered actual Swing component with tiled walls, a monster spawn and players near the room edges");
     }
 
+    private static void chatDisplay(Harness h, Path artifacts) {
+        List<String> outgoing = new ArrayList<>();
+        h.screen.enableChat(text -> outgoing.add(text));
+        key(h.screen, KeyEvent.VK_W, false);
+        key(h.screen, KeyEvent.VK_ENTER, false);
+        check(h.sent.getLast().equals(new GameInput.Move(0, 0)), "opening chat ends held movement");
+        JComponent root = h.screen.component();
+        JTextField input = (JTextField) find(root, "gameChatInput");
+        input.setText("  함께 가요  ");
+        input.postActionEvent();
+        check(outgoing.equals(List.of("함께 가요")) && input.getText().isEmpty(), "Enter sends the composed chat");
+
+        layout(root);
+        JComponent arena = (JComponent) find(root, "gameArena");
+        BufferedImage before = renderComponent(arena);
+        for (int i = 1; i <= 6; i++) { h.screen.showChat("P2", "채팅 기록 " + i); }
+        h.screen.showChat("P1", "문이 열렸어요. ".repeat(10));
+        BufferedImage shown = renderComponent(arena);
+        check(!sameUpperArena(before, shown), "the bubble renders above the player at the upper door");
+        save(h.screen, artifacts.resolve("chat.png"));
+
+        h.time.set(4_000_000_000L);
+        check(sameUpperArena(before, renderComponent(arena)), "the speech bubble disappears after four seconds");
+        pass("game chat input, bubble above the player and expiry");
+    }
+
+    private static void chatTracking(Path artifacts) {
+        Harness chatting = harness("P1");
+        Harness reference = harness("P1");
+        for (Harness h : List.of(chatting, reference)) {
+            h.screen.showLobby(lobby(LobbySnapshot.Phase.PLAYING));
+            h.screen.enableChat(text -> true);
+            h.screen.showGame(chatTrackingFrame(10, 110, 130, 640, 230));
+            JComponent root = h.screen.component();
+            root.setSize(root.getPreferredSize());
+            layout(root);
+        }
+        chatting.screen.showChat("P1", "오른쪽으로 가요");
+        chatting.screen.showChat("P2", "왼쪽으로 가요");
+        JComponent arena = (JComponent) find(chatting.screen.component(), "gameArena");
+        JComponent plainArena = (JComponent) find(reference.screen.component(), "gameArena");
+        BufferedImage before = renderComponent(arena);
+        BufferedImage plainBefore = renderComponent(plainArena);
+        for (Harness h : List.of(chatting, reference)) {
+            h.screen.showGame(chatTrackingFrame(11, 170, 160, 580, 200));
+            h.time.set(25_000_000L);
+        }
+        BufferedImage middle = renderComponent(arena);
+        BufferedImage plainMiddle = renderComponent(plainArena);
+        save(chatting.screen, artifacts.resolve("chat-moving.png"));
+        chatting.time.set(50_000_000L);
+        reference.time.set(50_000_000L);
+        BufferedImage after = renderComponent(arena);
+        BufferedImage plainAfter = renderComponent(plainArena);
+        for (boolean local : new boolean[] {true, false}) {
+            Point from = bubbleCenter(before, plainBefore, local);
+            Point halfway = bubbleCenter(middle, plainMiddle, local);
+            Point to = bubbleCenter(after, plainAfter, local);
+            int direction = local ? 1 : -1;
+            check(direction * (to.x - from.x) > 20 && direction * (to.y - from.y) > 10,
+                    "The bubble moves with its sender on both axes");
+            check(Math.abs(2 * halfway.x - from.x - to.x) <= 2 && Math.abs(2 * halfway.y - from.y - to.y) <= 2,
+                    "The bubble follows the sender at the interpolated position between snapshots");
+        }
+        pass("local and remote speech bubbles follow moving players between server snapshots");
+    }
+
+    private static VerifiedSnapshot chatTrackingFrame(int tick, int firstX, int firstY, int secondX, int secondY) {
+        GameSnapshot game = new GameSnapshot(tick, GameSnapshot.Phase.RUNNING, 1,
+                List.of(new GameSnapshot.Player("P1", firstX, firstY, 100, 100),
+                        new GameSnapshot.Player("P2", secondX, secondY, 100, 100)), List.of(), List.of());
+        return new VerifiedSnapshot(1, "R1", match(1), "mvp-1", 3, "0".repeat(64), game);
+    }
+
+    private static Point bubbleCenter(BufferedImage withChat, BufferedImage plain, boolean left) {
+        int split = withChat.getWidth() / 2;
+        int start = left ? 0 : split;
+        int end = left ? split : withChat.getWidth();
+        int leftmost = end;
+        int rightmost = start;
+        int highest = withChat.getHeight();
+        int lowest = 0;
+        for (int y = 0; y < withChat.getHeight(); y++) {
+            for (int x = start; x < end; x++) {
+                if (withChat.getRGB(x, y) == plain.getRGB(x, y)) { continue; }
+                leftmost = Math.min(leftmost, x);
+                rightmost = Math.max(rightmost, x);
+                highest = Math.min(highest, y);
+                lowest = Math.max(lowest, y);
+            }
+        }
+        check(leftmost < rightmost && highest < lowest, "Speech bubble must be visible");
+        return new Point((leftmost + rightmost) / 2, (highest + lowest) / 2);
+    }
+
+    private static boolean sameUpperArena(BufferedImage first, BufferedImage second) {
+        for (int y = 0; y < first.getHeight() / 3; y++) {
+            for (int x = 0; x < first.getWidth(); x++) {
+                if (first.getRGB(x, y) != second.getRGB(x, y)) { return false; }
+            }
+        }
+        return true;
+    }
+
     private static void save(MvpGameScreen screen, Path path) {
         JComponent root = screen.component(); root.setSize(root.getPreferredSize()); layout(root);
-        BufferedImage image = new BufferedImage(root.getWidth(), root.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D graphics = image.createGraphics();
-        try { root.printAll(graphics); } finally { graphics.dispose(); }
-        try { ImageIO.write(image, "png", path.toFile()); }
+        try { ImageIO.write(renderComponent(root), "png", path.toFile()); }
         catch (java.io.IOException failure) { throw new AssertionError(failure); }
+    }
+
+    private static BufferedImage renderComponent(JComponent component) {
+        BufferedImage image = new BufferedImage(component.getWidth(), component.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D graphics = image.createGraphics();
+        try { component.printAll(graphics); } finally { graphics.dispose(); }
+        return image;
     }
 
     private static void layout(Container container) {

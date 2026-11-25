@@ -16,8 +16,10 @@ final class RoomCodec {
     static final int MAX_BULLETS = GameSnapshot.MAX_BULLETS;
     static final int MAX_ROOMS = 16;
     static final int MAX_PICKUPS = 16;
+    static final String CHAT_CAPABILITY = "CHAT";
 
-    sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input {
+    sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
+            SubscribeChat, Chat {
         long id();
     }
 
@@ -30,6 +32,8 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
+    record SubscribeChat(long id, String roomId) implements Request { }
+    record Chat(long id, String roomId, String message) implements Request { }
 
     record RoomInfo(String roomId, String name, int members, LobbySnapshot.Phase phase) {
         RoomInfo {
@@ -58,6 +62,11 @@ final class RoomCodec {
             case "JOIN_ROOM" -> { requireLength(f, 3); yield new Join(id, ContractIds.room(f[2])); }
             case "LEAVE_ROOM" -> { requireLength(f, 3); yield new Leave(id, ContractIds.room(f[2])); }
             case "SYNC_REQUEST" -> { requireLength(f, 3); yield new Sync(id, ContractIds.room(f[2])); }
+            case "SUBSCRIBE_CHAT" -> { requireLength(f, 3); yield new SubscribeChat(id, ContractIds.room(f[2])); }
+            case "ROOM_CHAT" -> {
+                requireLength(f, 4);
+                yield new Chat(id, ContractIds.room(f[2]), decodeChat(f[3]));
+            }
             case "SET_READY" -> {
                 requireLength(f, 4);
                 yield new Ready(id, ContractIds.room(f[2]), flag(f[3]));
@@ -92,6 +101,19 @@ final class RoomCodec {
     static String credentials(String command, long id, String username, String password) {
         return command + "|" + id + "|" + base64(username.getBytes(StandardCharsets.UTF_8))
                 + "|" + base64(password.getBytes(StandardCharsets.UTF_8));
+    }
+
+    static String chatFrame(String sourceId, String roomId, String message) {
+        return checkedFrame("ROOM_CHAT|" + sourceId + "|" + roomId + "|"
+                + base64(chatText(message).getBytes(StandardCharsets.UTF_8)));
+    }
+
+    static String decodeChat(String field) { return chatText(text(field)); }
+
+    private static String chatText(String message) {
+        if (!NetworkSecurity.validFrame(message) || message.isBlank()
+                || message.codePointCount(0, message.length()) > GameProtocol.MAX_CHAT_CHARS) { throw badFormat(); }
+        return message;
     }
 
     static String result(long id, String status, String value) {

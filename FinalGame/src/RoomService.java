@@ -65,6 +65,10 @@ public final class RoomService<S> {
             return;
         }
         session.lastRequest = request.id();
+        if (request instanceof RoomCodec.Chat && !session.chatAttempts.allow()) {
+            session.result(request.id(), "RATE_LIMITED");
+            return;
+        }
         if (request instanceof RoomCodec.Credentials credentials) { authenticate(session, credentials); }
         else { enqueue(session, () -> dispatch(session, request)); }
     }
@@ -153,7 +157,26 @@ public final class RoomService<S> {
                     if (session.synced) { session.result(sync.id(), "ALREADY_SYNCED"); return; }
                     session.synced = true;
                     room.replay(session.connection);
-                    session.result(sync.id(), "OK");
+                    session.result(sync.id(), "OK", RoomCodec.CHAT_CAPABILITY);
+                }
+            }
+            case RoomCodec.SubscribeChat subscribe -> {
+                HostedRoom room = membership(session, subscribe.id(), subscribe.roomId());
+                if (room != null) {
+                    session.chatEnabled = session.synced;
+                    session.result(subscribe.id(), session.chatEnabled ? "OK" : "CHAT_UNAVAILABLE");
+                }
+            }
+            case RoomCodec.Chat chat -> {
+                HostedRoom room = membership(session, chat.id(), chat.roomId());
+                if (room != null) {
+                    if (!session.chatEnabled) {
+                        session.result(chat.id(), "CHAT_UNAVAILABLE");
+                        return;
+                    }
+                    String frame = RoomCodec.chatFrame(session.playerId, room.id, chat.message());
+                    sessions.values().stream().filter(peer -> peer.room == room && peer.chatEnabled)
+                            .forEach(peer -> peer.connection.send(frame));
                 }
             }
             case RoomCodec.Ready ready -> {
@@ -180,9 +203,7 @@ public final class RoomService<S> {
         if (room == null) { session.result(request.id(), "NO_SUCH_ROOM"); return; }
         RoomRuntime.JoinResult joined = room.runtime.join(session.id);
         if (joined.status() == RoomRuntime.Status.OK) {
-            session.room = room;
-            session.playerId = joined.playerId();
-            session.synced = false;
+            session.enterRoom(room, joined.playerId());
         }
         session.result(request.id(), joined.status().name(), Objects.toString(joined.playerId(), ""));
     }
@@ -194,8 +215,7 @@ public final class RoomService<S> {
         HostedRoom room = new HostedRoom(id, request.name(), false);
         rooms.put(id, room);
         RoomRuntime.JoinResult joined = room.runtime.join(session.id);
-        session.room = room;
-        session.playerId = joined.playerId();
+        session.enterRoom(room, joined.playerId());
         session.synced = false;
         session.result(request.id(), "OK", id + "," + joined.playerId());
     }
@@ -292,6 +312,7 @@ public final class RoomService<S> {
     private final class Session {
         private final String id = UUID.randomUUID().toString().replace("-", "");
         private final RateLimiter authAttempts = new RateLimiter(4, 1);
+        private final RateLimiter chatAttempts = new RateLimiter(5, 2);
         private final ServerReceiver connection;
         private volatile boolean disconnected;
         private long lastRequest;
@@ -299,8 +320,15 @@ public final class RoomService<S> {
         private String playerId;
         private HostedRoom room;
         private boolean synced;
+        private boolean chatEnabled;
 
         private Session(ServerReceiver connection) { this.connection = connection; }
+        private void enterRoom(HostedRoom joined, String joinedPlayerId) {
+            room = joined;
+            playerId = joinedPlayerId;
+            synced = false;
+            chatEnabled = false;
+        }
         private void result(long request, String status) { result(request, status, ""); }
         private void result(long request, String status, String value) {
             connection.send(RoomCodec.result(request, status, value));

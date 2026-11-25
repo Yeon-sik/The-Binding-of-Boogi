@@ -1,9 +1,10 @@
+import java.util.function.Predicate;
 import javax.swing.JComponent;
 
 /**
  * 클라이언트의 A → B 경계. A는 수신·검증을 마친 타입만 전달하며 모든 호출은 EDT에서 한다.
  * B의 화면은 전송 문자열을 파싱하지 않고, 게임 입력은 enterRoom으로 받은 GameInputSink로만 보낸다.
- * 접속·로그인·방 선택·준비·채팅 화면은 A, 게임 키 입력·캐릭터·스테이지 화면은 B가 구현한다.
+ * 접속·로그인·방 선택·준비와 채팅 전송은 A, 게임 키 입력·캐릭터·스테이지·게임 내 채팅 표시는 B가 구현한다.
  * 게임 키 바인딩은 B의 component에 두고, A의 텍스트 입력에 포커스가 있을 때는 게임 키를 처리하지 않는다.
  * 확정 이벤트 전달은 클라이언트 원장 검증(M3)과 함께 추가하며 공통 계약 변경으로 다룬다.
  */
@@ -22,6 +23,12 @@ public interface GameScreen {
      * matchId 또는 game().stageId()가 바뀌면 B는 유지 중인 입력과 보간 상태를 비운다.
      */
     void showGame(VerifiedSnapshot snapshot);
+
+    /** 서버가 방 채팅을 활성화한 뒤, 입력한 한 줄을 전송할 수 있게 한다. */
+    default void enableChat(Predicate<String> send) { }
+
+    /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
+    default void showChat(String playerId, String text) { }
 
     /** 결과 모션이 남아 있으면 대기실로 돌아가기까지 기다릴 밀리초를 반환한다. */
     default int resultAnimationMillisRemaining() { return 0; }

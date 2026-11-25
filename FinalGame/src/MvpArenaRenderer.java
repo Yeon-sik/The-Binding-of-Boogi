@@ -1,11 +1,15 @@
 import java.awt.AlphaComposite;
 import java.awt.BasicStroke;
 import java.awt.Color;
+import java.awt.FontMetrics;
 import java.awt.Graphics2D;
+import java.awt.Rectangle;
 import java.awt.RenderingHints;
 import java.awt.image.BufferedImage;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -23,9 +27,13 @@ final class MvpArenaRenderer {
     private static final long WALK_HOLD_NANOS = 100_000_000L;
     private static final double MONSTER_WALK_SMOOTHING = 0.25;
     private static final double MONSTER_AXIS_SWITCH_RATIO = 1.5;
+    private static final long CHAT_BUBBLE_NANOS = 4_000_000_000L;
+    private static final int CHAT_BUBBLE_LINES = 3;
+    private static final int CHAT_BUBBLE_TEXT_WIDTH = 210;
     private final MvpSprites sprites;
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
+    private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
     private GameSnapshot previous;
     private BossDefeat bossDefeat;
     private int localDx;
@@ -33,6 +41,12 @@ final class MvpArenaRenderer {
     private MvpPlayerAnimation.Facing localAim;
 
     MvpArenaRenderer(MvpSprites sprites) { this.sprites = sprites; }
+
+    void showChat(String playerId, String text, long now) {
+        chatBubbles.put(playerId, new ChatBubble(text, now));
+    }
+
+    void clearChat() { chatBubbles.clear(); }
 
     void reset() { poses.clear(); bullets.clear(); previous = null; bossDefeat = null; localDx = 0; localDy = 0; localAim = null; }
 
@@ -195,18 +209,106 @@ final class MvpArenaRenderer {
             health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
         if (dungeon != null) { paintMap(g, dungeon, room.width()); }
-        if (bossRoom && bossDefeatMillisRemaining(now) > 0) { return; }
-        switch (world.phase()) {
-            case TRANSITION -> overlay(g, room, "스테이지 완료", "잠시 후 다음 스테이지로 이동합니다.");
-            case CLEARED -> overlay(g, room, "과제 제출 완료", "모든 스테이지를 클리어했습니다.");
-            case FAILED -> overlay(g, room, "과제에 파묻혔습니다", "다시 준비하고 도전하세요.");
-            case ABORTED -> overlay(g, room, "경기 종료", "플레이어 이탈 또는 연결 종료로 취소되었습니다.");
-            case RUNNING -> {
-                if (world.players().stream().anyMatch(p -> p.playerId().equals(self) && p.hp() == 0)) {
-                    overlay(g, room, "쓰러졌습니다", "동료의 플레이를 기다리는 중입니다.");
+        if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
+            switch (world.phase()) {
+                case TRANSITION -> overlay(g, room, "스테이지 완료", "잠시 후 다음 스테이지로 이동합니다.");
+                case CLEARED -> overlay(g, room, "과제 제출 완료", "모든 스테이지를 클리어했습니다.");
+                case FAILED -> overlay(g, room, "과제에 파묻혔습니다", "다시 준비하고 도전하세요.");
+                case ABORTED -> overlay(g, room, "경기 종료", "플레이어 이탈 또는 연결 종료로 취소되었습니다.");
+                case RUNNING -> {
+                    if (world.players().stream().anyMatch(p -> p.playerId().equals(self) && p.hp() == 0)) {
+                        overlay(g, room, "쓰러졌습니다", "동료의 플레이를 기다리는 중입니다.");
+                    }
                 }
             }
         }
+        paintChatBubbles(g, world, room.width(), now);
+    }
+
+    private void paintChatBubbles(Graphics2D g, GameSnapshot world, int roomWidth, long now) {
+        chatBubbles.values().removeIf(bubble -> now - bubble.receivedAt() >= CHAT_BUBBLE_NANOS);
+        if (chatBubbles.isEmpty()) { return; }
+        g.setFont(sprites.font(14));
+        var layouts = new ArrayList<ChatBubbleLayout>(2);
+        for (GameSnapshot.Player player : world.players()) {
+            ChatBubble bubble = chatBubbles.get(player.playerId());
+            if (bubble != null) { layouts.add(layoutChatBubble(g.getFontMetrics(), player, bubble.text(), roomWidth)); }
+        }
+        if (layouts.size() == 2) { separateChatBubbles(layouts.getFirst(), layouts.getLast(), roomWidth); }
+        for (ChatBubbleLayout layout : layouts) { paintChatBubble(g, layout); }
+    }
+
+    private static ChatBubbleLayout layoutChatBubble(FontMetrics metrics, GameSnapshot.Player player,
+            String text, int roomWidth) {
+        int textWidth = Math.min(CHAT_BUBBLE_TEXT_WIDTH, roomWidth / 2 - 24);
+        var lines = new ArrayList<String>(CHAT_BUBBLE_LINES);
+        String rest = text;
+        for (int row = 0; row < CHAT_BUBBLE_LINES && !rest.isEmpty(); row++) {
+            if (row == CHAT_BUBBLE_LINES - 1) {
+                lines.add(fitChatLine(metrics, rest, textWidth));
+                break;
+            }
+            int end = fittingChatPrefix(metrics, rest, textWidth);
+            lines.add(rest.substring(0, end));
+            rest = rest.substring(end).stripLeading();
+        }
+        int width = lines.stream().mapToInt(metrics::stringWidth).max().orElse(0) + 16;
+        int height = metrics.getHeight() * lines.size() + 8;
+        int center = player.x() + MvpGameRules.PLAYER_SIZE / 2;
+        int feet = player.y() + MvpGameRules.PLAYER_SIZE;
+        int left = Math.clamp(center - width / 2, 4, roomWidth - width - 4);
+        int bottom = feet - scaled(59, MvpGameRules.ACTOR_SPRITE_SCALE) - 16;
+        return new ChatBubbleLayout(lines, center, new Rectangle(left, bottom - height, width, height));
+    }
+
+    private static void separateChatBubbles(ChatBubbleLayout first, ChatBubbleLayout second, int roomWidth) {
+        Rectangle left = first.bounds();
+        Rectangle right = second.bounds();
+        if (!left.intersects(right)) { return; }
+        if (first.center() > second.center()) {
+            left = second.bounds();
+            right = first.bounds();
+        }
+        int divider = Math.clamp((first.center() + second.center()) / 2, left.width + 8, roomWidth - right.width - 8);
+        left.x = Math.min(left.x, divider - left.width - 4);
+        right.x = Math.max(right.x, divider + 4);
+    }
+
+    private static void paintChatBubble(Graphics2D g, ChatBubbleLayout layout) {
+        Rectangle box = layout.bounds();
+        FontMetrics metrics = g.getFontMetrics();
+        int bottom = box.y + box.height;
+        int tail = Math.clamp(layout.center(), box.x + 8, box.x + box.width - 8);
+        g.setColor(LABEL_LIGHT);
+        g.fillRoundRect(box.x, box.y, box.width, box.height, 10, 10);
+        g.fillPolygon(new int[] {tail - 5, tail + 5, layout.center()},
+                new int[] {bottom - 2, bottom - 2, bottom + 6}, 3);
+        g.setColor(INK);
+        int y = box.y + 4 + metrics.getAscent();
+        for (String line : layout.lines()) {
+            g.drawString(line, box.x + 8, y);
+            y += metrics.getHeight();
+        }
+    }
+
+    static String fitChatLine(FontMetrics metrics, String text, int width) {
+        if (metrics.stringWidth(text) <= width) { return text; }
+        String ellipsis = "…";
+        if (metrics.stringWidth(ellipsis) > width) { return ""; }
+        int end = fittingChatPrefix(metrics, text, width - metrics.stringWidth(ellipsis));
+        return text.substring(0, end).stripTrailing() + ellipsis;
+    }
+
+    private static int fittingChatPrefix(FontMetrics metrics, String text, int width) {
+        int start = 0;
+        int end = text.codePointCount(0, text.length());
+        while (start < end) {
+            int middle = (start + end + 1) / 2;
+            int offset = text.offsetByCodePoints(0, middle);
+            if (metrics.stringWidth(text.substring(0, offset)) <= width) { start = middle; }
+            else { end = middle - 1; }
+        }
+        return text.offsetByCodePoints(0, start);
     }
 
     private static int roomLabelTop(MvpDungeonView dungeon) {
@@ -417,6 +519,8 @@ final class MvpArenaRenderer {
     }
 
     private record BossDefeat(int x, int y, long startedAt) { }
+    private record ChatBubble(String text, long receivedAt) { }
+    private record ChatBubbleLayout(List<String> lines, int center, Rectangle bounds) { }
 
     private static final class Pose {
         private final MvpPlayerAnimation animation = new MvpPlayerAnimation();

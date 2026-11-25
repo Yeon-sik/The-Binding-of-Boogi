@@ -5,9 +5,11 @@ import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.Callable;
@@ -88,17 +90,19 @@ public final class RoomClientAcceptanceTest {
                 MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, MatchStore.TRANSIENT, RoomCodec.DUNGEON_VERSION);
         try (Fixture fixture = new Fixture(output.resolve("dungeon"), rooms);
                 UiClient a = new UiClient(fixture, "랜덤 맵 A", false);
-                UiClient b = new UiClient(fixture, "랜덤 맵 B", false)) {
-            for (UiClient client : List.of(a, b)) {
-                String account = client == a ? "dungeon_a" : "dungeon_b";
+                UiClient b = new UiClient(fixture, "랜덤 맵 B", false);
+                UiClient c = new UiClient(fixture, "다른 방 C", false)) {
+            for (UiClient client : List.of(a, b, c)) {
+                String account = client == a ? "dungeon_a" : client == b ? "dungeon_b" : "dungeon_c";
                 client.authenticate(true, account, "test-password-123");
                 await("v8 signup", () -> !client.view().busy() && client.view().message().contains("가입했습니다"));
                 client.authenticate(false, account, "test-password-123");
                 await("v8 login", () -> browser(client));
                 client.click("startJoin");
-                edt(() -> { table(client).setRowSelectionInterval(0, 0); return null; });
+                int roomRow = client == c ? 1 : 0;
+                edt(() -> { table(client).setRowSelectionInterval(roomRow, roomRow); return null; });
                 client.click("joinRoom");
-                await("join same v8 room", () -> lobby(client, client == a ? 1 : 2));
+                await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
             a.click("ready");
             b.click("ready");
@@ -133,7 +137,54 @@ public final class RoomClientAcceptanceTest {
             await("v8 movement reaches both clients", () -> playerX(a, player) > initialX && playerX(b, player) > initialX);
             capture(a, output.resolve("dungeon-game.png"));
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
+            chatRoundTrip(a, b, c);
+            capture(a, output.resolve("dungeon-chat.png"));
+            a.click("leaveGame");
+            await("leave clears the chat input and room history", () -> browser(a)
+                    && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
         }
+    }
+
+    private static void chatRoundTrip(UiClient a, UiClient b, UiClient otherRoom) throws Exception {
+        check(!a.view().roomId().equals(otherRoom.view().roomId()), "chat isolation test uses a separate room");
+        List<String> sent = new ArrayList<>();
+        for (int i = 0; i < 9; i++) {
+            UiClient sender = i % 2 == 0 ? a : b;
+            String text = "한글 | 채팅 " + i;
+            sent.add(sender.view().selfPlayerId() + ": " + text);
+            edt(() -> {
+                JTextField input = chatInput(sender);
+                sender.checkVisible(input, "gameChatInput");
+                input.setText(text);
+                input.postActionEvent();
+                check(input.getText().isEmpty(), "queued chat clears the compose field");
+                return null;
+            });
+            List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 7), sent.size()));
+            await("both peers show the latest messages in server order",
+                    () -> displayedChat(a).equals(expected) && displayedChat(b).equals(expected));
+        }
+        check(otherRoom.view().stage() == RoomClientSession.Stage.LOBBY && displayedChat(otherRoom).isEmpty(),
+                "the third client receives no messages from another room");
+        System.out.println("[PASS] v8 room chat in both directions, Korean and delimiters, seven messages and room isolation");
+    }
+
+    private static JTextField chatInput(UiClient client) {
+        return (JTextField) find(client.panel, "gameChatInput");
+    }
+
+    private static List<String> displayedChat(UiClient client) throws Exception {
+        return edt(() -> {
+            JComponent footer = (JComponent) chatInput(client).getParent();
+            int height = footer.getFontMetrics(footer.getFont()).getHeight();
+            List<String> lines = new ArrayList<>();
+            for (int row = 0; row < 7; row++) {
+                MouseEvent point = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 2, row * height, 0, false);
+                String line = footer.getToolTipText(point);
+                if (line != null) { lines.add(line); }
+            }
+            return lines;
+        });
     }
 
     private static int playerX(UiClient client, String player) throws Exception {
@@ -396,6 +447,13 @@ public final class RoomClientAcceptanceTest {
                 .mapToObj(id -> new RoomCodec.RoomInfo("R" + id, "가".repeat(32), 2, LobbySnapshot.Phase.PLAYING)).toList();
         check(NetworkSecurity.validFrame(RoomCodec.result(Long.MAX_VALUE, "OK", RoomCodec.roomList(maximum))), "maximum directory fits frame limit");
         System.out.println("[PASS] room-title codec, malformed names and maximum-size directory");
+        String chat = "|한글 😀".repeat(30);
+        check(RoomCodec.request(RoomCodec.chatFrame("1", "R3", chat)).equals(new RoomCodec.Chat(1, "R3", chat)),
+                "chat preserves Unicode and protocol delimiters");
+        rejects(() -> RoomCodec.chatFrame("1", "R3", "   "));
+        rejects(() -> RoomCodec.chatFrame("1", "R3", "가".repeat(GameProtocol.MAX_CHAT_CHARS + 1)));
+        rejects(() -> RoomCodec.request("ROOM_CHAT|1|R3|" + RoomCodec.base64(new byte[] {10})));
+        System.out.println("[PASS] bounded room-chat codec and malformed text rejection");
     }
 
     private static boolean browser(UiClient client) throws Exception {
