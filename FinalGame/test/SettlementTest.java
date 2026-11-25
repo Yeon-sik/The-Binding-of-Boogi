@@ -244,8 +244,11 @@ public final class SettlementTest {
                     check(a.request("BUY_CROWN", "").equals("20,1"), "purchase deducts price and grants crown");
                     check(a.request("BUY_CROWN", "").equals("20,1"), "repeat purchase does not charge twice");
                     check(store.wallet(accountB).equals(new MatchStore.Wallet(20, false)), "ownership is account scoped");
-                    a.request("JOIN_ROOM", "|R1");
+                    a.login("network_two", "ALREADY_LOGGED_IN");
+                    String crownPlayer = a.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
+                    check(a.frameStartingWith("COSTUMES|R1|").equals("COSTUMES|R1|" + crownPlayer),
+                            "rejected login preserves the signed-in account's equipped costume");
                     b.snapshot();
                     a.socket.close();
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
@@ -310,9 +313,10 @@ public final class SettlementTest {
             check(reader.readLine(5000).startsWith("WELCOME|" + RoomCodec.VERSION + "|"), "welcome");
         }
         private void send(String frame) throws IOException { writer.write(frame + "\n"); writer.flush(); }
-        private void login(String username) throws IOException {
+        private void login(String username) throws IOException { login(username, "OK"); }
+        private void login(String username, String expected) throws IOException {
             send(RoomCodec.credentials("LOGIN", ++request, username, "test-password"));
-            result("OK");
+            result(expected);
         }
         private String request(String command, String suffix) throws IOException { send(command + "|" + ++request + suffix); return result("OK"); }
         private String result(String expected) throws IOException {
@@ -327,13 +331,14 @@ public final class SettlementTest {
             }
             throw new AssertionError("No result");
         }
-        private void snapshot() throws IOException {
+        private void snapshot() throws IOException { frameStartingWith("SNAPSHOT|"); }
+        private String frameStartingWith(String prefix) throws IOException {
             for (int i = 0; i < 500; i++) {
                 String frame = reader.readLine(5000);
                 check(frame != null, "server stays connected");
-                if (frame.startsWith("SNAPSHOT|")) { return; }
+                if (frame.startsWith(prefix)) { return frame; }
             }
-            throw new AssertionError("No snapshot");
+            throw new AssertionError("Missing frame: " + prefix);
         }
         @Override public void close() throws IOException { socket.close(); }
     }

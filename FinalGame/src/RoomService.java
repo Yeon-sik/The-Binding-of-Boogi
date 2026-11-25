@@ -123,17 +123,20 @@ public final class RoomService<S> {
 
     private void login(Session session, long requestId, String account) {
         if (account == null) { session.result(requestId, "INVALID_CREDENTIALS"); return; }
-        try { session.crown = matchStore.wallet(account).crown(); }
+        if (session.account != null || activeAccounts.containsKey(account)) {
+            session.result(requestId, "ALREADY_LOGGED_IN");
+            return;
+        }
+        boolean crown;
+        try { crown = matchStore.wallet(account).crown(); }
         catch (UncheckedIOException e) {
             LOG.log(System.Logger.Level.ERROR, "Account inventory read failed", e);
             session.result(requestId, "INTERNAL_ERROR");
             return;
         }
-        if (session.account != null || activeAccounts.putIfAbsent(account, session) != null) {
-            session.result(requestId, "ALREADY_LOGGED_IN");
-            return;
-        }
+        activeAccounts.put(account, session);
         session.account = account;
+        session.crown = crown;
         session.result(requestId, "OK", account);
     }
 
