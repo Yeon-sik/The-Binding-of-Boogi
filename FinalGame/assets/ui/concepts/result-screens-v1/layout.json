@@ -1,0 +1,117 @@
+{
+  "schemaVersion": 1,
+  "id": "boogi-result-screens-v1",
+  "status": "asset-draft",
+  "canvas": [
+    960,
+    540
+  ],
+  "displayScale": 2,
+  "font": "../../../fonts/galmuri/Galmuri11-Bold.ttf",
+  "fontPixels": 11,
+  "background": "source/gameplay-base.png",
+  "panel": {
+    "position": [
+      267,
+      55
+    ],
+    "size": [
+      426,
+      416
+    ]
+  },
+  "states": {
+    "death": {
+      "phase": "FAILED",
+      "title": "탐험 실패",
+      "subtitle": "이번 탐험은 여기까지.",
+      "note": "다음엔, 조금 더 멀리.",
+      "portrait": "source/boogi-hurt.png",
+      "stamp": "실패",
+      "stats": [
+        {
+          "label": "진행 스테이지",
+          "value": "1 / 2"
+        },
+        {
+          "label": "탐험 시간",
+          "value": "03:48"
+        },
+        {
+          "label": "획득 금화",
+          "value": "10 G"
+        }
+      ],
+      "buttons": [
+        {
+          "id": "retry",
+          "label": "다시 도전",
+          "focused": true
+        },
+        {
+          "id": "lobby",
+          "label": "로비로 돌아가기",
+          "focused": false
+        }
+      ]
+    },
+    "clear": {
+      "phase": "CLEARED",
+      "title": "탐험 완료",
+      "subtitle": "",
+      "note": "",
+      "portrait": "source/boogi-idle.png",
+      "stamp": "완료",
+      "stats": [
+        {
+          "label": "진행 스테이지",
+          "value": "2 / 2"
+        },
+        {
+          "label": "탐험 시간",
+          "value": "08:42"
+        },
+        {
+          "label": "획득 금화",
+          "value": "20 G"
+        }
+      ],
+      "buttons": [
+        {
+          "id": "lobby",
+          "label": "로비로 돌아가기",
+          "focused": true
+        },
+        {
+          "id": "retry",
+          "label": "다시 도전",
+          "focused": false
+        }
+      ]
+    }
+  },
+  "statsAreExamples": true,
+  "controls": {
+    "select": "A / D",
+    "confirm": "Enter"
+  },
+  "buttonRects": [
+    [
+      32,
+      350,
+      174,
+      32
+    ],
+    [
+      220,
+      350,
+      174,
+      32
+    ]
+  ],
+  "sourceReferences": {
+    "background": "ingame-chat-v1/source/gameplay-base.png",
+    "idle": "sprites/pixel-grid-v2/boogi-idle-64.png",
+    "hurt": "sprites/pixel-grid-v2/hit-v1/flinch/flinch-sheet.png, first 64x64 cell"
+  }
+}
