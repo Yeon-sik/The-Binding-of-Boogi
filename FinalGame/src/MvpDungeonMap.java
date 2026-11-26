@@ -33,6 +33,9 @@ public final class MvpDungeonMap {
             new DungeonLayout.Cell("FIGHT_3", DungeonLayout.Kind.NORMAL, 1, 1, 1),
             new DungeonLayout.Cell(BOSS, DungeonLayout.Kind.BOSS, 2, 0, 1)));
     public static final List<Room> ROOMS = rooms(FIXED_LAYOUT);
+    static final DungeonLayout BOSS_PRACTICE_LAYOUT = new DungeonLayout(List.of(
+            new DungeonLayout.Cell(START, DungeonLayout.Kind.START, 0, 0, -1),
+            new DungeonLayout.Cell(BOSS, DungeonLayout.Kind.BOSS, 1, 0, 0)));
 
     private MvpDungeonMap() { }
 

@@ -5,10 +5,11 @@
 ## v8 탐험 방 전송
 
 - `STAGE_STARTED`의 정의 ID 뒤에 방 수와 방별 ID·종류·격자 좌표·부모 인덱스·내부 구조 ID를 기록한다. 원장 스키마 1과 기존 이벤트의 직렬화는 그대로 사용한다. 시작방 입장과 클리어는 스테이지가 시작된 틱에 기록한다.
-- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어는 스테이지 완료로 이어진다.
+- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어 후에도 탐험을 계속하며, 열린 계단에 진입할 때 스테이지 완료를 기록한다.
 - `SNAPSHOT`의 15번째 필드는 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. 방 ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 클라이언트는 원장의 스테이지 지도와 방문 상태를 검증한 뒤 화면에 전달한다.
 - `MOVE_INPUT`과 `ATTACK`의 끝에 `dungeonRoomId|roomVisit`을 붙인다. 서버는 현재 방 ID나 방문 회차가 일치하지 않는 입력을 `STALE_ROOM`으로 버린다.
 - 공격 중인 몬스터 행의 뒤에 `facing,frame`을 붙인다. 적 탄환 행은 소유자 칸에 몬스터 ID를 넣고 행의 뒤에 `facing`을 붙인다.
+- `frame`은 몬스터 종류별 공격 진행 값이다. 한성냥이는 0~3 이미지 프레임을 사용한다. `vscode`는 50ms 틱 단위로 오류탄 0~17, 내려찍기 32~54, 휘두르기 64~81을 사용한다. 내려찍기는 시작 후 14틱(전송 frame 46), 오류탄과 휘두르기는 10틱에 발동한다. 서버가 가장 가까운 생존자의 거리·위치로 패턴을 선택하고, 오류탄은 3발을 동시에 생성한다. 방향과 고정 보스 좌표로 바닥 예고·피해 영역을 계산한다. [VS Code 보스](VSCODE_BOSS.md)
 
 아래의 v6 기반 계약에 위 변경 사항을 적용한다. M0 경계와 소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 기록되어 있다.
 

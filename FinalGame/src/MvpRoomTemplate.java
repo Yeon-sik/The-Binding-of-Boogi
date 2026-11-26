@@ -13,14 +13,36 @@ enum MvpRoomTemplate {
     CORNER_BLOCKS(Set.of(DungeonLayout.Kind.NORMAL),
             List.of(new MvpRoomGrid.Tile(3, 2), new MvpRoomGrid.Tile(15, 2),
                     new MvpRoomGrid.Tile(3, 8), new MvpRoomGrid.Tile(15, 8)),
-            List.of(new MvpRoomGrid.Tile(12, 5)));
+            List.of(new MvpRoomGrid.Tile(12, 5))),
+    // 19열 × 11행. 이 정의를 복사하면 지도 생성·충돌·화면에 새 일반방이 함께 등록된다.
+    STONE_COURT(Set.of(DungeonLayout.Kind.NORMAL), MvpRoomBlueprint.parse("""
+            ...................
+            ...11.........11...
+            ...###.......###...
+            ...#4.........4#...
+            .........2.........
+            ............M......
+            .........2.........
+            ...#4.........4#...
+            ...###.......###...
+            ...11.........11...
+            ...................
+            """));
 
     private final Set<DungeonLayout.Kind> kinds;
+    private final MvpRoomBlueprint blueprint;
     private final List<Block> blocks;
     private final List<MvpRoomGrid.Tile> monsterSpawns;
 
     MvpRoomTemplate(Set<DungeonLayout.Kind> kinds, List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> monsterSpawns) {
-        this.kinds = kinds;
+        this(kinds, MvpRoomBlueprint.fromTiles(walls, monsterSpawns));
+    }
+
+    MvpRoomTemplate(Set<DungeonLayout.Kind> kinds, MvpRoomBlueprint blueprint) {
+        this.kinds = Set.copyOf(kinds);
+        this.blueprint = blueprint;
+        List<MvpRoomGrid.Tile> walls = blueprint.walls();
+        List<MvpRoomGrid.Tile> monsterSpawns = blueprint.monsterSpawns();
         if (Set.copyOf(walls).size() != walls.size() || Set.copyOf(monsterSpawns).size() != monsterSpawns.size()) {
             throw new IllegalArgumentException("Duplicate room tile");
         }
@@ -50,6 +72,8 @@ enum MvpRoomTemplate {
     }
 
     List<Block> blocks() { return blocks; }
+
+    MvpRoomBlueprint blueprint() { return blueprint; }
 
     List<MvpRoomGrid.Tile> monsterSpawns() { return monsterSpawns; }
 

@@ -18,19 +18,26 @@ public final class MvpLocalPreview {
     private MvpLocalPreview() { }
 
     public static void main(String[] args) {
-        SwingUtilities.invokeLater(MvpLocalPreview::open);
+        if (args.length > 1) { throw new IllegalArgumentException("Use MvpLocalPreview [room template ID | --boss]"); }
+        boolean boss = args.length == 1 && args[0].equals("--boss");
+        MvpRoomTemplate template = args.length == 0 || boss ? null : MvpRoomTemplate.valueOf(args[0]);
+        if (template != null) {
+            MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 0, -1, template.name()));
+        }
+        SwingUtilities.invokeLater(() -> open(template, boss));
     }
 
-    private static void open() {
+    private static void open(MvpRoomTemplate template, boolean boss) {
         MvpGameScreen screen = new MvpGameScreen();
-        Session session = new Session(screen);
+        Session session = boss ? Session.bossPractice(screen) : template == null ? new Session(screen) : new Session(screen, template);
         Timer simulation = new Timer(50, event -> session.step());
-        JFrame frame = new JFrame("The Binding of Boogi · B 랜덤 맵 연습");
+        JFrame frame = new JFrame(boss ? "The Binding of Boogi · VS Code 보스 연습" : template == null ? "The Binding of Boogi · B 랜덤 맵 연습"
+                : "The Binding of Boogi · B 방 배치 연습");
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setLayout(new BorderLayout());
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 9));
         toolbar.setBackground(new Color(234, 235, 220));
-        toolbar.add(new JLabel("랜덤 맵 · 서버 연결 없음"));
+        toolbar.add(new JLabel(boss ? "VS Code 보스 연습 · 서버 연결 없음" : template == null ? "랜덤 맵 · 서버 연결 없음" : "방 배치 연습 · " + template.name()));
         JComboBox<String> player = new JComboBox<>(new String[] {"P1", "P2"});
         toolbar.add(new JLabel("조작 플레이어")); toolbar.add(player);
         JButton restart = new JButton("다시 시작");
@@ -55,12 +62,13 @@ public final class MvpLocalPreview {
             @Override public void windowClosed(WindowEvent event) { simulation.stop(); screen.leaveRoom(); }
         });
         session.restart();
+        if (template != null || boss) { session.setPaused(true); pause.setText("계속하기"); }
         frame.pack();
         frame.setMinimumSize(frame.getSize());
         frame.setLocationRelativeTo(null);
         frame.setVisible(true);
         screen.component().requestFocusInWindow();
-        simulation.start();
+        if (template == null && !boss) { simulation.start(); }
     }
 
     /** 순수 게임 드라이버와 실제 B 화면을 연결한다. 화면 검사도 같은 연결을 사용한다. */
@@ -68,6 +76,8 @@ public final class MvpLocalPreview {
         private final MvpGameScreen screen;
         private final MvpGameModule module;
         private final MatchPlan plan;
+        private final MvpRoomTemplate previewTemplate;
+        private final String practiceRoom;
         private GameModuleDriver<MvpGameModule.State> driver;
         private String self = "P1";
         private String matchId;
@@ -76,25 +86,71 @@ public final class MvpLocalPreview {
 
         Session(MvpGameScreen screen) { this(screen, MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN); }
 
+        Session(MvpGameScreen screen, MvpRoomTemplate template) {
+            this(screen, MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, template);
+        }
+
+        static Session bossPractice(MvpGameScreen screen) {
+            return new Session(screen, MvpGameModule.bossPractice(), MvpGameModule.RANDOM_PLAN, null, "BOSS");
+        }
+
         Session(MvpGameScreen screen, boolean fixedRooms) {
             this(screen, fixedRooms ? MvpGameModule.fixedRooms() : new MvpGameModule(),
                     fixedRooms ? MvpGameModule.DUNGEON_PLAN : MvpGameModule.PLAN);
         }
 
         private Session(MvpGameScreen screen, MvpGameModule module, MatchPlan plan) {
+            this(screen, module, plan, null);
+        }
+
+        private Session(MvpGameScreen screen, MvpGameModule module, MatchPlan plan, MvpRoomTemplate previewTemplate) {
+            this(screen, module, plan, previewTemplate, previewTemplate == null ? null : "FIGHT_1");
+        }
+
+        private Session(MvpGameScreen screen, MvpGameModule module, MatchPlan plan, MvpRoomTemplate previewTemplate, String practiceRoom) {
             this.screen = screen;
             this.module = module;
             this.plan = plan;
+            this.previewTemplate = previewTemplate;
+            this.practiceRoom = practiceRoom;
         }
 
         void restart() {
             screen.leaveRoom();
             paused = false;
-            matchId = UUID.randomUUID().toString().replace("-", "");
+            matchId = previewTemplate == null ? UUID.randomUUID().toString().replace("-", "")
+                    : "%032x".formatted(previewSeed(previewTemplate));
             driver = new GameModuleDriver<>(module,
                     plan.setup("R1", matchId, List.of("P1", "P2"), 0));
             sequence = driver.setReady("P1", true).size() + driver.setReady("P2", true).size();
+            if (practiceRoom != null) { enterPreviewRoom(); }
             attach();
+        }
+
+        private static long previewSeed(MvpRoomTemplate template) {
+            MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 0, -1, template.name()));
+            for (long seed = 1; seed <= 4096; seed++) {
+                List<MvpDungeonMap.Room> rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, seed));
+                if ("FIGHT_1".equals(rooms.getFirst().exits().get(MvpDungeonMap.Direction.RIGHT))
+                        && MvpDungeonMap.room(rooms, "FIGHT_1").template() == template) { return seed; }
+            }
+            throw new IllegalStateException("No practice map found for " + template);
+        }
+
+        // 실제 시작방에서 문을 통과한다. 상태나 몬스터 좌표를 덮어쓰지 않는다.
+        private void enterPreviewRoom() {
+            int targetY = MvpRoomGrid.DUNGEON.centerY() - MvpGameRules.PLAYER_SIZE / 2;
+            boolean aligned = false;
+            for (int tick = 0; tick < 160 && snapshot().roomVisit().roomId().equals("START"); tick++) {
+                GameSnapshot.Player player = snapshot().players().getFirst();
+                if (Math.abs(player.y() - targetY) <= 12) { aligned = true; }
+                driver.submit("P1", aligned ? new GameInput.Move(1, 0)
+                        : new GameInput.Move(0, Integer.signum(targetY - player.y())));
+                sequence += driver.step().size();
+            }
+            if (!snapshot().roomVisit().roomId().equals(practiceRoom)) {
+                throw new IllegalStateException("Could not enter the practice room");
+            }
         }
 
         void select(String playerId) {

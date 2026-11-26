@@ -160,12 +160,31 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         'bosses/vscode-v1/walk/walk-front-sheet.png',
         'bosses/vscode-v1/hit/hit-front-sheet.png',
         'bosses/vscode-v1/death/death-front-sheet.png',
-        'bosses/vscode-v1/death/death-sparks-sheet.png'
+        'bosses/vscode-v1/death/death-sparks-sheet.png',
+        'bosses/vscode-v1/attack/attack-front-sheet.png',
+        'bosses/vscode-v1/attack/error-shot.png',
+        'bosses/vscode-v1/slam/slam-front-sheet.png',
+        'bosses/vscode-v1/slam/slam-left-arm-sheet.png',
+        'bosses/vscode-v1/slam/slam-impact.png',
+        'bosses/vscode-v1/slam/slam-warning-sheet.png',
+        'bosses/vscode-v1/slam/slam-shockwave-sheet.png',
+        'bosses/vscode-v1/sweep/sweep-front-sheet.png',
+        'bosses/vscode-v1/sweep/sweep-warning-sheet.png',
+        'bosses/vscode-v1/sweep/sweep-trail-sheet.png',
+        'bosses/vscode-v1/sweep/sweep-flash.png'
     )
     foreach ($relativePath in $dungeonArt) {
         $destination = Join-Path $OutputPath "assets/sprites/pixel-grid-v2/$relativePath"
         New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
         Copy-Item -LiteralPath (Join-Path $spriteRoot $relativePath) -Destination $destination
+    }
+    foreach ($partsFolder in @('sprites/pixel-grid-v2/room-doors-v1/parts', 'ui/concepts/dungeon-map-v1/parts')) {
+        $sourceParts = Join-Path $ProjectRoot "assets/$partsFolder"
+        $targetParts = Join-Path $OutputPath "assets/$partsFolder"
+        New-Item -ItemType Directory -Force -Path $targetParts | Out-Null
+        Get-ChildItem -LiteralPath $sourceParts -Filter '*.png' -File | ForEach-Object {
+            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetParts $_.Name)
+        }
     }
     $fontTarget = Join-Path $OutputPath 'assets/fonts/galmuri'
     New-Item -ItemType Directory -Path $fontTarget -Force | Out-Null
