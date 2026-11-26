@@ -88,6 +88,8 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
     private final RoomMenuArt.MenuButton shopButton = button("상점", "shop", false, null);
     private final RoomMenuArt.MenuButton buyCrown = button("구매", "buyCrown", true, null);
+    private final RoomMenuArt.MenuButton buyHoodie = button("구매", "buyHoodie", true, null);
+    private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
     private final JLabel shopGold = label("", 12, RoomMenuArt.INK, SwingConstants.CENTER);
     private final RoomTableModel roomModel = new RoomTableModel();
     private final JTable roomTable = new RoomTable();
@@ -164,7 +166,8 @@ public final class RoomClientPanel extends JPanel {
                 session.openShop();
             }
         });
-        buyCrown.addActionListener(event -> session.buyCrown());
+        buyCrown.addActionListener(event -> session.changeCostume(MatchStore.Item.CROWN));
+        buyHoodie.addActionListener(event -> session.changeCostume(MatchStore.Item.HOODIE));
         exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
         hostField.addActionListener(event -> portField.requestFocusInWindow());
@@ -228,13 +231,15 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage shopPage() {
         var page = paperPage(RoomMenuArt.Decorations.NONE);
-        page.place(title("코스튬 상점"), 73, 112, 146, 22);
-        page.place(shopGold, 73, 139, 146, 16);
-        page.place(label("황금 왕관  ·  " + MatchStore.CROWN_PRICE + " 골드", 12, RoomMenuArt.INK, SwingConstants.CENTER),
-                73, 165, 146, 18);
-        page.place(label("구매 시 자동 착용", 9, RoomMenuArt.MUTED, SwingConstants.CENTER), 73, 185, 146, 14);
+        page.place(title("코스튬 상점"), 73, 106, 146, 20);
+        page.place(shopGold, 73, 129, 146, 15);
+        page.place(label("황금 왕관 · " + MatchStore.Item.CROWN.price + "골드", 10, RoomMenuArt.INK, SwingConstants.LEFT),
+                72, 151, 90, 20);
+        page.place(buyCrown, 163, 150, 58, 21);
+        page.place(label("민트 후드티 · " + MatchStore.Item.HOODIE.price + "골드", 10, RoomMenuArt.INK, SwingConstants.LEFT),
+                72, 179, 90, 20);
+        page.place(buyHoodie, 163, 178, 58, 21);
         page.place(backButton("shopBack"), 76, 213, 55, 21);
-        page.place(buyCrown, 139, 213, 78, 21);
         return page;
     }
 
@@ -514,17 +519,26 @@ public final class RoomClientPanel extends JPanel {
         RoomClientSession.Stage previous = current == null ? null : current.stage();
         List<RoomCodec.RoomInfo> previousRooms = current == null ? null : current.rooms();
         lampAnimation.setOn(!view.username().isEmpty(), System.nanoTime());
-        boolean crownsChanged = current == null || !current.crowns().equals(view.crowns());
+        boolean rosterChanged = current == null || !current.outfits().equals(view.outfits());
+        PlayerOutfit previousOutfit = current == null || current.wallet() == null ? null : current.wallet().equipped();
         current = view;
         boolean idle = !view.busy();
         MatchStore.Wallet wallet = view.wallet();
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && wallet != null);
         shopButton.setEnabled(idle);
         shopGold.setText(wallet == null ? "" : "보유 골드  " + wallet.gold());
-        boolean owned = wallet != null && wallet.crown();
-        buyCrown.setText(owned ? "착용 중" : wallet != null && wallet.gold() < MatchStore.CROWN_PRICE ? "골드 부족" : "구매");
-        buyCrown.setEnabled(idle && view.stage() == RoomClientSession.Stage.ROOMS && !owned
-                && wallet != null && wallet.gold() >= MatchStore.CROWN_PRICE);
+        renderItem(buyCrown, MatchStore.Item.CROWN, view);
+        renderItem(buyHoodie, MatchStore.Item.HOODIE, view);
+        if (gameScreen != null && wallet != null && !wallet.equipped().equals(previousOutfit)) {
+            gameScreen.prepareOutfit(wallet.equipped());
+        }
+        if (gameScreen != null && rosterChanged) {
+            roomFrames = java.util.concurrent.CompletableFuture.allOf(view.outfits().values().stream().distinct()
+                    .map(gameScreen::prepareOutfit).toArray(java.util.concurrent.CompletableFuture<?>[]::new));
+            if (!roomFrames.isDone()) {
+                roomFrames.thenRun(() -> SwingUtilities.invokeLater(() -> render(current)));
+            }
+        }
         boolean disconnected = view.stage() == RoomClientSession.Stage.DISCONNECTED;
         boolean connecting = view.stage() == RoomClientSession.Stage.CONNECTING;
         if (disconnected) { authAfterConnect = null; }
@@ -545,12 +559,12 @@ public final class RoomClientPanel extends JPanel {
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
         updateGameScreen(view);
-        if (gameScreen != null && crownsChanged) { gameScreen.showCrowns(view.crowns()); }
+
 
         returnToLobby.stop();
         if (view.stage() == RoomClientSession.Stage.LOBBY) {
             boolean playing = false;
-            if (gameScreen != null && view.lobby() != null && view.game() != null) {
+            if (gameScreen != null && roomFrames.isDone() && view.lobby() != null && view.game() != null) {
                 if (view.game().game().phase().terminal()) {
                     int delay = activePage == Page.GAME && gameEntry == GameEntry.NONE
                             ? gameScreen.resultAnimationMillisRemaining() : 0;
@@ -632,7 +646,9 @@ public final class RoomClientPanel extends JPanel {
         boolean ready = self != null && self.ready();
         readyButton.setText(ready ? "준비 취소" : "준비");
         readyButton.setArt(ready ? RoomMenuArt.Button.CANCEL_READY : RoomMenuArt.Button.READY);
-        readyButton.setEnabled(!view.busy() && lobby != null && lobby.phase() == LobbySnapshot.Phase.WAITING);
+        boolean rosterReady = !view.wardrobe() || teammate != null && lobby.members().stream()
+                .allMatch(member -> view.outfits().containsKey(member.playerId()));
+        readyButton.setEnabled(!view.busy() && roomFrames.isDone() && rosterReady && lobby != null && lobby.phase() == LobbySnapshot.Phase.WAITING);
         if (lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING) {
             gameStatus.setText("경기 진행 중");
         } else if (view.game() != null && view.game().game().phase().terminal()) {
@@ -642,8 +658,23 @@ public final class RoomClientPanel extends JPanel {
                 default -> "경기 취소";
             });
         } else {
-            gameStatus.setText(teammate == null ? "팀원 대기 중" : "둘 다 준비하면 시작");
+            gameStatus.setText(teammate == null ? "팀원 대기 중"
+                    : !rosterReady || !roomFrames.isDone() ? "캐릭터 외형 준비 중" : "둘 다 준비하면 시작");
         }
+    }
+
+    private transient java.util.Map<String, PlayerOutfit> screenOutfits;
+
+    private static void renderItem(RoomMenuArt.MenuButton button, MatchStore.Item item, RoomClientSession.View view) {
+        MatchStore.Wallet wallet = view.wallet();
+        boolean supported = view.wardrobe() || item == MatchStore.Item.CROWN;
+        boolean owned = wallet != null && wallet.owns(item);
+        boolean affordable = wallet != null && wallet.gold() >= item.price;
+        String action = !supported ? "미지원" : !owned ? (affordable ? "구매" : "골드 부족")
+                : !view.wardrobe() ? "착용 중" : wallet.wears(item) ? "해제" : "착용";
+        button.setText(action);
+        button.setEnabled(supported && !view.busy() && view.stage() == RoomClientSession.Stage.ROOMS
+                && (owned ? view.wardrobe() : affordable));
     }
 
     private void updateGameScreen(RoomClientSession.View view) {
@@ -659,7 +690,11 @@ public final class RoomClientPanel extends JPanel {
         if (view.lobby() != null && !view.lobby().equals(screenLobby)) {
             screenLobby = view.lobby(); gameScreen.showLobby(screenLobby);
         }
-        if (view.game() != null && view.game() != screenGame) { screenGame = view.game(); gameScreen.showGame(screenGame); }
+        if (screenOutfits != view.outfits() && roomFrames.isDone()) {
+            screenOutfits = view.outfits();
+            gameScreen.showOutfits(screenOutfits);
+        }
+        if (roomFrames.isDone() && view.game() != null && view.game() != screenGame) { screenGame = view.game(); gameScreen.showGame(screenGame); }
         if (view.chatEnabled() && !screenChatEnabled) {
             screenChatEnabled = true;
             gameScreen.enableChat(text -> acceptsGameInput() && session.sendChat(text));

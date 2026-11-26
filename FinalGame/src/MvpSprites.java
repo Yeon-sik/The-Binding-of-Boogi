@@ -29,6 +29,9 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
+    private volatile MvpBoogiSprites mintPlayer;
+    private java.util.concurrent.CompletableFuture<Void> mintPreparation;
+    private final BufferedImage[] crowns = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
     private final BossFrame[] bossHit;
@@ -42,6 +45,10 @@ final class MvpSprites {
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
         playerSprites = composed;
+        try {
+            BufferedImage sheet = MvpBoogiSprites.read("costumes/crown.png", 60, 9);
+            for (int d = 0; d < crowns.length; d++) { crowns[d] = sheet.getSubimage(d * 15, 0, 15, 9); }
+        } catch (IOException e) { logCostumeError(e); }
         String spit = monsters + "hansung-nyang-spit-v1/";
         load("cat-spit-front", assets, spit + "spit-front.png");
         load("cat-spit-up", assets, spit + "spit-up.png");
@@ -93,6 +100,33 @@ final class MvpSprites {
 
     BufferedImage player(MvpPlayerAnimation.Pose pose) {
         return playerSprites == null ? null : playerSprites.frame(pose);
+    }
+
+    synchronized java.util.concurrent.CompletableFuture<Void> prepare(PlayerOutfit outfit) {
+        if (!outfit.mintHoodie()) { return java.util.concurrent.CompletableFuture.completedFuture(null); }
+        if (mintPreparation == null) {
+            mintPreparation = java.util.concurrent.CompletableFuture.runAsync(() -> {
+                try { mintPlayer = MvpBoogiSprites.mintHoodie(); }
+                catch (IOException e) { logCostumeError(e); } // Keep the playable default if an installation is incomplete.
+            });
+        }
+        return mintPreparation;
+    }
+
+    private static void logCostumeError(IOException error) {
+        System.getLogger(MvpSprites.class.getName()).log(System.Logger.Level.WARNING, "Costume asset unavailable", error);
+    }
+
+    BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
+        MvpBoogiSprites mint = mintPlayer;
+        return outfit.mintHoodie() && mint != null ? mint.frame(pose) : player(pose);
+    }
+
+    BufferedImage crown(MvpPlayerAnimation.Facing facing) { return crowns[facing.ordinal()]; }
+
+    int composedPlayerFrames() {
+        return (playerSprites == null ? 0 : playerSprites.composedFrames())
+                + (mintPlayer == null ? 0 : mintPlayer.composedFrames());
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }

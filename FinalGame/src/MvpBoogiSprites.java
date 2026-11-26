@@ -17,23 +17,36 @@ public final class MvpBoogiSprites {
     private final BufferedImage[][][] attack = new BufferedImage[4][5][4];
     private final BufferedImage[] paper = new BufferedImage[4];
 
-    public MvpBoogiSprites() throws IOException {
+    private int composedFrames;
+
+    public MvpBoogiSprites() throws IOException { this(null); }
+
+    static MvpBoogiSprites mintHoodie() throws IOException {
+        return new MvpBoogiSprites(read("costumes/hoodie-mask.png", 640, 256));
+    }
+
+    int composedFrames() { return composedFrames; }
+
+    private MvpBoogiSprites(BufferedImage mask) throws IOException {
         for (var facing : MvpPlayerAnimation.Facing.values()) {
             int d = facing.ordinal();
             String direction = facing.asset();
-            BufferedImage idle = read("movement/idle-" + direction + ".png");
-            BufferedImage body = read("attack-v1/bodies/" + direction + ".png");
+            BufferedImage idle = costumeSource("movement/idle-" + direction + ".png", mask, d, 0);
+            BufferedImage body = costumeSource("attack-v1/bodies/" + direction + ".png", mask, d, 5);
             var arms = new BufferedImage[4];
-            for (int a = 0; a < 4; a++) { arms[a] = read("attack-v1/arms-front/" + direction + "-" + PHASES[a] + ".png"); }
+            for (int a = 0; a < 4; a++) {
+                arms[a] = costumeSource("attack-v1/arms-front/" + direction + "-" + PHASES[a] + ".png", mask, d, 6 + a);
+            }
             for (int w = -1; w < 4; w++) {
                 int index = w + 1, bob = w < 0 ? 0 : w % 2;
-                BufferedImage original = w < 0 ? idle : read("movement/" + direction + "-" + w + ".png");
+                BufferedImage original = w < 0 ? idle : costumeSource("movement/" + direction + "-" + w + ".png", mask, d, 1 + w);
                 BufferedImage shared = copy(original);
                 // A single approved contour/face per direction, translated by the native gait bob.
                 for (int y = 0; y < 37 + bob; y++) {
                     for (int x = 0; x < 64; x++) { shared.setRGB(x, y, y < bob ? 0 : idle.getRGB(x, y - bob)); }
                 }
                 motion[d][index] = shared;
+                composedFrames++;
                 BufferedImage unarmed = copy(shared);
                 boolean[][] feet = feetMask(shared);
                 int[] sleeve = SLEEVE[d];
@@ -53,6 +66,7 @@ public final class MvpBoogiSprites {
                         }
                     }
                     attack[d][index][a] = composed;
+                    composedFrames++;
                 }
             }
         }
@@ -73,7 +87,29 @@ public final class MvpBoogiSprites {
         return read(relative, 64, 64);
     }
 
-    private static BufferedImage read(String relative, int width, int height) throws IOException {
+    // Columns: idle, four walking frames, armless body, four attack arms. Rows follow Facing.
+    private static BufferedImage costumeSource(String path, BufferedImage mask, int direction, int column) throws IOException {
+        BufferedImage source = read(path);
+        if (mask == null) { return source; }
+        BufferedImage tinted = copy(source);
+        for (int y = 0; y < 64; y++) {
+            for (int x = 0; x < 64; x++) {
+                if ((mask.getRGB(column * 64 + x, direction * 64 + y) >>> 24) == 0) { continue; }
+                int old = source.getRGB(x, y);
+                int mint = switch (old) {
+                    case 0xff273152 -> 0xff25594f;
+                    case 0xff404d76 -> 0xff448c78;
+                    case 0xff7796c1 -> 0xff75bea2;
+                    case 0xffa7bbd7 -> 0xffa9e2c7;
+                    default -> old;
+                };
+                tinted.setRGB(x, y, mint);
+            }
+        }
+        return tinted;
+    }
+
+    static BufferedImage read(String relative, int width, int height) throws IOException {
         String resource = ROOT + relative;
         String configuredRoot = System.getProperty("mvp.assets");
         if (configuredRoot != null) {

@@ -117,7 +117,7 @@ function Get-GameRailwayClientSettings {
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
     param([string]$ProjectRoot)
     $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'DungeonLayout', 'GameDomainEvent',
-        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
+        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'PlayerOutfit', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
     $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
     $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
     $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })
@@ -133,7 +133,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
     # Copy the runtime art and font into the classpath for source and packaged runs.
     $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
-    $spriteFolders = @('movement', 'attack-v1/bodies', 'attack-v1/arms-front',
+    $spriteFolders = @('movement', 'costumes', 'attack-v1/bodies', 'attack-v1/arms-front',
         'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/hansung-nyang-spit-v1',
         'friends-monsters-v1/white-chicken-walk-v2',
         'friends-monsters-v1/sangchi-run-v5')
@@ -144,7 +144,8 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
             Where-Object {
                 $_.BaseName -match '^(idle-)?(down|left|right|up)(-(0|1|2|3|drop-start|drop-mid|drop-end|idle))?$' -or
                 $_.BaseName -match '^(run-)?(front|left|right|up)-[0-3]$' -or
-                $_.BaseName -match '^spit-(front|up)$'
+                $_.BaseName -match '^spit-(front|up)$' -or
+                $_.BaseName -in @('hoodie-mask', 'crown')
             } |
             ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resourceTarget $_.Name)}
     }

@@ -98,12 +98,19 @@ public final class RoomClientAcceptanceTest {
                 await("v8 signup", () -> !client.view().busy() && client.view().message().contains("가입했습니다"));
                 client.authenticate(false, account, "test-password-123");
                 await("v8 login", () -> browser(client));
+                if (client == b) {
+                    b.click("shop");
+                    await("second account balance", () -> !b.view().busy());
+                    b.click("buyHoodie");
+                    await("second player equips mint", () -> !b.view().busy() && b.view().wallet().equipped().mintHoodie());
+                    b.click("shopBack");
+                }
                 if (client == a) {
                     a.click("shop");
                     await("shop loads account balance", () -> !a.view().busy() && a.view().wallet().gold() == 10);
                     capture(a, output.resolve("costume-shop.png"));
                     a.click("buyCrown");
-                    await("purchase equips crown", () -> !a.view().busy() && a.view().wallet().crown()
+                    await("purchase equips crown", () -> !a.view().busy() && a.view().wallet().equipped().crown()
                             && a.view().wallet().gold() == 0);
                     a.click("shopBack");
                 }
@@ -113,6 +120,11 @@ public final class RoomClientAcceptanceTest {
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
+            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false),
+                    b.view().selfPlayerId(), new PlayerOutfit(false, true));
+            await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
+                    && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
+                    && button(b, "ready").isEnabled()));
             a.click("ready");
             b.click("ready");
             await("v8 match confirmed for both", () -> running(a, 1) && running(b, 1)
@@ -121,8 +133,8 @@ public final class RoomClientAcceptanceTest {
             await("the lobby reaches black before the dungeon card is shown",
                     () -> a.panelPixel() == 0xff000000 && edt(() -> button(a, "ready").getParent().isVisible()));
             await("both dungeon screens accept input after the reveal", () -> entered(a) && entered(b));
-            check(a.view().crowns().equals(java.util.Set.of(a.view().selfPlayerId()))
-                    && b.view().crowns().equals(a.view().crowns()), "both clients show the buyer's costume");
+            check(a.view().outfits().equals(expectedOutfits) && b.view().outfits().equals(expectedOutfits),
+                    "both clients retain the two accounts' equipped slots in game");
             for (UiClient client : List.of(a, b)) {
                 edt(() -> {
                     JLabel label = (JLabel) find(client.panel, "dungeonLabel");
@@ -134,18 +146,27 @@ public final class RoomClientAcceptanceTest {
             DungeonLayout layout = a.view().game().game().dungeon().layout();
             check(layout != null && layout.equals(b.view().game().game().dungeon().layout())
                     && (layout.cells().size() == 6 || layout.cells().size() == 7), "both Swing clients receive the same layout");
-            String player = a.view().selfPlayerId();
-            int initialX = playerX(a, player);
+            String first = a.view().selfPlayerId(), second = b.view().selfPlayerId();
+            int firstX = playerX(a, first), secondX = playerX(b, second);
             edt(() -> {
-                JComponent game = (JComponent) find(a.panel, "mvpGameScreen");
-                for (boolean release : new boolean[] {false, true}) {
-                    Object action = game.getInputMap(JComponent.WHEN_FOCUSED)
-                            .get(KeyStroke.getKeyStroke(KeyEvent.VK_D, 0, release));
-                    game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, action.toString()));
-                }
+                gameKey(a, KeyEvent.VK_D, false); gameKey(b, KeyEvent.VK_A, false);
+                gameKey(a, KeyEvent.VK_RIGHT, false); gameKey(b, KeyEvent.VK_LEFT, false);
                 return null;
             });
-            await("v8 movement reaches both clients", () -> playerX(a, player) > initialX && playerX(b, player) > initialX);
+            await("both costumes move and both owners fire on both clients", () -> {
+                for (UiClient client : List.of(a, b)) {
+                    GameSnapshot world = client.view().game().game();
+                    if (playerX(client, first) <= firstX || playerX(client, second) >= secondX
+                            || world.bullets().stream().noneMatch(shot -> first.equals(shot.ownerPlayerId()))
+                            || world.bullets().stream().noneMatch(shot -> second.equals(shot.ownerPlayerId()))) { return false; }
+                }
+                return true;
+            });
+            edt(() -> {
+                gameKey(a, KeyEvent.VK_D, true); gameKey(b, KeyEvent.VK_A, true);
+                gameKey(a, KeyEvent.VK_RIGHT, true); gameKey(b, KeyEvent.VK_LEFT, true);
+                return null;
+            });
             capture(a, output.resolve("dungeon-game.png"));
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
             chatRoundTrip(a, b, c);
@@ -154,6 +175,12 @@ public final class RoomClientAcceptanceTest {
             await("leave clears the chat input and room history", () -> browser(a)
                     && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
         }
+    }
+
+    private static void gameKey(UiClient client, int key, boolean released) {
+        JComponent game = (JComponent) find(client.panel, "mvpGameScreen");
+        Object action = game.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(key, 0, released));
+        game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, action.toString()));
     }
 
     private static void chatRoundTrip(UiClient a, UiClient b, UiClient otherRoom) throws Exception {
@@ -637,11 +664,15 @@ public final class RoomClientAcceptanceTest {
         @Override public void leaveRoom() { check(SwingUtilities.isEventDispatchThread(), "leave EDT"); left++; sink = null; }
     }
     private static final class ShopTestStore implements MatchStore {
-        private final java.util.Set<String> owners = new java.util.HashSet<>();
-        @Override public Wallet wallet(String account) {
-            return owners.contains(account) ? new Wallet(0, true) : new Wallet(CROWN_PRICE, false);
+        private final java.util.Map<String, Wallet> wallets = new java.util.HashMap<>();
+        @Override public Wallet wallet(String account) { return wallets.getOrDefault(account, new Wallet(10, false)); }
+        @Override public Wallet change(String account, Item item, Change change) {
+            if (change == Change.BUY && wallet(account).gold() >= item.price) {
+                var outfit = new PlayerOutfit(item == Item.CROWN, item == Item.HOODIE);
+                wallets.put(account, new Wallet(0, outfit, outfit));
+            }
+            return wallet(account);
         }
-        @Override public Wallet buyCrown(String account) { owners.add(account); return wallet(account); }
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
                 java.util.Map<String, String> accounts, List<RewardGrant> rewards) { }
         @Override public void abort(String matchId, String reason) { }

@@ -207,6 +207,8 @@ public final class RoomRuntime<S> {
             }
         }
         members.remove(sessionId);
+        // A replacement teammate may require different appearance frames before the next start.
+        resetReady();
         publish(Optional.ofNullable(update));
     }
 
