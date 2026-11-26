@@ -214,14 +214,12 @@ public final class RoomClientAcceptanceTest {
     private static List<String> displayedChat(UiClient client) throws Exception {
         return edt(() -> {
             JComponent footer = (JComponent) chatInput(client).getParent();
-            int height = footer.getFontMetrics(footer.getFont()).getHeight();
-            List<String> lines = new ArrayList<>();
-            for (int row = 0; row < 7; row++) {
-                MouseEvent point = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 2, row * height, 0, false);
-                String line = footer.getToolTipText(point);
-                if (line != null) { lines.add(line); }
-            }
-            return lines;
+            MouseEvent point = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 2, 0, 0, false);
+            String history = footer.getToolTipText(point);
+            if (history == null) { return List.of(); }
+            check(history.startsWith("<html>") && history.endsWith("</html>"), "the compact chat exposes its full recent history");
+            return List.of(history.substring(6, history.length() - 7).split("<br>", -1)).stream()
+                    .map(line -> line.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")).toList();
         });
     }
 
