@@ -91,7 +91,7 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton buyHoodie = button("구매", "buyHoodie", true, null);
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
     private final JLabel achievements = label("", 10, RoomMenuArt.INK, SwingConstants.LEFT);
-    private final JLabel shopGold = label("", 12, RoomMenuArt.INK, SwingConstants.CENTER);
+    private final JLabel shopColor = label("", 10, RoomMenuArt.INK, SwingConstants.CENTER);
     private final RoomTableModel roomModel = new RoomTableModel();
     private final JTable roomTable = new RoomTable();
     private final JLabel roomCount = label("", 9, RoomMenuArt.MUTED, SwingConstants.LEFT);
@@ -234,12 +234,12 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage shopPage() {
         var page = paperPage(RoomMenuArt.Decorations.NONE);
         page.place(title("코스튬 상점"), 73, 106, 146, 20);
-        page.place(shopGold, 73, 129, 146, 15);
-        page.place(label("황금 왕관 · " + MatchStore.Item.CROWN.price + "골드", 10, RoomMenuArt.INK, SwingConstants.LEFT),
-                72, 151, 90, 20);
+        page.place(shopColor, 73, 129, 146, 15);
+        page.place(label("황금 왕관", 10, RoomMenuArt.INK, SwingConstants.LEFT), 72, 146, 90, 16);
+        page.place(label("최종 클리어 1회", 9, RoomMenuArt.INK, SwingConstants.LEFT), 72, 160, 90, 12);
         page.place(buyCrown, 163, 150, 58, 21);
-        page.place(label("민트 후드티 · " + MatchStore.Item.HOODIE.price + "골드", 10, RoomMenuArt.INK, SwingConstants.LEFT),
-                72, 179, 90, 20);
+        page.place(label("상의 색상", 10, RoomMenuArt.INK, SwingConstants.LEFT), 72, 174, 90, 16);
+        page.place(label("무료 변경", 9, RoomMenuArt.INK, SwingConstants.LEFT), 72, 188, 90, 12);
         page.place(buyHoodie, 163, 178, 58, 21);
         page.place(backButton("shopBack"), 76, 213, 55, 21);
         return page;
@@ -522,20 +522,20 @@ public final class RoomClientPanel extends JPanel {
         List<RoomCodec.RoomInfo> previousRooms = current == null ? null : current.rooms();
         lampAnimation.setOn(!view.username().isEmpty(), System.nanoTime());
         boolean rosterChanged = current == null || !current.outfits().equals(view.outfits());
-        PlayerOutfit previousOutfit = current == null || current.wallet() == null ? null : current.wallet().equipped();
+        PlayerOutfit previousOutfit = current == null || current.costumes() == null ? null : current.costumes().equipped();
         current = view;
         MatchStore.Achievements stats = view.achievements();
         achievements.setText(stats == null ? "" : "업적   스테이지 진입 " + stats.stageEntries()
                 + "  ·  몬스터 처치 " + stats.monsterKills() + "  ·  최종 클리어 " + stats.finalClears());
         boolean idle = !view.busy();
-        MatchStore.Wallet wallet = view.wallet();
-        shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && wallet != null);
+        MatchStore.Wardrobe costumes = view.costumes();
+        shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && costumes != null);
         shopButton.setEnabled(idle);
-        shopGold.setText(wallet == null ? "" : "보유 골드  " + wallet.gold());
+        shopColor.setText(costumes == null ? "" : costumes.equipped().mintHoodie() ? "현재 상의 · 민트색" : "현재 상의 · 기본색");
         renderItem(buyCrown, MatchStore.Item.CROWN, view);
         renderItem(buyHoodie, MatchStore.Item.HOODIE, view);
-        if (gameScreen != null && wallet != null && !wallet.equipped().equals(previousOutfit)) {
-            gameScreen.prepareOutfit(wallet.equipped());
+        if (gameScreen != null && costumes != null && !costumes.equipped().equals(previousOutfit)) {
+            gameScreen.prepareOutfit(costumes.equipped());
         }
         if (gameScreen != null && rosterChanged) {
             roomFrames = java.util.concurrent.CompletableFuture.allOf(view.outfits().values().stream().distinct()
@@ -671,15 +671,19 @@ public final class RoomClientPanel extends JPanel {
     private transient java.util.Map<String, PlayerOutfit> screenOutfits;
 
     private static void renderItem(RoomMenuArt.MenuButton button, MatchStore.Item item, RoomClientSession.View view) {
-        MatchStore.Wallet wallet = view.wallet();
-        boolean supported = view.wardrobe() || item == MatchStore.Item.CROWN;
-        boolean owned = wallet != null && wallet.owns(item);
-        boolean affordable = wallet != null && wallet.gold() >= item.price;
-        String action = !supported ? "미지원" : !owned ? (affordable ? "구매" : "골드 부족")
-                : !view.wardrobe() ? "착용 중" : wallet.wears(item) ? "해제" : "착용";
+        MatchStore.Wardrobe costumes = view.costumes();
+        boolean supported = view.wardrobe();
+        boolean owned = costumes != null && costumes.owns(item);
+        boolean available = owned || RoomClientSession.canClaim(item, view.achievements());
+        boolean equipped = costumes != null && costumes.wears(item);
+        String action;
+        if (!supported) { action = equipped ? "착용 중" : "미지원"; }
+        else if (item == MatchStore.Item.HOODIE) { action = equipped ? "기본색" : "민트색"; }
+        else if (!owned) { action = available ? "해금" : "잠김"; }
+        else { action = equipped ? "해제" : "착용"; }
         button.setText(action);
-        button.setEnabled(supported && !view.busy() && view.stage() == RoomClientSession.Stage.ROOMS
-                && (owned ? view.wardrobe() : affordable));
+        button.setEnabled(supported && costumes != null && available && !view.busy()
+                && view.stage() == RoomClientSession.Stage.ROOMS);
     }
 
     private void updateGameScreen(RoomClientSession.View view) {

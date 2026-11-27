@@ -7,21 +7,27 @@ interface MatchStore {
               Map<String, String> accountsByPlayer, List<RewardGrant> rewards);
 
     enum Item {
-        CROWN("costume_crown", 10), HOODIE("costume_mint_hoodie", 10);
+        CROWN("costume_crown"), HOODIE("costume_mint_hoodie");
+
         final String id;
-        final int price;
-        Item(String id, int price) { this.id = id; this.price = price; }
+        Item(String id) { this.id = id; }
     }
+
     enum Change { BUY, EQUIP, REMOVE }
-    record Wallet(long gold, PlayerOutfit owned, PlayerOutfit equipped) {
-        public Wallet {
-            if (gold < 0 || equipped.crown() && !owned.crown() || equipped.mintHoodie() && !owned.mintHoodie()) {
+
+    record Wardrobe(PlayerOutfit owned, PlayerOutfit equipped) {
+        static final Wardrobe EMPTY = new Wardrobe(false);
+
+        public Wardrobe {
+            if (equipped.crown() && !owned.crown() || equipped.mintHoodie() && !owned.mintHoodie()) {
                 throw new IllegalArgumentException("Invalid wardrobe");
             }
         }
-        Wallet(long gold, boolean crown) {
-            this(gold, new PlayerOutfit(crown, false), new PlayerOutfit(crown, false));
+
+        Wardrobe(boolean crown) {
+            this(new PlayerOutfit(crown, false), new PlayerOutfit(crown, false));
         }
+
         boolean owns(Item item) { return item == Item.CROWN ? owned.crown() : owned.mintHoodie(); }
         boolean wears(Item item) { return item == Item.CROWN ? equipped.crown() : equipped.mintHoodie(); }
     }
@@ -36,8 +42,8 @@ interface MatchStore {
     }
 
     default Achievements achievements(String account) { return Achievements.EMPTY; }
-    Wallet wallet(String account);
-    Wallet change(String account, Item item, Change change);
+    Wardrobe wardrobe(String account);
+    Wardrobe change(String account, Item item, Change change);
 
     void abort(String matchId, String reason);
 
@@ -45,8 +51,8 @@ interface MatchStore {
     MatchStore TRANSIENT = new MatchStore() {
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
                 Map<String, String> accountsByPlayer, List<RewardGrant> rewards) { }
-        @Override public Wallet wallet(String account) { return new Wallet(0, false); }
-        @Override public Wallet change(String account, Item item, Change change) { return wallet(account); }
+        @Override public Wardrobe wardrobe(String account) { return Wardrobe.EMPTY; }
+        @Override public Wardrobe change(String account, Item item, Change change) { return wardrobe(account); }
         @Override public void abort(String matchId, String reason) { }
     };
 }

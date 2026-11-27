@@ -128,7 +128,7 @@ public final class RoomService<S> {
             return;
         }
         PlayerOutfit outfit;
-        try { outfit = matchStore.wallet(account).equipped(); }
+        try { outfit = matchStore.wardrobe(account).equipped(); }
         catch (UncheckedIOException e) {
             LOG.log(System.Logger.Level.ERROR, "Account inventory read failed", e);
             session.result(requestId, "INTERNAL_ERROR");
@@ -162,14 +162,15 @@ public final class RoomService<S> {
             case RoomCodec.Shop shop -> {
                 if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
                 try {
-                    MatchStore.Wallet wallet = shop.change() == null ? matchStore.wallet(session.account)
+                    MatchStore.Wardrobe costumes = shop.change() == null ? matchStore.wardrobe(session.account)
                             : matchStore.change(session.account, shop.item(), shop.change());
                     session.shopAware = true;
                     session.wardrobeAware |= shop.wardrobe();
-                    session.outfit = wallet.equipped();
-                    String flags = shop.wardrobe() ? RoomCodec.outfit(wallet.owned()) + "," + RoomCodec.outfit(wallet.equipped())
-                            : (wallet.owned().crown() ? "1" : "0");
-                    session.result(shop.id(), "OK", wallet.gold() + "," + flags);
+                    session.outfit = costumes.equipped();
+                    String flags = shop.wardrobe() ? RoomCodec.outfit(costumes.owned()) + "," + RoomCodec.outfit(costumes.equipped())
+                            : (costumes.owned().crown() ? "1" : "0");
+                    // The first field is reserved for older clients that expect a balance field.
+                    session.result(shop.id(), "OK", "0," + flags);
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Account shop storage failed", e);
                     session.result(shop.id(), "INTERNAL_ERROR");

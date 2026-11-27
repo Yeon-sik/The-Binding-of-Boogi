@@ -233,20 +233,25 @@ public final class SettlementTest {
                 });
                 try (Client a = new Client(server); Client b = new Client(server)) {
                     a.login("network_one"); b.login("network_two");
-                    check(a.request("BUY_CROWN", "").equals("0,0"), "zero balance cannot buy a costume");
+                    check(a.request("BUY_CROWN", "").equals("0,0"), "crown requires a final clear");
+                    check(b.request("ACHIEVEMENTS", "").equals("0,0,0"), "new account starts without achievements");
+                    check(b.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,01,01"), "new account can select mint for free");
+                    check(b.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,01,00"), "new account can switch to base colour");
                     a.request("JOIN_ROOM", "|R1"); b.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
                     a.snapshot();
                     a.send("BUY_CROWN|" + ++a.request);
                     a.result("SHOP_IN_ROOM");
-                    check(store.assets(accountA).gold() == 0, "live rewards remain unspent");
+                    check(store.assets(accountA).gold() == 0, "live rewards remain pending");
                     a.request("LEAVE_ROOM", "|R1");
-                    check(store.assets(accountA).gold() == 30 && store.assets(accountB).gold() == 20,
+                    check(store.assets(accountA).items().get("potion") == 2 && store.assets(accountB).items().get("key") == 1,
                             "leaving participant and remaining participant both settled through TLS");
-                    check(a.request("SHOP_VIEW", "").equals("30,0"), "shop reads settled game gold");
-                    check(a.request("BUY_CROWN", "").equals("20,1"), "purchase deducts price and grants crown");
-                    check(a.request("BUY_CROWN", "").equals("20,1"), "repeat purchase does not charge twice");
-                    check(store.wallet(accountB).equals(new MatchStore.Wallet(20, false)), "ownership is account scoped");
+                    check(a.request("ACHIEVEMENTS", "").equals("1,0,0"), "aborted match records one stage, zero clears");
+                    check(a.request("SHOP_VIEW", "").equals("0,0"), "historical balance is outside the account shop");
+                    check(a.request("BUY_CROWN", "").equals("0,0"), "legacy command still requires an achievement");
+                    sql(database, "INSERT INTO account_items VALUES ('" + accountA + "','costume_crown',1)");
+                    check(a.request("SHOP_VIEW", "").equals("0,1"), "legacy crown refreshes as equipped");
+                    check(!store.wardrobe(accountB).owned().crown(), "crown ownership is account scoped");
                     a.login("network_two", "ALREADY_LOGGED_IN");
                     String crownPlayer = a.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
@@ -255,19 +260,19 @@ public final class SettlementTest {
                     b.snapshot();
                     a.socket.close();
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
-                    while (store.assets(accountA).gold() < 40 && System.nanoTime() < deadline) { Thread.sleep(20); }
-                    check(store.assets(accountA).gold() == 40 && store.assets(accountB).gold() == 50,
+                    while (store.achievements(accountA).stageEntries() < 2 && System.nanoTime() < deadline) { Thread.sleep(20); }
+                    check(store.achievements(accountA).stageEntries() == 2 && store.achievements(accountB).stageEntries() == 2,
                             "new player IDs map to same accounts after disconnect");
                     check(query(database, "SELECT COUNT(*) FROM match_settlements") == 4, "TLS path settles each player once");
                     try (Client again = new Client(server)) {
                         again.login("network_one");
-                        check(again.request("WARDROBE", "").equals("40,10,10"), "legacy crown remains equipped");
-                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("40,10,10"), "unowned hoodie stays off");
-                        check(again.request("SET_COSTUME", "|HOODIE|BUY").equals("30,11,11"), "buy equips both slots");
-                        check(again.request("SET_COSTUME", "|HOODIE|BUY").equals("30,11,11"), "duplicate buy is free");
-                        check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("30,11,01"), "remove retains ownership");
-                        check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("30,11,00"), "restore default outfit");
-                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("30,11,01"), "reequip without charge");
+                        check(again.request("WARDROBE", "").equals("0,10,10"), "legacy crown remains equipped");
+                        check(again.request("ACHIEVEMENTS", "").equals("2,0,0"), "below the former hoodie requirement");
+                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,11"), "free mint unlocks and equips");
+                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,11"), "repeat mint is idempotent");
+                        check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("0,11,01"), "remove retains ownership");
+                        check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,11,00"), "restore base colour");
+                        check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,01"), "choose mint again");
                         again.request("JOIN_ROOM", "|R2");
                         again.send("SET_COSTUME|" + ++again.request + "|CROWN|EQUIP");
                         again.result("SHOP_IN_ROOM");
@@ -278,8 +283,11 @@ public final class SettlementTest {
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            check(reopened.wallet(account).equals(new MatchStore.Wallet(30, new PlayerOutfit(true, true),
+            check(reopened.wardrobe(account).equals(new MatchStore.Wardrobe(new PlayerOutfit(true, true),
                     new PlayerOutfit(false, true))), "reopen preserves ownership and selected outfit");
+            String second = users.find("network_two").orElseThrow().accountId();
+            check(reopened.wardrobe(second).owned().mintHoodie() && !reopened.wardrobe(second).equipped().mintHoodie(),
+                    "reopen preserves the restored base colour");
         }
         System.out.println("[PASS] account shop, purchase restrictions, relogin and database reopen");
         System.out.println("[PASS] authenticated TLS clients, teammate reward API, leave and disconnect settlement");

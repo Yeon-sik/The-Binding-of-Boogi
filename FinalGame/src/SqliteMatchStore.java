@@ -283,7 +283,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         } catch (SQLException e) { throw storageFailure(e); }
     }
 
-    @Override public synchronized Wallet wallet(String account) {
+    @Override public synchronized Wardrobe wardrobe(String account) {
         Assets current = assets(account);
         boolean crown = current.items().containsKey(Item.CROWN.id);
         boolean hoodie = current.items().containsKey(Item.HOODIE.id);
@@ -295,26 +295,26 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 if (Item.CROWN.id.equals(id)) { crown = false; }
                 if (Item.HOODIE.id.equals(id)) { hoodie = false; }
             }
-            return new Wallet(current.gold(), owned, new PlayerOutfit(crown, hoodie));
+            return new Wardrobe(owned, new PlayerOutfit(crown, hoodie));
         } catch (SQLException e) { throw storageFailure(e); }
     }
 
-    @Override public synchronized Wallet change(String account, Item item, Change change) {
+    @Override public synchronized Wardrobe change(String account, Item item, Change change) {
         transaction(() -> {
-            Wallet before = wallet(account);
-            if (change == Change.BUY) {
-                if (before.owns(item) || before.gold() < item.price) { return; }
-                update("UPDATE account_assets SET gold=gold-? WHERE account_id=?", item.price, account);
-                update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
-            } else if (before.owns(item)) {
-                if (change == Change.EQUIP) {
-                    update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item.id);
-                } else {
-                    update("INSERT OR IGNORE INTO unequipped_costumes VALUES (?,?)", account, item.id);
+            Wardrobe before = wardrobe(account);
+            if (!before.owns(item)) {
+                boolean canClaim = item == Item.HOODIE ? change != Change.REMOVE
+                        : change == Change.BUY && achievements(account).finalClears() >= 1;
+                if (canClaim) {
+                    update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
                 }
+            } else if (change == Change.EQUIP) {
+                update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item.id);
+            } else if (change == Change.REMOVE) {
+                update("INSERT OR IGNORE INTO unequipped_costumes VALUES (?,?)", account, item.id);
             }
         });
-        return wallet(account);
+        return wardrobe(account);
     }
 
     synchronized Assets assets(String account) {
