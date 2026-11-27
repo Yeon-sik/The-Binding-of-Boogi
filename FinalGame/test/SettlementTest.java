@@ -104,12 +104,15 @@ public final class SettlementTest {
             rejects(() -> match.save(store, List.of()));
             check(store.assets(ACCOUNT_A).gold() == 0 && store.assets(ACCOUNT_B).gold() == 0, "both balances roll back");
             check(query(database, "SELECT COUNT(*) FROM match_settlements") == 0, "partial settlement rolls back");
+            check(store.achievements(ACCOUNT_A).equals(MatchStore.Achievements.EMPTY), "partial achievement rolls back");
             sql(database, "DROP TRIGGER fail_second");
             match.save(store, List.of());
             match.save(store, REWARDS);
             store.abort(match.id, "DUPLICATE_DISCONNECT");
             check(store.assets(ACCOUNT_A).equals(new SqliteMatchStore.Assets(30, 500, Map.of("potion", 2L))), "first balance exactly once");
             check(store.assets(ACCOUNT_B).equals(new SqliteMatchStore.Assets(20, 500, Map.of("key", 1L))), "second balance exactly once");
+            check(store.achievements(ACCOUNT_A).finalClears() == 1 && store.achievements(ACCOUNT_B).finalClears() == 1,
+                    "retry settles final clear exactly once for both accounts");
             check(query(database, "SELECT COUNT(*) FROM cleared_matches") == 1, "only completed clear appears");
             check(store.recover() == 0, "settled match is skipped on restart");
             rejects(() -> match.save(store, List.of(new RewardGrant("late", "P1", 10, Map.of()))));

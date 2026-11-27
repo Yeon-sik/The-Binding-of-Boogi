@@ -26,6 +26,16 @@ interface MatchStore {
         boolean wears(Item item) { return item == Item.CROWN ? equipped.crown() : equipped.mintHoodie(); }
     }
 
+    record Achievements(long stageEntries, long monsterKills, long finalClears) {
+        static final Achievements EMPTY = new Achievements(0, 0, 0);
+        public Achievements {
+            if (stageEntries < 0 || monsterKills < 0 || finalClears < 0) {
+                throw new IllegalArgumentException("Invalid achievement count");
+            }
+        }
+    }
+
+    default Achievements achievements(String account) { return Achievements.EMPTY; }
     Wallet wallet(String account);
     Wallet change(String account, Item item, Change change);
 

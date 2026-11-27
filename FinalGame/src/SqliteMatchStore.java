@@ -88,6 +88,14 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     FOREIGN KEY(match_id, account_id) REFERENCES match_players(match_id, account_id)
                 ) STRICT
                 """);
+        execute("""
+                CREATE TABLE IF NOT EXISTS account_achievements (
+                    account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
+                    stage_entries INTEGER NOT NULL CHECK(stage_entries >= 0),
+                    monster_kills INTEGER NOT NULL CHECK(monster_kills >= 0),
+                    final_clears INTEGER NOT NULL CHECK(final_clears >= 0)
+                ) STRICT
+                """);
         // Existing purchased items were automatically equipped. A row records an explicit removal.
         execute("""
                 CREATE TABLE IF NOT EXISTS unequipped_costumes (
@@ -216,6 +224,16 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         long playMillis = Math.multiplyExact(checkpoint.game().tick(), GameProtocol.TICK_INTERVAL_MS);
         Map<String, String> players = roster(match);
         require(players.size() == 2, "Incomplete roster");
+        long stageEntries = 0;
+        var killsByPlayer = new LinkedHashMap<String, Long>();
+        for (String frame : saved.events().split("\n")) {
+            switch (MatchLedger.decode(frame).event()) {
+                case GameDomainEvent.StageStarted ignored -> stageEntries++;
+                case GameDomainEvent.MonsterKilled kill -> killsByPlayer.merge(kill.killerPlayerId(), 1L, Long::sum);
+                default -> { }
+            }
+        }
+        int finalClear = outcome.equals("CLEARED") ? 1 : 0;
         long now = System.currentTimeMillis();
         for (var player : players.entrySet()) {
             long gold = 0;
@@ -239,6 +257,13 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             update("INSERT INTO match_settlements(match_id,account_id,gold,play_millis,items,settled_at) VALUES (?,?,?,?,?,?)",
                     match, account, gold, playMillis, RewardGrant.encodeItems(items), now);
             update("UPDATE account_assets SET gold=?,play_millis=? WHERE account_id=?", balance, time, account);
+            update("""
+                    INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears) VALUES (?,?,?,?)
+                    ON CONFLICT(account_id) DO UPDATE SET
+                        stage_entries=stage_entries+excluded.stage_entries,
+                        monster_kills=monster_kills+excluded.monster_kills,
+                        final_clears=final_clears+excluded.final_clears
+                    """, account, stageEntries, killsByPlayer.getOrDefault(player.getKey(), 0L), finalClear);
             for (var item : items.entrySet()) {
                 long quantity = Math.addExact(before.items().getOrDefault(item.getKey(), 0L), item.getValue());
                 update("""
@@ -248,6 +273,14 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             }
         }
         update("UPDATE matches SET outcome=?,reason=?,ended_at=?,settled=1 WHERE match_id=?", outcome, reason, now, match);
+    }
+
+    @Override public synchronized Achievements achievements(String account) {
+        try (var query = statement("""
+                SELECT stage_entries,monster_kills,final_clears FROM account_achievements WHERE account_id=?
+                """, account); var row = query.executeQuery()) {
+            return row.next() ? new Achievements(row.getLong(1), row.getLong(2), row.getLong(3)) : Achievements.EMPTY;
+        } catch (SQLException e) { throw storageFailure(e); }
     }
 
     @Override public synchronized Wallet wallet(String account) {

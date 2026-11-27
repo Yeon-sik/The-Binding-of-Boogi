@@ -149,6 +149,16 @@ public final class RoomService<S> {
     private void dispatch(Session session, RoomCodec.Request request) {
         if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
         switch (request) {
+            case RoomCodec.Achievements requestStats -> {
+                try {
+                    MatchStore.Achievements stats = matchStore.achievements(session.account);
+                    session.result(requestStats.id(), "OK",
+                            stats.stageEntries() + "," + stats.monsterKills() + "," + stats.finalClears());
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Account achievements read failed", e);
+                    session.result(requestStats.id(), "INTERNAL_ERROR");
+                }
+            }
             case RoomCodec.Shop shop -> {
                 if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
                 try {

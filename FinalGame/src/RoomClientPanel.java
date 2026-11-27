@@ -90,6 +90,7 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton buyCrown = button("구매", "buyCrown", true, null);
     private final RoomMenuArt.MenuButton buyHoodie = button("구매", "buyHoodie", true, null);
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
+    private final JLabel achievements = label("", 10, RoomMenuArt.INK, SwingConstants.LEFT);
     private final JLabel shopGold = label("", 12, RoomMenuArt.INK, SwingConstants.CENTER);
     private final RoomTableModel roomModel = new RoomTableModel();
     private final JTable roomTable = new RoomTable();
@@ -225,6 +226,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
         page.place(exit, 79, 213, 96, 20);
+        page.place(achievements, 27, 266, 415, 20);
         page.place(shopButton, 446, 265, 85, 23);
         return page;
     }
@@ -522,6 +524,9 @@ public final class RoomClientPanel extends JPanel {
         boolean rosterChanged = current == null || !current.outfits().equals(view.outfits());
         PlayerOutfit previousOutfit = current == null || current.wallet() == null ? null : current.wallet().equipped();
         current = view;
+        MatchStore.Achievements stats = view.achievements();
+        achievements.setText(stats == null ? "" : "업적   스테이지 진입 " + stats.stageEntries()
+                + "  ·  몬스터 처치 " + stats.monsterKills() + "  ·  최종 클리어 " + stats.finalClears());
         boolean idle = !view.busy();
         MatchStore.Wallet wallet = view.wallet();
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && wallet != null);

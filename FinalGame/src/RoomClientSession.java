@@ -16,11 +16,11 @@ import javax.swing.Timer;
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
-        SUBSCRIBE_CHAT, SHOP_VIEW, BUY_CROWN, WARDROBE, SET_COSTUME }
+        SUBSCRIBE_CHAT, SHOP_VIEW, BUY_CROWN, WARDROBE, SET_COSTUME, ACHIEVEMENTS }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wallet wallet, boolean wardrobe, Map<String, PlayerOutfit> outfits) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wallet wallet, boolean wardrobe, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements) { }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -46,6 +46,7 @@ final class RoomClientSession {
     private RoomMatchReplica replica;
     private boolean chatEnabled;
     private MatchStore.Wallet wallet;
+    private MatchStore.Achievements achievements;
     private boolean wardrobe;
     private Map<String, PlayerOutfit> outfits = Map.of();
 
@@ -60,7 +61,7 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, wallet, wardrobe, outfits);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, wallet, wardrobe, outfits, achievements);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -103,6 +104,7 @@ final class RoomClientSession {
         requestId = 0;
         username = "";
         wallet = null;
+        achievements = null;
         wardrobe = false;
         rooms = List.of();
         clearRoom();
@@ -216,6 +218,7 @@ final class RoomClientSession {
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
             case LOGIN -> "로그인 중입니다…";
+            case ACHIEVEMENTS -> "계정 업적을 불러오는 중입니다…";
             case WARDROBE, SHOP_VIEW -> "계정 골드를 확인하는 중입니다…";
             case SET_COSTUME -> "착용 정보를 갱신하는 중입니다…";
             case BUY_CROWN -> "왕관을 구매하는 중입니다…";
@@ -316,6 +319,10 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.ACHIEVEMENTS) {
+            finishAchievements(pending.argument());
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE
                 && pending.argument().equals("login")) {
             begin(Action.SHOP_VIEW, "login", "");
@@ -346,7 +353,14 @@ final class RoomClientSession {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
                 stage = Stage.ROOMS;
-                begin(Action.WARDROBE, "login", "");
+                begin(Action.ACHIEVEMENTS, "login", "");
+            }
+            case ACHIEVEMENTS -> {
+                String[] values = fields[3].split(",", -1);
+                RoomCodec.requireLength(values, 3);
+                achievements = new MatchStore.Achievements(Long.parseLong(values[0]), Long.parseLong(values[1]),
+                        Long.parseLong(values[2]));
+                finishAchievements(completed.argument());
             }
             case WARDROBE, SET_COSTUME -> {
                 String[] values = fields[3].split(",", -1);
@@ -390,7 +404,7 @@ final class RoomClientSession {
             case LEAVE_ROOM -> {
                 clearRoom();
                 stage = Stage.ROOMS;
-                refreshRooms();
+                begin(Action.ACHIEVEMENTS, "", "");
             }
             case SYNC_REQUEST -> {
                 if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
@@ -400,6 +414,12 @@ final class RoomClientSession {
             case SET_READY -> message = "대기실 상태가 갱신되었습니다.";
         }
         changed();
+    }
+
+    private void finishAchievements(String source) {
+        pending = null;
+        if (source.equals("login")) { begin(Action.WARDROBE, "login", ""); }
+        else { refreshRooms(); }
     }
 
     private void acceptLobby(LobbySnapshot incoming) {
