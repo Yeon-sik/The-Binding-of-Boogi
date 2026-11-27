@@ -20,7 +20,7 @@ final class RoomClientSession {
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes, boolean wardrobe, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes, boolean wardrobe, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements, long matchGold) { }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -47,6 +47,7 @@ final class RoomClientSession {
     private boolean chatEnabled;
     private MatchStore.Wardrobe costumes;
     private MatchStore.Achievements achievements;
+    private long matchGold;
     private boolean wardrobe;
     private Map<String, PlayerOutfit> outfits = Map.of();
 
@@ -61,7 +62,7 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, outfits, achievements);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, outfits, achievements, matchGold);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -186,7 +187,8 @@ final class RoomClientSession {
     boolean sendInput(GameInput input) {
         requireEdt();
         if (client == null || stage != Stage.LOBBY || game == null || pending != null
-                || game.game().phase() != GameSnapshot.Phase.RUNNING) { return false; }
+                || game.game().phase() != GameSnapshot.Phase.RUNNING
+                || input instanceof GameInput.BuyHeal && achievements == null) { return false; }
         long id = ++requestId;
         return sendGameRequest(id, RoomCodec.input(id, game, input));
     }
@@ -271,6 +273,13 @@ final class RoomClientSession {
                 if (replica == null) { throw invalid(); }
                 VerifiedSnapshot incoming = RoomCodec.snapshot(frame);
                 if (replica.accept(incoming)) { game = replica.latest(); changed(); }
+            }
+            case "MATCH_GOLD" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!fields[1].equals(roomId) || achievements == null) { throw invalid(); }
+                long balance = Long.parseLong(fields[2]);
+                if (balance < 0) { throw invalid(); }
+                if (matchGold != balance) { matchGold = balance; changed(); }
             }
             case "COSTUMES" -> {
                 RoomCodec.requireLength(fields, 3);
@@ -433,6 +442,7 @@ final class RoomClientSession {
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
         outfits = Map.of();
+        matchGold = 0;
         gameRequests.clear();
     }
 

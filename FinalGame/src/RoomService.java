@@ -152,6 +152,7 @@ public final class RoomService<S> {
             case RoomCodec.Achievements requestStats -> {
                 try {
                     MatchStore.Achievements stats = matchStore.achievements(session.account);
+                    session.matchGoldAware = true;
                     session.result(requestStats.id(), "OK",
                             stats.stageEntries() + "," + stats.monsterKills() + "," + stats.finalClears());
                 } catch (UncheckedIOException e) {
@@ -334,6 +335,7 @@ public final class RoomService<S> {
                     matchStore.save(ledger.checkpoint(match.snapshot()), ledger.entries(), accountsByPlayer, match.rewards());
                     for (String event : events) { send(update, event); }
                     send(update, latestSnapshot);
+                    publishMatchGold(match.snapshot());
                 }
                 if (lobbyChanged) { send(update, RoomCodec.lobby(lobby)); }
             } catch (IllegalArgumentException e) {
@@ -345,6 +347,18 @@ public final class RoomService<S> {
         private void send(RoomRuntime.Update update, String frame) {
             sessions.values().stream().filter(session -> update.sessionIds().contains(session.id))
                     .forEach(session -> session.connection.send(frame));
+        }
+
+        private void publishMatchGold(GameSnapshot snapshot) {
+            for (Session peer : sessions.values()) {
+                if (peer.room != this || !peer.matchGoldAware) { continue; }
+                long balance = snapshot.players().stream().filter(player -> player.playerId().equals(peer.playerId))
+                        .findFirst().map(GameSnapshot.Player::gold).orElse(0L);
+                if (balance != peer.matchGold) {
+                    peer.matchGold = balance;
+                    peer.connection.send("MATCH_GOLD|" + id + "|" + balance);
+                }
+            }
         }
 
         private void sendOutfits() {
@@ -379,6 +393,8 @@ public final class RoomService<S> {
         private boolean chatEnabled;
         private boolean shopAware;
         private boolean wardrobeAware;
+        private boolean matchGoldAware;
+        private long matchGold;
         private PlayerOutfit outfit = PlayerOutfit.DEFAULT;
 
         private Session(ServerReceiver connection) { this.connection = connection; }
@@ -387,6 +403,7 @@ public final class RoomService<S> {
             playerId = joinedPlayerId;
             synced = false;
             chatEnabled = false;
+            matchGold = 0;
         }
         private void result(long request, String status) { result(request, status, ""); }
         private void result(long request, String status, String value) {

@@ -83,11 +83,18 @@ final class RoomCodec {
                 if (f.length != 4 && f.length != 5) { throw badFormat(); }
                 yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), f.length == 5 ? ContractIds.player(f[4]) : null);
             }
-            case "MOVE_INPUT", "ATTACK" -> {
+            case "MOVE_INPUT", "ATTACK", "BUY_HEAL" -> {
                 if (f.length != 7 && f.length != 9) { throw badFormat(); }
                 int dx = integer(f[5]);
                 int dy = integer(f[6]);
-                GameInput input = f[0].equals("ATTACK") ? new GameInput.Attack(dx, dy) : new GameInput.Move(dx, dy);
+                GameInput input = switch (f[0]) {
+                    case "ATTACK" -> new GameInput.Attack(dx, dy);
+                    case "BUY_HEAL" -> {
+                        if (dx != 0 || dy != 0) { throw badFormat(); }
+                        yield new GameInput.BuyHeal();
+                    }
+                    default -> new GameInput.Move(dx, dy);
+                };
                 GameSnapshot.RoomVisit visit = f.length == 9 ? visit(f[7], f[8]) : null;
                 yield new Input(id, ContractIds.room(f[2]), ContractIds.uuid(f[3], "match ID"),
                         ContractIds.stage(integer(f[4])), visit, input);
@@ -110,6 +117,7 @@ final class RoomCodec {
         int dx;
         int dy;
         switch (input) {
+            case GameInput.BuyHeal ignored -> { command = "BUY_HEAL"; dx = 0; dy = 0; }
             case GameInput.Move move -> { command = "MOVE_INPUT"; dx = move.dx(); dy = move.dy(); }
             case GameInput.Attack attack -> { command = "ATTACK"; dx = attack.dx(); dy = attack.dy(); }
         }

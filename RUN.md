@@ -20,7 +20,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 
 기본 주소는 `127.0.0.1:5000`, 기본 GUI와 서버는 **v8**이다. 첫 화면에서 회원가입하거나 로그인하면 설정된 서버에 연결한다. 로그인 화면의 **설정**에서 주소와 포트를 확인할 수 있다. 로그인 후 메인에서 **방 만들기**나 **방 참가**를 선택한다. 두 창에서 서로 다른 계정으로 같은 방에 들어가 준비하면 랜덤 던전이 시작된다. 방을 만들면 생성자가 자동 입장한다. WASD로 이동하고 방향키로 공격한다. 생성 방은 마지막 참가자가 나가면 제거된다.
 
-계정과 경기 골드는 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 서버를 다시 실행해도 같은 계정으로 로그인할 수 있다. 서버에 연결하려면 확인된 인증서 지문을 설정한다.
+계정과 업적은 서버 데이터 폴더의 `accounts/accounts.db`에 저장된다. 경기 골드는 던전 상점방에서 `E`로 체력을 회복하는 데 사용한다. 서버를 다시 실행해도 같은 계정으로 로그인할 수 있다. 서버에 연결하려면 확인된 인증서 지문을 설정한다.
 
 | 값 | 환경변수 | JVM property | 기본값 |
 |---|---|---|---|
@@ -64,7 +64,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 .\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-서버 로그의 `PROTOCOL_VERSION`에 맞는 클라이언트로 접속한다. v7 규칙은 `mvp-gold-1`, v8 규칙은 `mvp-random-rooms-gold-1`이다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 또는 v8 `GameServer`를 직접 실행하려면 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 클래스패스에 추가한다. v7 서버와 GUI의 직접 실행 옵션은 각각 `-Dnetworkgame.protocolVersion=7`, `GameClient --v7`이다. v5에는 각각 `-Dnetworkgame.protocolVersion=5`, `GameClient --legacy`를 사용한다.
+서버 로그의 `PROTOCOL_VERSION`에 맞는 클라이언트로 접속한다. v7 규칙은 `mvp-gold-2`, v8 규칙은 `mvp-random-rooms-gold-2`이다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 또는 v8 `GameServer`를 직접 실행하려면 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 클래스패스에 추가한다. v7 서버와 GUI의 직접 실행 옵션은 각각 `-Dnetworkgame.protocolVersion=7`, `GameClient --v7`이다. v5에는 각각 `-Dnetworkgame.protocolVersion=5`, `GameClient --legacy`를 사용한다.
 
 ## Windows 배포본
 

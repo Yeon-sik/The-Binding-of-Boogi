@@ -45,6 +45,7 @@ public final class MvpGameScreen implements GameScreen {
     private final Arena canvas = new Arena();
     private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
     private final JLabel stageLabel = label("stageLabel", "STAGE —");
+    private final JLabel matchGoldLabel = label("matchGoldLabel", "경기 골드 0");
     private final JLabel healthLabel = label("healthLabel", "체력 —");
     private final JLabel phaseLabel = label("phaseLabel", "게임 대기 중");
     private final JLabel lobbyLabel = label("lobbyLabel", "");
@@ -99,7 +100,7 @@ public final class MvpGameScreen implements GameScreen {
         header.add(selfLabel, BorderLayout.EAST);
         JPanel status = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 0));
         status.setOpaque(false);
-        for (JLabel item : new JLabel[] {stageLabel, healthLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
+        for (JLabel item : new JLabel[] {stageLabel, healthLabel, matchGoldLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
             item.setFont(sprites.font(12)); status.add(item);
         }
         header.add(status, BorderLayout.SOUTH);
@@ -259,6 +260,11 @@ public final class MvpGameScreen implements GameScreen {
         root.repaint();
     }
 
+    @Override public void showMatchGold(long gold) {
+        requireEdt();
+        matchGoldLabel.setText("경기 골드 " + gold);
+    }
+
     private void submitChat() {
         String text = chatInput.getText().strip();
         if (text.isEmpty() || chatSender != null && chatSender.test(text)) {
@@ -267,10 +273,13 @@ public final class MvpGameScreen implements GameScreen {
         }
     }
 
+    private boolean inShop() { return dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP; }
+
     private void updateControls() {
         boolean exitOpen = dungeon != null && latest != null && dungeon.stageExitOpen(latest.game().phase());
         controls.setText(CONTROL_HINT + (dungeon == null ? "" : (exitOpen ? "     문으로 돌아가기 · 계단으로 내려가기" : "     열린 문으로 이동") + "     Tab 지도")
-                + (chatSender == null ? "" : "     Enter 채팅"));
+                + (chatSender == null ? "" : "     Enter 채팅")
+                + (inShop() ? "     E 체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)" : ""));
     }
 
     @Override
@@ -340,6 +349,15 @@ public final class MvpGameScreen implements GameScreen {
                 if (chatSender == null) { return; }
                 clearInput(true);
                 chatInput.requestFocusInWindow();
+            }
+        });
+        KeyStroke buy = KeyStroke.getKeyStroke(KeyEvent.VK_E, 0);
+        root.getInputMap(JComponent.WHEN_FOCUSED).put(buy, "buy-heal");
+        root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(buy, "buy-heal");
+        root.getActionMap().put("buy-heal", new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+            @Override public void actionPerformed(ActionEvent event) {
+                if (canPlay() && !textEntryFocused() && inShop()) { send(new GameInput.BuyHeal()); }
             }
         });
         for (int key : new int[] {KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D,

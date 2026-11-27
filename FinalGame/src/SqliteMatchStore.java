@@ -18,7 +18,7 @@ import java.util.TreeMap;
 
 /** 계정 DB에 경기 체크포인트·획득·정산을 저장한다. SQLite 트랜잭션이 중복/동시 지급을 직렬화한다. */
 final class SqliteMatchStore implements MatchStore, AutoCloseable {
-    record Assets(long gold, long playMillis, Map<String, Long> items) { }
+    record Assets(long playMillis, Map<String, Long> items) { }
     private record StoredMatch(String snapshot, String events, String hash, boolean settled) { }
 
     private final Connection connection;
@@ -69,7 +69,6 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         execute("""
                 CREATE TABLE IF NOT EXISTS account_assets (
                     account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
-                    gold INTEGER NOT NULL DEFAULT 0 CHECK(gold >= 0),
                     play_millis INTEGER NOT NULL DEFAULT 0 CHECK(play_millis >= 0)
                 ) STRICT
                 """);
@@ -162,6 +161,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 snapshot.matchId(), reward.grantId()); ResultSet row = query.executeQuery()) {
             if (row.next()) { verifyExistingReward(snapshot.matchId(), reward); return; }
         }
+        require(reward.gold() == 0, "Match gold cannot be an account reward");
         validateRewardCapacity(snapshot.matchId(), reward);
         update("INSERT INTO match_rewards(match_id,grant_id,player_id,tick,gold,items,payload_hash) VALUES (?,?,?,?,?,?,?)",
                 snapshot.matchId(), reward.grantId(), reward.playerId(), snapshot.game().tick(), reward.gold(),
@@ -172,17 +172,15 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         String account = roster(match).get(reward.playerId());
         require(account != null, "Reward recipient is not a participant");
         Assets current = assets(account);
-        long gold = Math.addExact(current.gold(), reward.gold());
         Map<String, Long> quantities = new TreeMap<>(current.items());
         reward.items().forEach((id, amount) -> quantities.merge(id, amount, Math::addExact));
         try (PreparedStatement query = statement("""
-                SELECT r.gold,r.items FROM match_rewards r
+                SELECT r.items FROM match_rewards r
                 JOIN match_players p ON p.match_id=r.match_id AND p.player_id=r.player_id
                 JOIN matches m ON m.match_id=r.match_id WHERE p.account_id=? AND m.settled=0
                 """, account); ResultSet rows = query.executeQuery()) {
             while (rows.next()) {
-                gold = Math.addExact(gold, rows.getLong(1));
-                RewardGrant.decodeItems(rows.getString(2)).forEach((id, amount) -> quantities.merge(id, amount, Math::addExact));
+                RewardGrant.decodeItems(rows.getString(1)).forEach((id, amount) -> quantities.merge(id, amount, Math::addExact));
             }
         }
     }
@@ -236,7 +234,6 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         int finalClear = outcome.equals("CLEARED") ? 1 : 0;
         long now = System.currentTimeMillis();
         for (var player : players.entrySet()) {
-            long gold = 0;
             Map<String, Long> items = new TreeMap<>();
             try (PreparedStatement query = statement("SELECT grant_id,tick,gold,items,payload_hash FROM match_rewards WHERE match_id=? AND player_id=?",
                     match, player.getKey()); ResultSet rows = query.executeQuery()) {
@@ -245,18 +242,16 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                             RewardGrant.decodeItems(rows.getString(4)));
                     require(rows.getLong(2) <= checkpoint.game().tick()
                             && rewardHash(match, grant, rows.getLong(2)).equals(rows.getString(5)), "Invalid saved reward");
-                    gold = Math.addExact(gold, grant.gold());
                     grant.items().forEach((id, amount) -> items.merge(id, amount, Math::addExact));
                 }
             }
             String account = player.getValue();
             Assets before = assets(account);
-            long balance = Math.addExact(before.gold(), gold);
             long time = Math.addExact(before.playMillis(), playMillis);
             // 같은 트랜잭션의 유일 키 INSERT가 지급 내역과 잔액 갱신을 함께 보호한다.
             update("INSERT INTO match_settlements(match_id,account_id,gold,play_millis,items,settled_at) VALUES (?,?,?,?,?,?)",
-                    match, account, gold, playMillis, RewardGrant.encodeItems(items), now);
-            update("UPDATE account_assets SET gold=?,play_millis=? WHERE account_id=?", balance, time, account);
+                    match, account, 0, playMillis, RewardGrant.encodeItems(items), now);
+            update("UPDATE account_assets SET play_millis=? WHERE account_id=?", time, account);
             update("""
                     INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears) VALUES (?,?,?,?)
                     ON CONFLICT(account_id) DO UPDATE SET
@@ -319,20 +314,18 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
 
     synchronized Assets assets(String account) {
         try {
-            long gold;
             long time;
-            try (PreparedStatement query = statement("SELECT gold,play_millis FROM account_assets WHERE account_id=?", account);
+            try (PreparedStatement query = statement("SELECT play_millis FROM account_assets WHERE account_id=?", account);
                     ResultSet row = query.executeQuery()) {
                 require(row.next(), "Unknown account");
-                gold = row.getLong(1);
-                time = row.getLong(2);
+                time = row.getLong(1);
             }
             Map<String, Long> items = new TreeMap<>();
             try (PreparedStatement query = statement("SELECT item_id,quantity FROM account_items WHERE account_id=?", account);
                     ResultSet rows = query.executeQuery()) {
                 while (rows.next()) { items.put(rows.getString(1), rows.getLong(2)); }
             }
-            return new Assets(gold, time, Map.copyOf(items));
+            return new Assets(time, Map.copyOf(items));
         } catch (SQLException e) { throw storageFailure(e); }
     }
 

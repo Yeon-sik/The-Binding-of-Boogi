@@ -223,8 +223,10 @@ public final class RoomRuntime<S> {
     private MatchUpdate abortAfterFailure(RuntimeException failure) {
         LOG.log(System.Logger.Level.ERROR, "Game module failed in room " + roomId + ", match " + matchId, failure);
         // 실패한 처리의 상태·이벤트 대신 마지막 공개 상태에서 취소를 확정한다.
+        var players = snapshot.players().stream().map(player ->
+                new GameSnapshot.Player(player.playerId(), player.x(), player.y(), player.hp(), player.maxHp())).toList();
         GameSnapshot aborted = new GameSnapshot(snapshot.tick(), GameSnapshot.Phase.ABORTED,
-                snapshot.stageId(), snapshot.players(), snapshot.monsters(), List.of(), List.of(), snapshot.dungeon());
+                snapshot.stageId(), players, snapshot.monsters(), List.of(), List.of(), snapshot.dungeon());
         return commit(null, aborted, List.of(new GameDomainEvent.MatchAborted(
                 aborted.stageId(), GameModule.AbortReason.INTERNAL_ERROR)));
     }

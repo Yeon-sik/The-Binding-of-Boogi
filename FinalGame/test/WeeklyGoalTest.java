@@ -53,13 +53,15 @@ public final class WeeklyGoalTest {
                         "login without signing up again returns the same account ID");
                 client.credentials("SIGNUP", "duplicate_user", "ACCOUNT_EXISTS");
             }
-            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
-                    "earned gold survives a fresh server process without duplicate credit");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM pragma_table_info('account_assets') WHERE name='gold'") == 0,
+                    "fresh account DB has no gold balance column");
+            check(sqlNumber(database, "SELECT final_clears FROM account_achievements WHERE account_id='" + account + "'") == 1,
+                    "clear achievement survives server restart");
             quitServer(restarted);
         } finally {
             if (restarted.isAlive()) { restarted.destroyForcibly(); restarted.waitFor(5, TimeUnit.SECONDS); }
         }
-        System.out.println("[PASS] SQLite account ID, earned gold and TLS fingerprint survive a fresh server process");
+        System.out.println("[PASS] SQLite account ID, achievements and TLS fingerprint survive a fresh server process");
         System.out.println("ALL WEEKLY GOAL TESTS PASSED (random rooms, pinned TLS, SQLite settlement, headless clients)");
     }
 
@@ -122,6 +124,8 @@ public final class WeeklyGoalTest {
                     new RoomCodec.RoomInfo("R1", "기본 방 1", 0, LobbySnapshot.Phase.WAITING),
                     new RoomCodec.RoomInfo("R2", "기본 방 2", 0, LobbySnapshot.Phase.WAITING))), "room list");
 
+            check(one.request("ACHIEVEMENTS", "", "OK").equals("0,0,0"), "new account starts at zero");
+            check(two.request("ACHIEVEMENTS", "", "OK").equals("0,0,0"), "teammate starts at zero");
             one.join("R1");
             two.join("R1");
             other.join("R2");
@@ -144,10 +148,12 @@ public final class WeeklyGoalTest {
 
             playStage(one, two, other, true, database.getParent().getParent());
             check(one.hasPhase(GameSnapshot.Phase.TRANSITION, 1), "stage one stairs start the transition");
-            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 1,
-                    "one pickup is recorded from the first stage");
-            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 0,
-                    "gold is pending before match clear");
+            one.await(() -> one.matchGold == 10);
+            check(two.matchGold == 0, "only the collector receives spendable match gold");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 0,
+                    "match pickups never create persistent rewards");
+            check(sqlNumber(database, "SELECT COUNT(*) FROM account_achievements") == 0,
+                    "achievements settle after the match");
             long firstStageKills = one.count(GameDomainEvent.MonsterKilled.class);
             long firstStageRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
@@ -163,12 +169,13 @@ public final class WeeklyGoalTest {
                     && one.count(GameDomainEvent.DungeonRoomDiscovered.class) == clearedRooms
                     && clearedRooms == firstStageRooms + 5
                     && one.count(GameDomainEvent.MatchCleared.class) == 1, "each stage clears once on the same match");
-            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 2,
-                    "one pickup is recorded per stage");
-            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "' AND gold=10") == 2,
-                    "gold is credited once per collector when the match clears");
-            check(sqlNumber(database, "SELECT gold FROM account_assets WHERE account_id='" + account + "'") == 10,
-                    "the first collector receives their gold");
+            one.await(() -> one.matchGold == 0);
+            two.await(() -> two.matchGold == 0);
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "' AND gold=0") == 2,
+                    "both accounts settle with zero earned account gold");
+            check(one.request("ACHIEVEMENTS", "", "OK").equals("2," + firstStageKills + ",1")
+                    && two.request("ACHIEVEMENTS", "", "OK").equals("2,4,1"),
+                    "both players receive stage entries and clear, only the killer receives each kill");
             other.request("LIST_ROOMS", "", "OK");
             check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
             System.out.println("[PASS] two clients share the random map, room templates, revisits and both boss clears over TLS");
@@ -185,6 +192,7 @@ public final class WeeklyGoalTest {
             two.request("SET_READY", "|R1|1", "OK");
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 1));
             check(!one.view.matchId().equals(match), "restart creates a new match");
+            check(one.matchGold == 0 && two.matchGold == 0, "next match starts with zero gold for both players");
             two.leave();
             one.await(() -> one.hasPhase(GameSnapshot.Phase.ABORTED, 1));
             check(one.count(GameDomainEvent.MatchAborted.class) == 1, "remaining player receives cancellation once");
@@ -675,6 +683,8 @@ public final class WeeklyGoalTest {
             return game.players().stream().filter(p -> p.playerId().equals(player)).findFirst().orElseThrow();
         }
 
+        private long matchGold;
+
         private void collectGold() throws IOException {
             check(view.game().pickups().size() == 1, "one visible gold object");
             long start = view.game().tick();
@@ -778,6 +788,10 @@ public final class WeeklyGoalTest {
                     switch (fields[0]) {
                         case "RESULT" -> reply = fields;
                         case "PONG" -> { }
+                        case "MATCH_GOLD" -> {
+                            check(fields[1].equals(room), "foreign gold update");
+                            matchGold = Long.parseLong(fields[2]);
+                        }
                         case "ROOMS" -> RoomCodec.roomList(fields[1]);
                         case "LOBBY" -> check(RoomCodec.lobby(frame).roomId().equals(room), "foreign lobby");
                         case "EVENT" -> {

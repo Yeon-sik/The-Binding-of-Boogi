@@ -523,6 +523,7 @@ public final class RoomClientPanel extends JPanel {
         lampAnimation.setOn(!view.username().isEmpty(), System.nanoTime());
         boolean rosterChanged = current == null || !current.outfits().equals(view.outfits());
         PlayerOutfit previousOutfit = current == null || current.costumes() == null ? null : current.costumes().equipped();
+        boolean matchGoldChanged = current == null || current.matchGold() != view.matchGold();
         current = view;
         MatchStore.Achievements stats = view.achievements();
         achievements.setText(stats == null ? "" : "업적   스테이지 진입 " + stats.stageEntries()
@@ -564,6 +565,7 @@ public final class RoomClientPanel extends JPanel {
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
         updateGameScreen(view);
+        if (matchGoldChanged && gameScreen != null) { gameScreen.showMatchGold(view.matchGold()); }
 
 
         returnToLobby.stop();

@@ -20,8 +20,8 @@ public final class SettlementTest {
     private static final String ACCOUNT_B = "b".repeat(32);
     private static final Map<String, String> ROSTER = Map.of("P1", ACCOUNT_A, "P2", ACCOUNT_B);
     private static final List<RewardGrant> REWARDS = List.of(
-            new RewardGrant("chest-1", "P1", 30, Map.of("potion", 2L)),
-            new RewardGrant("chest-2", "P2", 20, Map.of("key", 1L)));
+            new RewardGrant("chest-1", "P1", 0, Map.of("potion", 2L)),
+            new RewardGrant("chest-2", "P2", 0, Map.of("key", 1L)));
 
     public static void main(String[] args) throws Exception {
         Path work = Path.of(args[0]);
@@ -70,9 +70,17 @@ public final class SettlementTest {
                 var update = connection.prepareStatement("UPDATE matches SET snapshot=?,result_hash=?")) {
             update.setString(1, legacy); update.setString(2, hash); update.executeUpdate();
         }
+        sql(database, "ALTER TABLE account_assets ADD COLUMN gold INTEGER NOT NULL DEFAULT 0");
+        sql(database, "UPDATE account_assets SET gold=17 WHERE account_id='" + ACCOUNT_A + "'");
+        String legacyReward = "Reward.v1|" + match.id + "|chest-1|P1|5|30|potion=2;";
+        String rewardHash = java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256")
+                .digest(legacyReward.getBytes(StandardCharsets.UTF_8)));
+        sql(database, "UPDATE match_rewards SET gold=30,payload_hash='" + rewardHash + "' WHERE grant_id='chest-1'");
         try (SqliteMatchStore store = new SqliteMatchStore(database)) {
-            check(store.recover() == 1 && store.assets(ACCOUNT_A).gold() == 30, "v6 checkpoint recovers on v7");
-            check(store.recover() == 0 && store.assets(ACCOUNT_A).gold() == 30, "legacy recovery remains idempotent");
+            check(store.recover() == 1 && store.assets(ACCOUNT_A).items().get("potion") == 2, "legacy reward keeps its item");
+            check(store.recover() == 0 && store.assets(ACCOUNT_A).items().get("potion") == 2, "legacy recovery remains idempotent");
+            check(query(database, "SELECT gold FROM account_assets WHERE account_id='" + ACCOUNT_A + "'") == 17,
+                    "historical account balance is untouched during recovery");
         }
         System.out.println("[PASS] v6 durable checkpoint migrates and recovers on v7 exactly once");
     }
@@ -87,35 +95,36 @@ public final class SettlementTest {
     private static void persistence(Path database) throws Exception {
         seed(database);
         try (SqliteMatchStore store = new SqliteMatchStore(database)) {
-            check(store.assets(ACCOUNT_A).gold() == 0, "existing accounts receive zero asset rows");
+            check(store.assets(ACCOUNT_A).items().isEmpty(), "existing accounts receive zero asset rows");
             Fixture match = new Fixture();
             match.save(store, List.of());
             match.advance(5, GameSnapshot.Phase.RUNNING);
             match.save(store, REWARDS);
             match.save(store, REWARDS);
-            check(store.assets(ACCOUNT_A).gold() == 0, "acquisition is pending until settlement");
-            rejects(() -> match.save(store, List.of(new RewardGrant("chest-1", "P1", 31, Map.of("potion", 2L)))));
-            rejects(() -> match.save(store, List.of(new RewardGrant("unknown", "P9", 1, Map.of()))));
+            check(store.assets(ACCOUNT_A).items().isEmpty(), "acquisition is pending until settlement");
+            rejects(() -> match.save(store, List.of(new RewardGrant("chest-1", "P1", 0, Map.of("potion", 3L)))));
+            rejects(() -> match.save(store, List.of(new RewardGrant("unknown", "P9", 0, Map.of("potion", 1L)))));
+            rejects(() -> match.save(store, List.of(new RewardGrant("match-gold", "P1", 10, Map.of()))));
             check(query(database, "SELECT COUNT(*) FROM match_rewards") == 2, "duplicate and invalid rewards do not add rows");
             match.advance(10, GameSnapshot.Phase.CLEARED);
             // 2번째 계정 지급 직전에 오류를 발생시켜 1번째 지급까지 롤백되는지 검사한다.
             sql(database, "CREATE TRIGGER fail_second BEFORE INSERT ON match_settlements WHEN NEW.account_id='"
                     + ACCOUNT_B + "' BEGIN SELECT RAISE(ABORT, 'injected failure'); END");
             rejects(() -> match.save(store, List.of()));
-            check(store.assets(ACCOUNT_A).gold() == 0 && store.assets(ACCOUNT_B).gold() == 0, "both balances roll back");
+            check(store.assets(ACCOUNT_A).items().isEmpty() && store.assets(ACCOUNT_B).items().isEmpty(), "both balances roll back");
             check(query(database, "SELECT COUNT(*) FROM match_settlements") == 0, "partial settlement rolls back");
             check(store.achievements(ACCOUNT_A).equals(MatchStore.Achievements.EMPTY), "partial achievement rolls back");
             sql(database, "DROP TRIGGER fail_second");
             match.save(store, List.of());
             match.save(store, REWARDS);
             store.abort(match.id, "DUPLICATE_DISCONNECT");
-            check(store.assets(ACCOUNT_A).equals(new SqliteMatchStore.Assets(30, 500, Map.of("potion", 2L))), "first balance exactly once");
-            check(store.assets(ACCOUNT_B).equals(new SqliteMatchStore.Assets(20, 500, Map.of("key", 1L))), "second balance exactly once");
+            check(store.assets(ACCOUNT_A).equals(new SqliteMatchStore.Assets(500, Map.of("potion", 2L))), "first balance exactly once");
+            check(store.assets(ACCOUNT_B).equals(new SqliteMatchStore.Assets(500, Map.of("key", 1L))), "second balance exactly once");
             check(store.achievements(ACCOUNT_A).finalClears() == 1 && store.achievements(ACCOUNT_B).finalClears() == 1,
                     "retry settles final clear exactly once for both accounts");
             check(query(database, "SELECT COUNT(*) FROM cleared_matches") == 1, "only completed clear appears");
             check(store.recover() == 0, "settled match is skipped on restart");
-            rejects(() -> match.save(store, List.of(new RewardGrant("late", "P1", 10, Map.of()))));
+            rejects(() -> match.save(store, List.of(new RewardGrant("late", "P1", 0, Map.of("potion", 1L)))));
             System.out.println("[PASS] migration, acquisition deduplication, conflicting reward refusal, atomic rollback and retry");
 
             Fixture concurrent = new Fixture();
@@ -130,19 +139,19 @@ public final class SettlementTest {
                 first.get(10, TimeUnit.SECONDS);
                 other.get(10, TimeUnit.SECONDS);
             }
-            check(store.assets(ACCOUNT_A).gold() == 60 && store.assets(ACCOUNT_A).playMillis() == 600, "concurrent settlement exactly once");
+            check(store.assets(ACCOUNT_A).playMillis() == 600, "concurrent settlement exactly once");
             check(query(database, "SELECT COUNT(*) FROM match_settlements") == 4, "two rows per match");
             check(query(database, "SELECT COUNT(*) FROM cleared_matches") == 1, "failed match excluded from clears");
             System.out.println("[PASS] two SQLite connections settle concurrently without duplicate payments");
 
             Fixture overflow = new Fixture();
-            rejects(() -> overflow.save(store, List.of(new RewardGrant("overflow", "P1", Long.MAX_VALUE, Map.of()))));
-            check(store.assets(ACCOUNT_A).gold() == 60, "overflow never corrupts balance");
+            rejects(() -> overflow.save(store, List.of(new RewardGrant("overflow", "P1", 0, Map.of("potion", Long.MAX_VALUE)))));
+            check(store.assets(ACCOUNT_A).items().get("potion") == 4, "overflow leaves existing items intact");
             check(query(database, "SELECT COUNT(*) FROM matches WHERE match_id='" + overflow.id + "'") == 0,
                     "unpayable reward is rejected before becoming durable");
         }
         try (SqliteMatchStore reopened = new SqliteMatchStore(database)) {
-            check(reopened.recover() == 0 && reopened.assets(ACCOUNT_A).gold() == 60, "reopen keeps committed assets");
+            check(reopened.recover() == 0 && reopened.assets(ACCOUNT_A).items().get("potion") == 4, "reopen keeps committed assets");
         }
     }
 
@@ -155,8 +164,8 @@ public final class SettlementTest {
             check(process.exitValue() == 23, "child halted without closing stores");
             try (SqliteMatchStore store = new SqliteMatchStore(database)) {
                 check(store.recover() == (mode.equals("after-settle") ? 0 : 1), "recover only unsettled matches");
-                check(store.assets(ACCOUNT_A).equals(new SqliteMatchStore.Assets(30, 350, Map.of("potion", 2L))), "recovered first assets");
-                check(store.assets(ACCOUNT_B).gold() == 20, "recovered second assets");
+                check(store.assets(ACCOUNT_A).equals(new SqliteMatchStore.Assets(350, Map.of("potion", 2L))), "recovered first assets");
+                check(store.assets(ACCOUNT_B).items().get("key") == 1, "recovered second assets");
                 check(store.recover() == 0, "recovery is idempotent");
                 check(query(database, "SELECT COUNT(*) FROM match_settlements") == 2, "exactly two recovered settlements");
                 check(query(database, "SELECT COUNT(*) FROM cleared_matches") == (mode.equals("after-settle") ? 1 : 0), "crash is not a clear");
@@ -179,7 +188,7 @@ public final class SettlementTest {
             var connection = DriverManager.getConnection("jdbc:sqlite:" + database.toUri().toASCIIString());
             var statement = connection.createStatement();
             statement.execute("BEGIN IMMEDIATE");
-            statement.execute("UPDATE account_assets SET gold=9999");
+            statement.execute("UPDATE account_assets SET play_millis=9999");
             statement.execute("UPDATE matches SET settled=1");
         }
         Runtime.getRuntime().halt(23);
@@ -211,8 +220,8 @@ public final class SettlementTest {
             if (server.isAlive()) { server.destroyForcibly(); server.waitFor(5, TimeUnit.SECONDS); }
         }
         try (SqliteMatchStore store = new SqliteMatchStore(database)) {
-            check(store.recover() == 0 && store.assets(ACCOUNT_A).gold() == 30 && store.assets(ACCOUNT_B).gold() == 20,
-                    "normal startup saved recovered balances exactly once");
+            check(store.recover() == 0 && store.assets(ACCOUNT_A).items().get("potion") == 2 && store.assets(ACCOUNT_B).items().get("key") == 1,
+                    "normal startup recovers durable items");
         }
         System.out.println("[PASS] GameServer main recovers durable rewards before opening the listening port");
     }
@@ -242,7 +251,7 @@ public final class SettlementTest {
                     a.snapshot();
                     a.send("BUY_CROWN|" + ++a.request);
                     a.result("SHOP_IN_ROOM");
-                    check(store.assets(accountA).gold() == 0, "live rewards remain pending");
+                    check(store.assets(accountA).items().isEmpty(), "live rewards remain pending");
                     a.request("LEAVE_ROOM", "|R1");
                     check(store.assets(accountA).items().get("potion") == 2 && store.assets(accountB).items().get("key") == 1,
                             "leaving participant and remaining participant both settled through TLS");
@@ -301,8 +310,8 @@ public final class SettlementTest {
         }
         private List<RewardGrant> grants(MatchSetup setup) {
             return List.of(
-                    new RewardGrant("one", setup.playerIds().getFirst(), 30, Map.of("potion", 2L)),
-                    new RewardGrant("two", setup.playerIds().getLast(), 20, Map.of("key", 1L)));
+                    new RewardGrant("one", setup.playerIds().getFirst(), 0, Map.of("potion", 2L)),
+                    new RewardGrant("two", setup.playerIds().getLast(), 0, Map.of("key", 1L)));
         }
         @Override public StepResult<StubGameModule.State> handle(StubGameModule.State state, ActorContext actor, GameInput input) {
             return stub.handle(state, actor, input);
