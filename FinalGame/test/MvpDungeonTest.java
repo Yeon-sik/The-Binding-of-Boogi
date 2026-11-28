@@ -22,10 +22,11 @@ public final class MvpDungeonTest {
         roomTemplateCollision();
         nyangCombat();
         chickenWandering();
+        spendMatchGold();
         chickenTurnsAtBlockers();
         sangchiMovement();
         sangchiRoom();
-        System.out.println("ALL MVP DUNGEON TESTS PASSED: 15 groups (fixed and random maps, no server)");
+        System.out.println("ALL MVP DUNGEON TESTS PASSED: 16 groups (fixed and random maps, no server)");
     }
 
     private static void fixedLayout() {
@@ -395,6 +396,51 @@ public final class MvpDungeonTest {
         travel(module, driver, exit);
         check(game(driver).monsters().getFirst().kindId().equals(MvpGameRules.CHICKEN), "The generated second fight uses the chicken AI");
         return driver;
+    }
+
+    private static void spendMatchGold() {
+        var module = MvpGameModule.randomRooms();
+        long seed = LongStream.range(1, 512).filter(n -> {
+            var rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n));
+            return rooms.stream().filter(room -> room.id().equals("FIGHT_2"))
+                    .anyMatch(room -> room.template() == MvpRoomTemplate.OPEN && room.exits().containsValue("SHOP"));
+        }).findFirst().orElseThrow();
+        var matchId = "0".repeat(16) + HexFormat.of().toHexDigits(seed);
+        var driver = new GameModuleDriver<>(module, MvpGameModule.RANDOM_PLAN.setup("R1", matchId, List.of("P1", "P2"), 0));
+        driver.setReady("P1", true);
+        driver.setReady("P2", true);
+        for (int i = 0; i < 15 && player(game(driver), "P1").gold() == 0; i++) { move(driver, "P1", 1, 0); }
+        check(player(game(driver), "P1").gold() == 10, "collector gets personal match gold");
+        travelTo(module, driver, "FIGHT_1");
+        fight(driver);
+        travelTo(module, driver, "FIGHT_2");
+        for (int i = 0; i < 80 && player(game(driver), "P1").hp() == MvpGameRules.PLAYER_HP; i++) {
+            var fighter = player(game(driver), "P1");
+            var monster = game(driver).monsters().getFirst();
+            move(driver, "P1", Integer.signum(monster.x() - fighter.x() - 14), Integer.signum(monster.y() - fighter.y() - 14));
+        }
+        fight(driver);
+        var injured = player(game(driver), "P1");
+        check(injured.hp() > 0 && injured.hp() < injured.maxHp(), "actual chicken combat injures collector");
+        driver.submit("P1", new GameInput.BuyHeal());
+        driver.step();
+        check(player(game(driver), "P1").gold() == injured.gold()
+                && player(game(driver), "P1").hp() == injured.hp(), "outside shop no gold is spent");
+        travelTo(module, driver, "SHOP");
+        driver.submit("P1", new GameInput.BuyHeal());
+        driver.submit("P1", new GameInput.BuyHeal());
+        driver.step();
+        var healed = player(game(driver), "P1");
+        check(healed.gold() == 0 && healed.hp() == Math.min(injured.maxHp(), injured.hp() + MvpGameModule.SHOP_HEAL),
+                "shop heals once, spending the player's gold");
+        check(player(game(driver), "P2").gold() == 0, "teammate balance stays separate");
+        pass("in-game shop rejects out-of-room and duplicate spending, then heals the collector");
+    }
+
+    private static void travelTo(MvpGameModule module, GameModuleDriver<MvpGameModule.State> driver, String roomId) {
+        var direction = view(module, driver).doors().stream().filter(door -> door.targetRoomId().equals(roomId))
+                .findFirst().orElseThrow().direction();
+        travel(module, driver, direction);
     }
 
     private static void chickenTurnsAtBlockers() {

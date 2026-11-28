@@ -198,6 +198,8 @@ public final class MvpLocalPreview {
             VerifiedSnapshot envelope = new VerifiedSnapshot(1, "R1", matchId, plan.rulesVersion(),
                     sequence, "0".repeat(64), game);
             screen.showGame(envelope);
+            screen.showMatchGold(game.players().stream().filter(player -> player.playerId().equals(self))
+                    .findFirst().map(GameSnapshot.Player::gold).orElse(0L));
         }
     }
 }

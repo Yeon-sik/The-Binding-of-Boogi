@@ -1,5 +1,7 @@
-/** 전송 문자열과 requestId 검증은 A의 책임이며, 게임에는 이 두 입력만 전달한다. */
+/** 전송 문자열과 requestId 검증은 A의 책임이며, 게임에는 검증된 입력만 전달한다. */
 public sealed interface GameInput {
+    record BuyHeal() implements GameInput { }
+
     record Move(int dx, int dy) implements GameInput {
         public Move {
             if (dx < -1 || dx > 1 || dy < -1 || dy > 1) {

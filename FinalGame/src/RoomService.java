@@ -128,7 +128,7 @@ public final class RoomService<S> {
             return;
         }
         PlayerOutfit outfit;
-        try { outfit = matchStore.wallet(account).equipped(); }
+        try { outfit = matchStore.wardrobe(account).equipped(); }
         catch (UncheckedIOException e) {
             LOG.log(System.Logger.Level.ERROR, "Account inventory read failed", e);
             session.result(requestId, "INTERNAL_ERROR");
@@ -149,17 +149,29 @@ public final class RoomService<S> {
     private void dispatch(Session session, RoomCodec.Request request) {
         if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
         switch (request) {
+            case RoomCodec.Achievements requestStats -> {
+                try {
+                    MatchStore.Achievements stats = matchStore.achievements(session.account);
+                    session.matchGoldAware = true;
+                    session.result(requestStats.id(), "OK",
+                            stats.stageEntries() + "," + stats.monsterKills() + "," + stats.finalClears());
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Account achievements read failed", e);
+                    session.result(requestStats.id(), "INTERNAL_ERROR");
+                }
+            }
             case RoomCodec.Shop shop -> {
                 if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
                 try {
-                    MatchStore.Wallet wallet = shop.change() == null ? matchStore.wallet(session.account)
+                    MatchStore.Wardrobe costumes = shop.change() == null ? matchStore.wardrobe(session.account)
                             : matchStore.change(session.account, shop.item(), shop.change());
                     session.shopAware = true;
                     session.wardrobeAware |= shop.wardrobe();
-                    session.outfit = wallet.equipped();
-                    String flags = shop.wardrobe() ? RoomCodec.outfit(wallet.owned()) + "," + RoomCodec.outfit(wallet.equipped())
-                            : (wallet.owned().crown() ? "1" : "0");
-                    session.result(shop.id(), "OK", wallet.gold() + "," + flags);
+                    session.outfit = costumes.equipped();
+                    String flags = shop.wardrobe() ? RoomCodec.outfit(costumes.owned()) + "," + RoomCodec.outfit(costumes.equipped())
+                            : (costumes.owned().crown() ? "1" : "0");
+                    // The first field is reserved for older clients that expect a balance field.
+                    session.result(shop.id(), "OK", "0," + flags);
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Account shop storage failed", e);
                     session.result(shop.id(), "INTERNAL_ERROR");
@@ -323,6 +335,7 @@ public final class RoomService<S> {
                     matchStore.save(ledger.checkpoint(match.snapshot()), ledger.entries(), accountsByPlayer, match.rewards());
                     for (String event : events) { send(update, event); }
                     send(update, latestSnapshot);
+                    publishMatchGold(match.snapshot());
                 }
                 if (lobbyChanged) { send(update, RoomCodec.lobby(lobby)); }
             } catch (IllegalArgumentException e) {
@@ -334,6 +347,18 @@ public final class RoomService<S> {
         private void send(RoomRuntime.Update update, String frame) {
             sessions.values().stream().filter(session -> update.sessionIds().contains(session.id))
                     .forEach(session -> session.connection.send(frame));
+        }
+
+        private void publishMatchGold(GameSnapshot snapshot) {
+            for (Session peer : sessions.values()) {
+                if (peer.room != this || !peer.matchGoldAware) { continue; }
+                long balance = snapshot.players().stream().filter(player -> player.playerId().equals(peer.playerId))
+                        .findFirst().map(GameSnapshot.Player::gold).orElse(0L);
+                if (balance != peer.matchGold) {
+                    peer.matchGold = balance;
+                    peer.connection.send("MATCH_GOLD|" + id + "|" + balance);
+                }
+            }
         }
 
         private void sendOutfits() {
@@ -368,6 +393,8 @@ public final class RoomService<S> {
         private boolean chatEnabled;
         private boolean shopAware;
         private boolean wardrobeAware;
+        private boolean matchGoldAware;
+        private long matchGold;
         private PlayerOutfit outfit = PlayerOutfit.DEFAULT;
 
         private Session(ServerReceiver connection) { this.connection = connection; }
@@ -376,6 +403,7 @@ public final class RoomService<S> {
             playerId = joinedPlayerId;
             synced = false;
             chatEnabled = false;
+            matchGold = 0;
         }
         private void result(long request, String status) { result(request, status, ""); }
         private void result(long request, String status, String value) {

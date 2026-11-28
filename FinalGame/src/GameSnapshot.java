@@ -104,10 +104,13 @@ public record GameSnapshot(long tick, Phase phase, int stageId,
         }
     }
 
-    public record Player(String playerId, int x, int y, int hp, int maxHp) {
+    public record Player(String playerId, int x, int y, int hp, int maxHp, long gold) {
+        public Player(String playerId, int x, int y, int hp, int maxHp) { this(playerId, x, y, hp, maxHp, 0); }
+
         public Player {
             ContractIds.player(playerId);
             checkHp(hp, maxHp);
+            if (gold < 0) { throw new IllegalArgumentException("Negative match gold"); }
         }
     }
 

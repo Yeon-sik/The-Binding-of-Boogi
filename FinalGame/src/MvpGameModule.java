@@ -6,9 +6,12 @@ import java.util.Objects;
 
 /** B의 서버 전투 모듈. 경기마다 별도 State를 사용하며 소켓·원장·화면을 참조하지 않는다. */
 public final class MvpGameModule implements GameModule<MvpGameModule.State> {
-    public static final MatchPlan PLAN = new MatchPlan("mvp-gold-1", List.of("stage-1", "stage-2"));
-    public static final MatchPlan DUNGEON_PLAN = new MatchPlan("mvp-fixed-rooms-gold-1", List.of("stage-1", "stage-2"));
-    public static final MatchPlan RANDOM_PLAN = new MatchPlan("mvp-random-rooms-gold-1", List.of("stage-1", "stage-2"));
+    public static final MatchPlan PLAN = new MatchPlan("mvp-gold-2", List.of("stage-1", "stage-2"));
+    public static final MatchPlan DUNGEON_PLAN = new MatchPlan("mvp-fixed-rooms-gold-2", List.of("stage-1", "stage-2"));
+    public static final MatchPlan RANDOM_PLAN = new MatchPlan("mvp-random-rooms-gold-2", List.of("stage-1", "stage-2"));
+
+    static final int HEAL_PRICE = 10;
+    static final int SHOP_HEAL = 30;
 
     private enum Mode {
         LINEAR(PLAN), FIXED(DUNGEON_PLAN), RANDOM(RANDOM_PLAN), BOSS_PRACTICE(RANDOM_PLAN);
@@ -68,6 +71,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private double velocityX;
         private double velocityY;
         private int hp = MvpGameRules.PLAYER_HP;
+        private long gold;
         private long nextShotTick;
         private long nextHurtTick;
         private GameInput.Attack pendingShot;
@@ -220,6 +224,14 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         }
         if (fighter.hp == 0) { return StepResult.rejected(state, GameError.PLAYER_DOWN); }
         switch (input) {
+            case GameInput.BuyHeal ignored -> {
+                if (state.dungeon == null || MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).kind()
+                        != DungeonLayout.Kind.SHOP || fighter.gold < HEAL_PRICE || fighter.hp == MvpGameRules.PLAYER_HP) {
+                    return StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
+                }
+                fighter.gold -= HEAL_PRICE;
+                fighter.hp = Math.min(MvpGameRules.PLAYER_HP, fighter.hp + SHOP_HEAL);
+            }
             case GameInput.Move move -> fighter.movement.update(move, state.tick);
             case GameInput.Attack attack -> {
                 long attackTick = state.tick + 1;
@@ -241,7 +253,6 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         }
         state.tick = nextTick;
         List<GameDomainEvent> events = new ArrayList<>();
-        List<RewardGrant> rewards = new ArrayList<>();
         if (state.phase == GameSnapshot.Phase.TRANSITION) {
             if (nextTick >= state.nextStageTick) {
                 state.stageId++;
@@ -251,13 +262,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             MvpRoomTemplate template = state.dungeon == null ? MvpRoomTemplate.OPEN
                     : MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).template();
             boolean enteredStageExit = movePlayers(state, template);
-            collectGold(state, rewards);
+            collectGold(state);
             firePendingShots(state);
             updateBullets(state, template, events);
             updateMonsters(state, template, events);
             if (state.fighters.values().stream().noneMatch(fighter -> fighter.hp > 0)) {
-                state.phase = GameSnapshot.Phase.FAILED;
-                clearControls(state);
+                finishMatch(state, GameSnapshot.Phase.FAILED);
                 events.add(new GameDomainEvent.MatchFailed(state.stageId, "TEAM_DOWN"));
             } else if (state.dungeon != null) {
                 if (state.monsters.isEmpty()) {
@@ -273,22 +283,21 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 clearStage(state, events);
             }
         }
-        return StepResult.accepted(state, events, rewards);
+        return StepResult.accepted(state, events);
     }
 
     @Override
     public StepResult<State> abort(State state, AbortReason reason) {
         Objects.requireNonNull(reason);
         if (state.phase.terminal()) { return StepResult.accepted(state, List.of()); }
-        state.phase = GameSnapshot.Phase.ABORTED;
-        clearControls(state);
+        finishMatch(state, GameSnapshot.Phase.ABORTED);
         return StepResult.accepted(state, List.of(new GameDomainEvent.MatchAborted(state.stageId, reason)));
     }
 
     @Override
     public GameSnapshot snapshot(State state) {
         List<GameSnapshot.Player> players = state.fighters.values().stream().map(f ->
-                new GameSnapshot.Player(f.id, f.x, f.y, f.hp, MvpGameRules.PLAYER_HP)).toList();
+                new GameSnapshot.Player(f.id, f.x, f.y, f.hp, MvpGameRules.PLAYER_HP, f.gold)).toList();
         List<GameSnapshot.Monster> monsters = state.monsters.values().stream().map(m ->
                 new GameSnapshot.Monster(m.id, m.kind, (int) Math.round(m.x), (int) Math.round(m.y), m.hp,
                         m.maxHp, state.phase != GameSnapshot.Phase.RUNNING ? null
@@ -344,7 +353,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 && (state.dungeon == null || state.rooms.getFirst().id().equals(state.dungeon.current().roomId()));
     }
 
-    private static void collectGold(State state, List<RewardGrant> rewards) {
+    private static void collectGold(State state) {
         if (!goldVisible(state)) { return; }
         // 동시 접촉은 고정 참가자 순서로 처리하고 한 명에게만 지급한다.
         for (Fighter fighter : state.fighters.values()) {
@@ -353,8 +362,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             int closestY = Math.clamp(MvpGameRules.GOLD_Y, fighter.y, fighter.y + MvpGameRules.PLAYER_SIZE);
             if (Math.hypot(closestX - MvpGameRules.GOLD_X, closestY - MvpGameRules.GOLD_Y) <= MvpGameRules.GOLD_RADIUS) {
                 state.goldCollected = true;
-                rewards.add(new RewardGrant("stage-" + state.stageId + "-gold", fighter.id,
-                        MvpGameRules.TEST_GOLD, Map.of()));
+                fighter.gold += MvpGameRules.TEST_GOLD;
                 return;
             }
         }
@@ -370,12 +378,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
 
     private static void clearStage(State state, List<GameDomainEvent> events) {
         events.add(new GameDomainEvent.StageCleared(state.stageId));
-        clearControls(state);
         if (state.stageId == state.stages.size()) {
-            state.phase = GameSnapshot.Phase.CLEARED;
+            finishMatch(state, GameSnapshot.Phase.CLEARED);
             events.add(new GameDomainEvent.MatchCleared(state.stageId));
         } else {
             state.phase = GameSnapshot.Phase.TRANSITION;
+            clearControls(state);
             state.nextStageTick = state.tick + MvpGameRules.TRANSITION_TICKS;
         }
     }
@@ -705,6 +713,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
 
     private static double centerX(Fighter fighter) { return fighter.x + MvpGameRules.PLAYER_SIZE / 2.0; }
     private static double centerY(Fighter fighter) { return fighter.y + MvpGameRules.PLAYER_SIZE / 2.0; }
+
+    private static void finishMatch(State state, GameSnapshot.Phase outcome) {
+        state.phase = outcome;
+        for (Fighter fighter : state.fighters.values()) { fighter.gold = 0; }
+        clearControls(state);
+    }
 
     private static void clearControls(State state) {
         state.bullets.clear();

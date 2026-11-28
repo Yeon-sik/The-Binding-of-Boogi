@@ -34,6 +34,8 @@ public interface GameScreen {
 
     default void showOutfits(java.util.Map<String, PlayerOutfit> players) { }
 
+    default void showMatchGold(long gold) { }
+
     /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
     default void showChat(String playerId, String text) { }
 

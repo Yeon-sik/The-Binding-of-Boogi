@@ -1,6 +1,4 @@
-import java.util.ArrayList;
 import java.util.List;
-import java.util.Map;
 
 /** 서버 위치 판정, 동시 접촉 및 스테이지별 한 번 지급을 검사한다. */
 public final class MvpGoldTest {
@@ -10,19 +8,19 @@ public final class MvpGoldTest {
         var setup = MvpGameModule.PLAN.setup("R1", "1".repeat(32), List.of("P1", "P2"), 0);
         var state = module.start(setup).nextState();
         check(module.snapshot(state).pickups().size() == 1, "one pickup per stage");
-        check(module.advance(state, 1).rewards().isEmpty(), "no remote pickup without contact");
-        List<RewardGrant> grants = new ArrayList<>();
+        module.advance(state, 1);
+        check(gold(module.snapshot(state)).equals(List.of(0L, 0L)), "no remote pickup without contact");
         // P1과 P2가 같은 틱에 닿도록 출발 위치를 맞춘다.
         for (int i = 0; i < 4; i++) {
             move(module, state, "P1", 1, 0);
-            grants.addAll(step(module, state).rewards());
+            check(step(module, state).rewards().isEmpty(), "match gold emits no account reward");
         }
         for (int i = 0; i < 4; i++) {
             move(module, state, "P1", 1, 0);
             move(module, state, "P2", 1, 0);
-            grants.addAll(step(module, state).rewards());
+            check(step(module, state).rewards().isEmpty(), "match gold emits no account reward");
         }
-        check(grants.equals(List.of(new RewardGrant("stage-1-gold", "P1", 10, Map.of()))),
+        check(gold(module.snapshot(state)).equals(List.of(10L, 0L)),
                 "simultaneous overlap awards once in fixed participant order");
         check(module.snapshot(state).pickups().isEmpty(), "collected object disappears");
         move(module, state, "P1", 0, 0); move(module, state, "P2", 0, 0);
@@ -32,20 +30,27 @@ public final class MvpGoldTest {
         while (module.snapshot(state).phase() == GameSnapshot.Phase.TRANSITION) {
             check(step(module, state).rewards().isEmpty(), "no transition reward");
         }
+        check(gold(module.snapshot(state)).equals(List.of(10L, 0L)), "gold carries between stages");
         check(module.snapshot(state).pickups().getFirst().entityId().equals("G2"), "fresh object in stage two");
         for (int i = 0; i < 5; i++) {
             move(module, state, "P2", 1, 0);
-            grants.addAll(step(module, state).rewards());
+            check(step(module, state).rewards().isEmpty(), "match gold emits no account reward");
         }
-        check(grants.size() == 2 && grants.get(1).equals(new RewardGrant("stage-2-gold", "P2", 10, Map.of())),
+        check(gold(module.snapshot(state)).equals(List.of(10L, 10L)),
                 "second stage belongs to actual collector");
         module.abort(state, GameModule.AbortReason.PLAYER_LEFT);
         check(module.snapshot(state).pickups().isEmpty() && step(module, state).rewards().isEmpty(),
                 "terminal phase cannot award");
+        check(gold(module.snapshot(state)).equals(List.of(0L, 0L)), "terminal match hides discarded gold");
         var other = module.start(setup).nextState();
+        check(gold(module.snapshot(other)).equals(List.of(0L, 0L)), "new match has zero gold");
         check(module.snapshot(other).pickups().size() == 1, "new match resets gold");
         System.out.println("ALL GOLD PICKUP TESTS PASSED");
     }
+    private static List<Long> gold(GameSnapshot snapshot) {
+        return snapshot.players().stream().map(GameSnapshot.Player::gold).toList();
+    }
+
     private static StepResult<MvpGameModule.State> step(MvpGameModule module, MvpGameModule.State state) {
         return module.advance(state, module.snapshot(state).tick() + 1);
     }

@@ -100,18 +100,22 @@ public final class RoomClientAcceptanceTest {
                 await("v8 login", () -> browser(client));
                 if (client == b) {
                     b.click("shop");
-                    await("second account balance", () -> !b.view().busy());
+                    await("new account wardrobe loads", () -> !b.view().busy());
+                    check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
                     b.click("buyHoodie");
-                    await("second player equips mint", () -> !b.view().busy() && b.view().wallet().equipped().mintHoodie());
+                    await("mint applies for a new account", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
+                    b.click("buyHoodie");
+                    await("base colour can be restored", () -> !b.view().busy() && !b.view().costumes().equipped().mintHoodie());
+                    b.click("buyHoodie");
+                    await("mint can be selected again", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
                     b.click("shopBack");
                 }
                 if (client == a) {
                     a.click("shop");
-                    await("shop loads account balance", () -> !a.view().busy() && a.view().wallet().gold() == 10);
+                    await("wardrobe loads", () -> !a.view().busy());
                     capture(a, output.resolve("costume-shop.png"));
                     a.click("buyCrown");
-                    await("purchase equips crown", () -> !a.view().busy() && a.view().wallet().equipped().crown()
-                            && a.view().wallet().gold() == 0);
+                    await("achievement unlock equips crown", () -> !a.view().busy() && a.view().costumes().equipped().crown());
                     a.click("shopBack");
                 }
                 client.click("startJoin");
@@ -664,14 +668,21 @@ public final class RoomClientAcceptanceTest {
         @Override public void leaveRoom() { check(SwingUtilities.isEventDispatchThread(), "leave EDT"); left++; sink = null; }
     }
     private static final class ShopTestStore implements MatchStore {
-        private final java.util.Map<String, Wallet> wallets = new java.util.HashMap<>();
-        @Override public Wallet wallet(String account) { return wallets.getOrDefault(account, new Wallet(10, false)); }
-        @Override public Wallet change(String account, Item item, Change change) {
-            if (change == Change.BUY && wallet(account).gold() >= item.price) {
-                var outfit = new PlayerOutfit(item == Item.CROWN, item == Item.HOODIE);
-                wallets.put(account, new Wallet(0, outfit, outfit));
-            }
-            return wallet(account);
+        private final java.util.Map<String, Wardrobe> wardrobes = new java.util.HashMap<>();
+        private String firstAccount;
+        @Override public Achievements achievements(String account) {
+            if (firstAccount == null) { firstAccount = account; }
+            return firstAccount.equals(account) ? new Achievements(2, 1, 1) : Achievements.EMPTY;
+        }
+        @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
+        @Override public Wardrobe change(String account, Item item, Change change) {
+            Wardrobe before = wardrobe(account);
+            boolean crown = item == Item.CROWN ? change != Change.REMOVE : before.equipped().crown();
+            boolean mint = item == Item.HOODIE ? change != Change.REMOVE : before.equipped().mintHoodie();
+            var outfit = new PlayerOutfit(crown, mint);
+            var owned = new PlayerOutfit(crown || before.owned().crown(), mint || before.owned().mintHoodie());
+            wardrobes.put(account, new Wardrobe(owned, outfit));
+            return wardrobe(account);
         }
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
                 java.util.Map<String, String> accounts, List<RewardGrant> rewards) { }
