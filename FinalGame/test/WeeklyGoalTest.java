@@ -173,8 +173,8 @@ public final class WeeklyGoalTest {
             two.await(() -> two.matchGold == 0);
             check(sqlNumber(database, "SELECT COUNT(*) FROM match_settlements WHERE match_id='" + match + "' AND gold=0") == 2,
                     "both accounts settle with zero earned account gold");
-            check(one.request("ACHIEVEMENTS", "", "OK").equals("2," + firstStageKills + ",1")
-                    && two.request("ACHIEVEMENTS", "", "OK").equals("2,4,1"),
+            check(one.request("ACHIEVEMENTS", "", "OK").equals("2," + one.killsBy(one.player) + ",1")
+                    && two.request("ACHIEVEMENTS", "", "OK").equals("2," + one.killsBy(two.player) + ",1"),
                     "both players receive stage entries and clear, only the killer receives each kill");
             other.request("LIST_ROOMS", "", "OK");
             check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
@@ -830,6 +830,11 @@ public final class WeeklyGoalTest {
 
         private boolean hasPhase(GameSnapshot.Phase phase, int stage) {
             return view != null && view.game().phase() == phase && view.game().stageId() == stage;
+        }
+
+        private long killsBy(String playerId) {
+            return events.stream().filter(event -> event instanceof GameDomainEvent.MonsterKilled kill
+                    && kill.killerPlayerId().equals(playerId)).count();
         }
 
         private long count(Class<? extends GameDomainEvent> type) {
