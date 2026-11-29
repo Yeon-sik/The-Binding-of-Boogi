@@ -88,7 +88,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 ### 개발자 2인 테스트용 자동 업데이트
 
-개발용 Windows 패키지를 한 번 만들고 두 개발자가 각 PC에 ZIP 전체를 푼다. 패키징할 때 `FinalGame/.env.railway.ps1`이나 환경변수에 Railway 외부 주소·포트·지문을 설정한다.
+팀원은 [팀 공유용 GameClient.zip](downloads/dev-client/GameClient.zip)을 받아 각 Windows PC에 ZIP 전체를 푼다. Java 21 런타임과 현재 Railway 접속값이 포함되어 있다. 아래 명령은 새 개발용 패키지가 필요할 때 사용한다. 패키징할 때 `FinalGame/.env.railway.ps1`이나 환경변수에 Railway 외부 주소·포트·지문을 설정한다.
 
 ```powershell
 .\FinalGame\package.ps1 -DevClient -Railway -Zip
