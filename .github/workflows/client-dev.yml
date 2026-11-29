@@ -1,0 +1,43 @@
+name: Development client
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: development-client-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build client JAR
+        shell: pwsh
+        run: ./FinalGame/build-client.ps1 -Commit $env:GITHUB_SHA
+      - name: Verify launcher and bundled client
+        shell: pwsh
+        run: ./FinalGame/test/run-dev-client-launcher.ps1 -ClientJar ./FinalGame/build/client-artifact/network-game.jar
+      - name: Verify lobby, inputs and v8 chat
+        shell: pwsh
+        run: ./FinalGame/test/run-lobby.ps1 -Headless
+      - uses: actions/upload-artifact@v7
+        if: github.event_name == 'push'
+        with:
+          name: game-client
+          path: FinalGame/build/client-artifact/
+          if-no-files-found: error
+          retention-days: 14
