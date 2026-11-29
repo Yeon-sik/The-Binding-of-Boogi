@@ -9,7 +9,7 @@ import javax.imageio.ImageIO;
 /** BoogiSprites의 승인된 64px 합성을 B 화면으로 옮긴다. 걷는 하체와 공격 팔을 함께 사용한다. */
 public final class MvpBoogiSprites {
     private static final String ROOT = "assets/sprites/pixel-grid-v2/";
-    private static final String[] PHASES = {"drop-start", "drop-mid", "drop-end", "idle"};
+    private static final int FRAME_SIZE = 64;
     // Native bounds of the attacking sleeve; lower feet are protected separately.
     private static final int[][] SLEEVE = {{39, 41, 52, 55}, {30, 37, 45, 53},
             {23, 37, 36, 53}, {12, 37, 25, 52}};
@@ -19,27 +19,54 @@ public final class MvpBoogiSprites {
 
     private int composedFrames;
 
-    public MvpBoogiSprites() throws IOException { this(null); }
+    enum HoodieColor {
+        BASIC("기본색", "hoodie-basic"), MINT("민트색", "hoodie-mint");
 
-    static MvpBoogiSprites mintHoodie() throws IOException {
-        return new MvpBoogiSprites(read("costumes/hoodie-mask.png", 640, 256));
+        private final String label;
+        private final String asset;
+
+        HoodieColor(String label, String asset) {
+            this.label = label;
+            this.asset = asset;
+        }
+
+        String label() { return label; }
+
+        static HoodieColor from(PlayerOutfit outfit) { return outfit.mintHoodie() ? MINT : BASIC; }
+
+        HoodieColor step(int direction) {
+            HoodieColor[] choices = values();
+            return choices[Math.floorMod(ordinal() + direction, choices.length)];
+        }
+
+        BufferedImage sheet(boolean wood) throws IOException {
+            return read("costumes/" + asset + (wood ? "-wood.png" : ".png"), FRAME_SIZE * 10, FRAME_SIZE * 4);
+        }
+
+        BufferedImage preview() throws IOException { return preview(false, MvpPlayerAnimation.Facing.DOWN); }
+
+        BufferedImage preview(boolean wood, MvpPlayerAnimation.Facing facing) throws IOException {
+            return cell(sheet(wood), facing.ordinal(), 0);
+        }
     }
+
+    public MvpBoogiSprites() throws IOException { this(HoodieColor.BASIC, false); }
 
     int composedFrames() { return composedFrames; }
 
-    private MvpBoogiSprites(BufferedImage mask) throws IOException {
+    MvpBoogiSprites(HoodieColor color, boolean wood) throws IOException {
+        BufferedImage sheet = color.sheet(wood);
         for (var facing : MvpPlayerAnimation.Facing.values()) {
             int d = facing.ordinal();
-            String direction = facing.asset();
-            BufferedImage idle = costumeSource("movement/idle-" + direction + ".png", mask, d, 0);
-            BufferedImage body = costumeSource("attack-v1/bodies/" + direction + ".png", mask, d, 5);
+            BufferedImage idle = cell(sheet, d, 0);
+            BufferedImage body = cell(sheet, d, 5);
             var arms = new BufferedImage[4];
             for (int a = 0; a < 4; a++) {
-                arms[a] = costumeSource("attack-v1/arms-front/" + direction + "-" + PHASES[a] + ".png", mask, d, 6 + a);
+                arms[a] = cell(sheet, d, 6 + a);
             }
             for (int w = -1; w < 4; w++) {
                 int index = w + 1, bob = w < 0 ? 0 : w % 2;
-                BufferedImage original = w < 0 ? idle : costumeSource("movement/" + direction + "-" + w + ".png", mask, d, 1 + w);
+                BufferedImage original = w < 0 ? idle : cell(sheet, d, 1 + w);
                 BufferedImage shared = copy(original);
                 // A single approved contour/face per direction, translated by the native gait bob.
                 for (int y = 0; y < 37 + bob; y++) {
@@ -83,30 +110,9 @@ public final class MvpBoogiSprites {
         return paper[(int) (Math.max(0, ageNanos) / 80_000_000L % paper.length)];
     }
 
-    private static BufferedImage read(String relative) throws IOException {
-        return read(relative, 64, 64);
-    }
-
     // Columns: idle, four walking frames, armless body, four attack arms. Rows follow Facing.
-    private static BufferedImage costumeSource(String path, BufferedImage mask, int direction, int column) throws IOException {
-        BufferedImage source = read(path);
-        if (mask == null) { return source; }
-        BufferedImage tinted = copy(source);
-        for (int y = 0; y < 64; y++) {
-            for (int x = 0; x < 64; x++) {
-                if ((mask.getRGB(column * 64 + x, direction * 64 + y) >>> 24) == 0) { continue; }
-                int old = source.getRGB(x, y);
-                int mint = switch (old) {
-                    case 0xff273152 -> 0xff25594f;
-                    case 0xff404d76 -> 0xff448c78;
-                    case 0xff7796c1 -> 0xff75bea2;
-                    case 0xffa7bbd7 -> 0xffa9e2c7;
-                    default -> old;
-                };
-                tinted.setRGB(x, y, mint);
-            }
-        }
-        return tinted;
+    private static BufferedImage cell(BufferedImage sheet, int row, int column) {
+        return sheet.getSubimage(column * FRAME_SIZE, row * FRAME_SIZE, FRAME_SIZE, FRAME_SIZE);
     }
 
     static BufferedImage read(String relative, int width, int height) throws IOException {

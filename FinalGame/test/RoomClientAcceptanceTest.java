@@ -102,20 +102,67 @@ public final class RoomClientAcceptanceTest {
                     b.click("shop");
                     await("new account wardrobe loads", () -> !b.view().busy());
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
-                    b.click("buyHoodie");
-                    await("mint applies for a new account", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
-                    b.click("buyHoodie");
-                    await("base colour can be restored", () -> !b.view().busy() && !b.view().costumes().equipped().mintHoodie());
-                    b.click("buyHoodie");
-                    await("mint can be selected again", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
+                    edt(() -> { checkCostumePreview(b, false, false); return null; });
+                    capture(b, output.resolve("costume-shop-basic.png"));
+                    edt(() -> {
+                        costumeKey(b, KeyEvent.VK_LEFT);
+                        checkCostumePreview(b, true, false);
+                        return null;
+                    });
+                    await("left wraps base to mint", () -> hasHoodie(b, true));
+                    capture(b, output.resolve("costume-shop-mint.png"));
+                    edt(() -> {
+                        b.press("nextHoodie");
+                        checkCostumePreview(b, false, false);
+                        b.press("previousHoodie");
+                        checkCostumePreview(b, true, false);
+                        return null;
+                    });
+                    await("rapid mouse navigation saves its final choice", () -> hasHoodie(b, true));
+                    edt(() -> { costumeKey(b, KeyEvent.VK_RIGHT); return null; });
+                    await("right wraps mint to base", () -> hasHoodie(b, false));
+                    b.click("nextHoodie");
+                    await("right cycles base to mint again", () -> hasHoodie(b, true));
+                    b.click("shopBack");
+                    b.click("shop");
+                    await("reopened wardrobe retains the saved colour", () -> hasHoodie(b, true));
+                    edt(() -> { checkCostumePreview(b, true, false); return null; });
+                    edt(() -> {
+                        costumeKey(b, KeyEvent.VK_DOWN);
+                        costumeKey(b, KeyEvent.VK_RIGHT);
+                        JButton wear = button(b, "wearCostume");
+                        check(!wear.isEnabled() && "잠김".equals(wear.getText()), "the shell stays locked below 25 kills");
+                        costumeKey(b, KeyEvent.VK_UP);
+                        return null;
+                    });
                     b.click("shopBack");
                 }
                 if (client == a) {
                     a.click("shop");
                     await("wardrobe loads", () -> !a.view().busy());
                     capture(a, output.resolve("costume-shop.png"));
-                    a.click("buyCrown");
+                    a.click("achievementTab");
+                    edt(() -> {
+                        for (int i = 0; i < 3; i++) { costumeKey(a, KeyEvent.VK_DOWN); }
+                        check(((JLabel) find(a.panel, "shopHint")).getText().equals("보상 · 나무 등딱지"), "kill milestone reward");
+                        return null;
+                    });
+                    capture(a, output.resolve("costume-achievements.png"));
+                    a.click("costumeTab");
+                    edt(() -> { costumeKey(a, KeyEvent.VK_DOWN); costumeKey(a, KeyEvent.VK_RIGHT); return null; });
+                    capture(a, output.resolve("costume-shop-shell.png"));
+                    a.click("wearCostume");
+                    await("the kill milestone unlocks the shell", () -> !a.view().busy() && a.view().costumes().equipped().woodenShell());
+                    edt(() -> { costumeKey(a, KeyEvent.VK_RIGHT); return null; });
+                    a.click("wearCostume");
+                    await("the basic shell can be restored", () -> !a.view().busy() && !a.view().costumes().equipped().woodenShell());
+                    edt(() -> { costumeKey(a, KeyEvent.VK_RIGHT); return null; });
+                    a.click("wearCostume");
+                    await("the owned shell can be equipped again", () -> !a.view().busy() && a.view().costumes().equipped().woodenShell());
+                    edt(() -> { costumeKey(a, KeyEvent.VK_DOWN); costumeKey(a, KeyEvent.VK_RIGHT); return null; });
+                    a.click("wearCostume");
                     await("achievement unlock equips crown", () -> !a.view().busy() && a.view().costumes().equipped().crown());
+                    edt(() -> { checkCostumePreview(a, false, true, true); return null; });
                     a.click("shopBack");
                 }
                 client.click("startJoin");
@@ -124,7 +171,8 @@ public final class RoomClientAcceptanceTest {
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
-            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false),
+            System.out.println("[PASS] wardrobe arrows and keyboard wrap, paint both previews, and save the last choice");
+            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false, true),
                     b.view().selfPlayerId(), new PlayerOutfit(false, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
@@ -179,6 +227,54 @@ public final class RoomClientAcceptanceTest {
             await("leave clears the chat input and room history", () -> browser(a)
                     && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
         }
+    }
+
+    private static boolean hasHoodie(UiClient client, boolean mint) throws Exception {
+        var view = client.view();
+        return !view.busy() && view.costumes().equipped().mintHoodie() == mint;
+    }
+
+    private static void costumeKey(UiClient client, int key) {
+        JComponent shop = (JComponent) find(client.panel, "costumeShop");
+        Object action = shop.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(key, 0));
+        check(action != null, "the shop binds both keyboard arrows");
+        shop.getActionMap().get(action).actionPerformed(new ActionEvent(shop, ActionEvent.ACTION_PERFORMED, action.toString()));
+    }
+
+    private static void checkCostumePreview(UiClient client, boolean mint, boolean crown) {
+        checkCostumePreview(client, mint, crown, false);
+    }
+
+    private static void checkCostumePreview(UiClient client, boolean mint, boolean crown, boolean wood) {
+        JLabel label = (JLabel) find(client.panel, "hoodieColor");
+        JComponent preview = (JComponent) find(client.panel, "costumePreview");
+        JButton left = button(client, "previousHoodie"), right = button(client, "nextHoodie");
+        client.checkVisible(preview, "costumePreview");
+        client.checkVisible(label, "hoodieColor");
+        Container shop = preview.getParent();
+        double scale = Math.min(shop.getWidth() / 558.0, shop.getHeight() / 314.0);
+        int canvasWidth = (int) Math.round(558 * scale), canvasHeight = (int) Math.round(314 * scale);
+        scale = canvasWidth / 558.0;
+        var paperInterior = new Rectangle((shop.getWidth() - canvasWidth) / 2 + (int) Math.floor(73 * scale),
+                (shop.getHeight() - canvasHeight) / 2 + (int) Math.floor(111 * scale),
+                (int) Math.ceil(149 * scale), (int) Math.ceil(130 * scale));
+        for (Component control : shop.getComponents()) {
+            if (control instanceof JLabel || control instanceof JButton) {
+                check(paperInterior.contains(control.getBounds()), "shop text and controls fit on the menu paper");
+            }
+        }
+        check(left.getX() < label.getX() && label.getX() < right.getX() && right.getX() < preview.getX(),
+                "selection arrows flank the text and the preview is on the right");
+        String color = mint ? "민트색" : "기본색";
+        check((crown ? "황금 왕관" : color).equals(label.getText())
+                && (color + " 상의" + (crown ? "와 황금 왕관" : "") + (wood ? "와 나무 등딱지" : ""))
+                .equals(preview.getAccessibleContext().getAccessibleDescription()), "preview and colour text match the selection");
+        var art = new BufferedImage(preview.getWidth(), preview.getHeight(), BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = art.createGraphics();
+        try { preview.printAll(graphics); } finally { graphics.dispose(); }
+        int[] pixels = art.getRGB(0, 0, art.getWidth(), art.getHeight(), null, 0, art.getWidth());
+        check(java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == (mint ? 0xff448c78 : 0xff404d76)),
+                "preview paints the selected hoodie's cloth");
     }
 
     private static void gameKey(UiClient client, int key, boolean released) {
@@ -672,15 +768,16 @@ public final class RoomClientAcceptanceTest {
         private String firstAccount;
         @Override public Achievements achievements(String account) {
             if (firstAccount == null) { firstAccount = account; }
-            return firstAccount.equals(account) ? new Achievements(2, 1, 1) : Achievements.EMPTY;
+            return firstAccount.equals(account) ? new Achievements(2, 25, 1) : Achievements.EMPTY;
         }
         @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
         @Override public Wardrobe change(String account, Item item, Change change) {
             Wardrobe before = wardrobe(account);
             boolean crown = item == Item.CROWN ? change != Change.REMOVE : before.equipped().crown();
             boolean mint = item == Item.HOODIE ? change != Change.REMOVE : before.equipped().mintHoodie();
-            var outfit = new PlayerOutfit(crown, mint);
-            var owned = new PlayerOutfit(crown || before.owned().crown(), mint || before.owned().mintHoodie());
+            boolean wood = item == Item.WOODEN_SHELL ? change != Change.REMOVE : before.equipped().woodenShell();
+            var outfit = new PlayerOutfit(crown, mint, wood);
+            var owned = new PlayerOutfit(crown || before.owned().crown(), mint || before.owned().mintHoodie(), wood || before.owned().woodenShell());
             wardrobes.put(account, new Wardrobe(owned, outfit));
             return wardrobe(account);
         }

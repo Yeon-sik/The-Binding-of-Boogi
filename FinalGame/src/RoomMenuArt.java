@@ -64,7 +64,7 @@ final class RoomMenuArt {
 
     private RoomMenuArt() { }
 
-    enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY }
+    enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY, SHOP }
 
     enum Lamp {
         OFF("off", 0, 58), DIM("dim", 88, 144), ON("on", 255, 255);
@@ -258,7 +258,8 @@ final class RoomMenuArt {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = pixelGraphics(graphics);
             try {
-                int state = getModel().isPressed() && getModel().isArmed() ? 2 : isFocusOwner() || getModel().isRollover() ? 1 : 0;
+                int state = getModel().isPressed() && getModel().isArmed() ? 2
+                        : isSelected() || isFocusOwner() || getModel().isRollover() ? 1 : 0;
                 if (!isEnabled()) { g.setComposite(AlphaComposite.SrcOver.derive(0.55f)); }
                 if (art == null || !paintButton(g, state)) { paintTextButton(g, state); }
             } finally { g.dispose(); }
@@ -327,6 +328,10 @@ final class RoomMenuArt {
 
     /** 암전 에셋의 순서대로 배경, 조명, 그림자, 부기, 전등을 합성한다. */
     static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze) {
+        paintDungeon(g, lamp, gaze, true);
+    }
+
+    private static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze, boolean showBoogi) {
         if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
         else {
             g.setColor(BACKGROUND);
@@ -334,12 +339,12 @@ final class RoomMenuArt {
         }
         LAMP_GLOW.paint(g, lamp.glowOpacity);
         BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
-        if (BOOGI != null) { BOOGI.paint(g, gaze); }
+        if (showBoogi && BOOGI != null) { BOOGI.paint(g, gaze); }
         lamp.sprite.paint(g);
     }
 
     private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze);
+        paintDungeon(g, lamp, gaze, decorations != Decorations.SHOP);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);

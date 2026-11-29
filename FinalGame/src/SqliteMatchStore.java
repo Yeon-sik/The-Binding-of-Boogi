@@ -282,15 +282,17 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         Assets current = assets(account);
         boolean crown = current.items().containsKey(Item.CROWN.id);
         boolean hoodie = current.items().containsKey(Item.HOODIE.id);
-        var owned = new PlayerOutfit(crown, hoodie);
+        boolean shell = current.items().containsKey(Item.WOODEN_SHELL.id);
+        var owned = new PlayerOutfit(crown, hoodie, shell);
         try (var query = statement("SELECT item_id FROM unequipped_costumes WHERE account_id=?", account);
                 var rows = query.executeQuery()) {
             while (rows.next()) {
                 String id = rows.getString(1);
                 if (Item.CROWN.id.equals(id)) { crown = false; }
                 if (Item.HOODIE.id.equals(id)) { hoodie = false; }
+                if (Item.WOODEN_SHELL.id.equals(id)) { shell = false; }
             }
-            return new Wardrobe(owned, new PlayerOutfit(crown, hoodie));
+            return new Wardrobe(owned, new PlayerOutfit(crown, hoodie, shell));
         } catch (SQLException e) { throw storageFailure(e); }
     }
 
@@ -299,7 +301,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             Wardrobe before = wardrobe(account);
             if (!before.owns(item)) {
                 boolean canClaim = item == Item.HOODIE ? change != Change.REMOVE
-                        : change == Change.BUY && achievements(account).finalClears() >= 1;
+                        : change == Change.BUY && item.canClaim(achievements(account));
                 if (canClaim) {
                     update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
                 }

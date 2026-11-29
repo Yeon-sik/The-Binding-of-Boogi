@@ -29,8 +29,8 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
-    private volatile MvpBoogiSprites mintPlayer;
-    private java.util.concurrent.CompletableFuture<Void> mintPreparation;
+    private final Map<PlayerOutfit, MvpBoogiSprites> outfitSprites = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<PlayerOutfit, java.util.concurrent.CompletableFuture<Void>> outfitPreparations = new HashMap<>();
     private final BufferedImage[] crowns = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
@@ -103,14 +103,16 @@ final class MvpSprites {
     }
 
     synchronized java.util.concurrent.CompletableFuture<Void> prepare(PlayerOutfit outfit) {
-        if (!outfit.mintHoodie()) { return java.util.concurrent.CompletableFuture.completedFuture(null); }
-        if (mintPreparation == null) {
-            mintPreparation = java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try { mintPlayer = MvpBoogiSprites.mintHoodie(); }
-                catch (IOException e) { logCostumeError(e); } // Keep the playable default if an installation is incomplete.
-            });
-        }
-        return mintPreparation;
+        PlayerOutfit appearance = bodyOutfit(outfit);
+        if (appearance.equals(PlayerOutfit.DEFAULT)) { return java.util.concurrent.CompletableFuture.completedFuture(null); }
+        return outfitPreparations.computeIfAbsent(appearance, key -> java.util.concurrent.CompletableFuture.runAsync(() -> {
+            try { outfitSprites.put(key, new MvpBoogiSprites(MvpBoogiSprites.HoodieColor.from(key), key.woodenShell())); }
+            catch (IOException error) { logCostumeError(error); }
+        }));
+    }
+
+    private static PlayerOutfit bodyOutfit(PlayerOutfit outfit) {
+        return outfit.crown() ? new PlayerOutfit(false, outfit.mintHoodie(), outfit.woodenShell()) : outfit;
     }
 
     private static void logCostumeError(IOException error) {
@@ -118,15 +120,15 @@ final class MvpSprites {
     }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
-        MvpBoogiSprites mint = mintPlayer;
-        return outfit.mintHoodie() && mint != null ? mint.frame(pose) : player(pose);
+        MvpBoogiSprites sprites = outfitSprites.get(bodyOutfit(outfit));
+        return sprites == null ? player(pose) : sprites.frame(pose);
     }
 
     BufferedImage crown(MvpPlayerAnimation.Facing facing) { return crowns[facing.ordinal()]; }
 
     int composedPlayerFrames() {
         return (playerSprites == null ? 0 : playerSprites.composedFrames())
-                + (mintPlayer == null ? 0 : mintPlayer.composedFrames());
+                + outfitSprites.values().stream().mapToInt(MvpBoogiSprites::composedFrames).sum();
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }

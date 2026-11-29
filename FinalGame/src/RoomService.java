@@ -162,13 +162,18 @@ public final class RoomService<S> {
             }
             case RoomCodec.Shop shop -> {
                 if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
+                if (shop.item() == MatchStore.Item.WOODEN_SHELL && !session.extendedWardrobe) {
+                    session.result(shop.id(), "BAD_FORMAT"); return;
+                }
                 try {
                     MatchStore.Wardrobe costumes = shop.change() == null ? matchStore.wardrobe(session.account)
                             : matchStore.change(session.account, shop.item(), shop.change());
                     session.shopAware = true;
                     session.wardrobeAware |= shop.wardrobe();
+                    session.extendedWardrobe |= shop.extended();
                     session.outfit = costumes.equipped();
-                    String flags = shop.wardrobe() ? RoomCodec.outfit(costumes.owned()) + "," + RoomCodec.outfit(costumes.equipped())
+                    String flags = shop.wardrobe() ? RoomCodec.outfit(costumes.owned(), session.extendedWardrobe) + ","
+                            + RoomCodec.outfit(costumes.equipped(), session.extendedWardrobe)
                             : (costumes.owned().crown() ? "1" : "0");
                     // The first field is reserved for older clients that expect a balance field.
                     session.result(shop.id(), "OK", "0," + flags);
@@ -363,10 +368,11 @@ public final class RoomService<S> {
 
         private void sendOutfits() {
             List<Session> peers = sessions.values().stream().filter(peer -> peer.room == this).toList();
-            String roster = peers.stream().map(peer -> peer.playerId + ":" + RoomCodec.outfit(peer.outfit))
-                    .sorted().collect(java.util.stream.Collectors.joining(","));
             for (Session peer : peers) {
-                if (peer.wardrobeAware) { peer.connection.send("OUTFITS|" + id + "|" + roster); }
+                if (!peer.wardrobeAware) { continue; }
+                String roster = peers.stream().map(member -> member.playerId + ":" + RoomCodec.outfit(member.outfit, peer.extendedWardrobe))
+                        .sorted().collect(java.util.stream.Collectors.joining(","));
+                peer.connection.send("OUTFITS|" + id + "|" + roster);
             }
         }
 
@@ -393,6 +399,7 @@ public final class RoomService<S> {
         private boolean chatEnabled;
         private boolean shopAware;
         private boolean wardrobeAware;
+        private boolean extendedWardrobe;
         private boolean matchGoldAware;
         private long matchGold;
         private PlayerOutfit outfit = PlayerOutfit.DEFAULT;

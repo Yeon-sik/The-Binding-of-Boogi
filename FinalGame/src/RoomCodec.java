@@ -33,7 +33,7 @@ final class RoomCodec {
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
     record Achievements(long id) implements Request { }
-    record Shop(long id, boolean wardrobe, MatchStore.Item item, MatchStore.Change change) implements Request { }
+    record Shop(long id, boolean wardrobe, boolean extended, MatchStore.Item item, MatchStore.Change change) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
 
@@ -61,13 +61,16 @@ final class RoomCodec {
             }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
-                yield new Shop(id, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
+                yield new Shop(id, false, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
             }
             case "ACHIEVEMENTS" -> { requireLength(f, 2); yield new Achievements(id); }
-            case "WARDROBE" -> { requireLength(f, 2); yield new Shop(id, true, null, null); }
+            case "WARDROBE", "WARDROBE_EXT" -> {
+                requireLength(f, 2);
+                yield new Shop(id, true, f[0].equals("WARDROBE_EXT"), null, null);
+            }
             case "SET_COSTUME" -> {
                 requireLength(f, 4);
-                yield new Shop(id, true, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
+                yield new Shop(id, true, false, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
@@ -103,13 +106,15 @@ final class RoomCodec {
         };
     }
 
-    static String outfit(PlayerOutfit outfit) {
-        return (outfit.crown() ? "1" : "0") + (outfit.mintHoodie() ? "1" : "0");
+    static String outfit(PlayerOutfit outfit, boolean extended) {
+        String legacy = (outfit.crown() ? "1" : "0") + (outfit.mintHoodie() ? "1" : "0");
+        return extended ? legacy + (outfit.woodenShell() ? "1" : "0") : legacy;
     }
 
     static PlayerOutfit outfit(String value) {
-        if (value.length() != 2) { throw badFormat(); }
-        return new PlayerOutfit(flag(value.substring(0, 1)), flag(value.substring(1)));
+        if (value.length() != 2 && value.length() != 3) { throw badFormat(); }
+        return new PlayerOutfit(flag(value.substring(0, 1)), flag(value.substring(1, 2)),
+                value.length() == 3 && flag(value.substring(2)));
     }
 
     static String input(long requestId, VerifiedSnapshot view, GameInput input) {

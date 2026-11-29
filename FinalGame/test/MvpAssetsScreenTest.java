@@ -104,6 +104,13 @@ public final class MvpAssetsScreenTest {
         check(pending == sprites.prepare(both), "concurrent requests share hoodie preparation");
         pending.join();
         check(sprites.composedPlayerFrames() == 200, "exactly 100 hoodie frames prepared");
+        var idle = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, -1, -1);
+        for (var color : MvpBoogiSprites.HoodieColor.values()) {
+            var preview = color.preview();
+            var inGame = sprites.player(idle, new PlayerOutfit(false, color == MvpBoogiSprites.HoodieColor.MINT));
+            check(java.util.Arrays.equals(preview.getRGB(0, 0, 64, 64, null, 0, 64),
+                    inGame.getRGB(0, 0, 64, 64, null, 0, 64)), "shop preview matches the actual in-game idle pose");
+        }
         for (var facing : MvpPlayerAnimation.Facing.values()) {
             for (int walk = -1; walk < 4; walk++) {
                 for (int attack = -1; attack < 4; attack++) {
@@ -166,6 +173,15 @@ public final class MvpAssetsScreenTest {
         check(sprites.prepare(mint) == pending && sprites.composedPlayerFrames() == 200,
                 "room reuse, ten two-player renders and re-equipping added zero frame compositions");
         pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
+        var wood = new PlayerOutfit(false, true, true);
+        sprites.prepare(wood).join();
+        var rear = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.UP, -1, -1);
+        var woodenRear = sprites.player(rear, wood);
+        var woodenPreview = MvpBoogiSprites.HoodieColor.MINT.preview(true, rear.facing());
+        int[] pixels = woodenRear.getRGB(0, 0, 64, 64, null, 0, 64);
+        check(java.util.Arrays.equals(pixels, woodenPreview.getRGB(0, 0, 64, 64, null, 0, 64))
+                && java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xffbb8054),
+                "the actual rear pose renders the selected wooden shell and matches the shop preview");
     }
 
     private static void paperAndDedupe(MvpSprites sprites) {
