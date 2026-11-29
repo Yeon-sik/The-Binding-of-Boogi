@@ -218,3 +218,47 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         Copy-Item -LiteralPath (Join-Path $ProjectRoot $asset) -Destination $destination
     }
 }
+
+function New-GameJar {
+    param([string]$JdkHome, [string]$ClassesPath, [string]$JarPath)
+    & (Join-Path $JdkHome 'bin/jar.exe') --create --file $JarPath -C $ClassesPath .
+    if ($LASTEXITCODE -ne 0) { throw "JAR creation failed: $JarPath" }
+}
+
+function New-GameClientJar {
+    param([string]$JdkHome, [string]$ClassesPath, [string]$JarPath, [string]$StagingPath)
+
+    # Follow client bytecode dependencies and keep each reachable class with its nested classes.
+    $classFiles = @(Get-ChildItem -LiteralPath $ClassesPath -Filter '*.class' -File)
+    $groups = $classFiles | Group-Object -AsHashTable -AsString -Property { $_.BaseName.Split('$')[0] }
+    $dependencies = @{}
+    $analysis = @(& (Join-Path $JdkHome 'bin/jdeps.exe') -verbose:class -filter:none $ClassesPath)
+    if ($LASTEXITCODE -ne 0) { throw 'Client dependency analysis failed.' }
+    foreach ($line in $analysis) {
+        if ($line -match '^\s+(\S+)\s+->\s+(\S+)\s+') {
+            $sourceClass = $Matches[1].Split('$')[0]
+            $targetClass = $Matches[2].Split('$')[0]
+            if ($groups.ContainsKey($sourceClass) -and $groups.ContainsKey($targetClass)) {
+                if (!$dependencies.ContainsKey($sourceClass)) { $dependencies[$sourceClass] = [Collections.Generic.HashSet[string]]::new() }
+                [void]$dependencies[$sourceClass].Add($targetClass)
+            }
+        }
+    }
+    if (!$dependencies.ContainsKey('GameClient')) { throw 'No bytecode dependencies were found for GameClient.' }
+
+    New-Item -ItemType Directory -Path $StagingPath -ErrorAction Stop | Out-Null
+    $visited = [Collections.Generic.HashSet[string]]::new()
+    $pending = [Collections.Generic.Queue[string]]::new()
+    $pending.Enqueue('GameClient')
+    while ($pending.Count -gt 0) {
+        $class = $pending.Dequeue()
+        if (!$visited.Add($class)) { continue }
+        foreach ($file in $groups[$class]) { Copy-Item -LiteralPath $file.FullName -Destination $StagingPath }
+        foreach ($target in $dependencies[$class]) { $pending.Enqueue($target) }
+    }
+    foreach ($serverClass in @('GameServer', 'GameWorld', 'RoomService', 'RoomRuntime', 'AuthService', 'SqliteUserStore', 'SqliteMatchStore')) {
+        if ($visited.Contains($serverClass)) { throw "Client JAR depends on server-only class: $serverClass" }
+    }
+    Copy-Item -LiteralPath (Join-Path $ClassesPath 'assets') -Destination $StagingPath -Recurse
+    New-GameJar -JdkHome $JdkHome -ClassesPath $StagingPath -JarPath $JarPath
+}

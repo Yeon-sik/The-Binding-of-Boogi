@@ -7,11 +7,17 @@ param(
     [string]$ServerFingerprint,
     [ValidateSet('5', '7', '8')]
     [string]$ProtocolVersion = '8',
+    [ValidatePattern('\A[0-9]+\.[0-9]+\.[0-9]+\z')]
+    [string]$AppVersion = '2.3.0',
+    [switch]$ClientOnly,
+    [switch]$DevClient,
     [switch]$Zip,
     [switch]$Railway
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-common.ps1')
+if ($DevClient -and $ProtocolVersion -ne '8') { throw 'The development update channel uses the default v8 client.' }
+$applications = if ($ClientOnly -or $DevClient) { @('GameClient') } else { @('GameServer', 'GameClient') }
 $clientSettings = @{}
 foreach ($option in @('ServerHost', 'Port', 'ServerFingerprint')) {
     if ($PSBoundParameters.ContainsKey($option)) { $clientSettings[$option] = $PSBoundParameters[$option] }
@@ -24,14 +30,14 @@ if ($clientSettings.ContainsKey('ServerFingerprint') -and $clientSettings.Server
     throw 'Expected a SHA-256 certificate fingerprint (64 hex characters).'
 }
 
-$packagingJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jar', 'jpackage', 'keytool') # Windows 실행 파일을 생성할 JDK다.
-$sqliteDriver = if ($ProtocolVersion -ne '5') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
+$packagingJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jar', 'jpackage', 'keytool', 'jdeps')
+$sqliteDriver = if ($applications -contains 'GameServer' -and $ProtocolVersion -ne '5') { Get-GameSqliteDriver -ProjectRoot $PSScriptRoot } else { $null }
 if (!$RuntimeHome) {
     $installedRuntime = 'C:/Program Files/Android/Android Studio/jbr' # 이 개발 PC에 설치된 Java 21 런타임 후보이다.
     $RuntimeHome = if (Test-Path -LiteralPath (Join-Path $installedRuntime 'bin/keytool.exe')) { $installedRuntime } else { $packagingJdk }
 }
 $runtimePath = (Resolve-Path -LiteralPath $RuntimeHome).Path # 두 실행 파일에 각각 복사할 독립 런타임이다.
-foreach ($requiredFile in @('bin/java.exe', 'bin/keytool.exe', 'release', 'legal/java.base/LICENSE')) {
+foreach ($requiredFile in @('bin/java.exe', 'bin/javaw.exe', 'bin/keytool.exe', 'release', 'legal/java.base/LICENSE')) {
     if (!(Test-Path -LiteralPath (Join-Path $runtimePath $requiredFile) -PathType Leaf)) {
         throw "Runtime is missing $requiredFile. A Java 21+ runtime including keytool and license notices is required."
     }
@@ -42,31 +48,47 @@ if ($runtimeRelease -notmatch 'JAVA_VERSION="(\d+)' -or [int]$Matches[1] -lt 21)
 }
 $buildPath = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'package' # 이번 패키징의 중간 파일 폴더다.
 $classesPath = Join-Path $buildPath 'classes' # 패키지에 포함할 컴파일 결과다.
-$inputPath = Join-Path $buildPath 'input' # jpackage에 전달할 JAR 전용 폴더다.
+$clientInput = Join-Path $buildPath 'client-input'
 $javaTempPath = Join-Path $buildPath 'java-temp' # 임시 파일도 쓰기 가능한 프로젝트 안에 둔다.
 $releaseName = '{0}-{1}' -f (Get-Date -Format 'yyyyMMdd-HHmmss'), ([guid]::NewGuid().ToString('N').Substring(0, 8)) # 기존 배포본을 덮어쓰지 않는 이름이다.
 $distributionPath = Join-Path (Join-Path $PSScriptRoot 'dist') $releaseName # 두 독립 실행 파일의 배포 위치다.
 Invoke-GameCompile -JdkHome $packagingJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
-New-Item -ItemType Directory -Path $inputPath, $distributionPath, $javaTempPath -ErrorAction Stop | Out-Null
-$jarPath = Join-Path $inputPath 'network-game.jar' # 서버와 클라이언트가 사용하는 애플리케이션 코드다.
-& (Join-Path $packagingJdk 'bin/jar.exe') "-J-Djava.io.tmpdir=$javaTempPath" '-J-Dstdout.encoding=UTF-8' '-J-Dstderr.encoding=UTF-8' --create --file $jarPath -C $classesPath .
-if ($LASTEXITCODE -ne 0) { throw 'JAR creation failed.' }
+New-Item -ItemType Directory -Path $clientInput, $distributionPath, $javaTempPath -ErrorAction Stop | Out-Null
+$clientJar = Join-Path $clientInput 'network-game.jar'
+if ($DevClient) {
+    $bundled = Join-Path $clientInput 'client-base'
+    $launcherClasses = Join-Path $buildPath 'launcher-classes'
+    New-Item -ItemType Directory -Path $bundled, $launcherClasses | Out-Null
+    $clientJar = Join-Path $bundled 'network-game.jar'
+    & (Join-Path $packagingJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $launcherClasses (Join-Path $PSScriptRoot 'launcher/DevClientLauncher.java')
+    if ($LASTEXITCODE -ne 0) { throw 'Development launcher compilation failed.' }
+    New-GameJar -JdkHome $packagingJdk -ClassesPath $launcherClasses -JarPath (Join-Path $clientInput 'dev-launcher.jar')
+}
+New-GameClientJar -JdkHome $packagingJdk -ClassesPath $classesPath -JarPath $clientJar -StagingPath (Join-Path $buildPath 'client-classes')
+$serverInput = Join-Path $buildPath 'server-input'
+$serverJar = Join-Path $serverInput 'network-game.jar'
+if ($applications -contains 'GameServer') {
+    New-Item -ItemType Directory -Path $serverInput | Out-Null
+    New-GameJar -JdkHome $packagingJdk -ClassesPath $classesPath -JarPath $serverJar
+    if ($sqliteDriver) { Copy-Item -LiteralPath $sqliteDriver -Destination $serverInput }
+}
 
-foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으로 배포할 Windows 실행 파일을 만든다.
-    $applicationInput = $inputPath
-    if ($application -eq 'GameServer' -and $sqliteDriver) {
-        $applicationInput = Join-Path $buildPath 'server-input'
-        New-Item -ItemType Directory -Path $applicationInput | Out-Null
-        Copy-Item -LiteralPath $jarPath, $sqliteDriver -Destination $applicationInput
+foreach ($application in $applications) {
+    $applicationInput = if ($application -eq 'GameServer') { $serverInput } else { $clientInput }
+    $mainClass = $application
+    $mainJar = 'network-game.jar'
+    if ($DevClient) {
+        $mainClass = 'DevClientLauncher'
+        $mainJar = 'dev-launcher.jar'
     }
     $packageArgs = @(
         "-J-Djava.io.tmpdir=$javaTempPath",
         '-J-Dstdout.encoding=UTF-8', '-J-Dstderr.encoding=UTF-8',
         '--type', 'app-image', '--name', $application,
-        '--input', $applicationInput, '--main-jar', 'network-game.jar', '--main-class', $application,
+        '--input', $applicationInput, '--main-jar', $mainJar, '--main-class', $mainClass,
         '--runtime-image', $runtimePath, '--dest', $distributionPath,
         '--temp', (Join-Path $buildPath "jpackage-$application"),
-        '--app-version', '2.3.0', '--vendor', 'Network Game Project',
+        '--app-version', $AppVersion, '--vendor', 'Network Game Project',
         '--java-options', '-Dfile.encoding=UTF-8',
         '--java-options', '-Xmx256m'
     ) # 프로그램별 진입점과 공통 런타임 옵션이다.
@@ -81,7 +103,8 @@ foreach ($application in @('GameServer', 'GameClient')) { # 서로 독립적으�
     & (Join-Path $packagingJdk 'bin/jpackage.exe') @packageArgs
     if ($LASTEXITCODE -ne 0) { throw "$application packaging failed. Partial output remains at $distributionPath" }
     $imagePath = Join-Path $distributionPath $application # 생성된 프로그램 전체 폴더다.
-    foreach ($expected in @("$application.exe", 'app/network-game.jar', 'runtime/bin/java.exe', 'runtime/bin/keytool.exe', 'runtime/legal/java.base/LICENSE')) {
+    $expectedJar = if ($DevClient) { 'app/client-base/network-game.jar' } else { 'app/network-game.jar' }
+    foreach ($expected in @("$application.exe", "app/$mainJar", $expectedJar, 'runtime/bin/java.exe', 'runtime/bin/javaw.exe', 'runtime/bin/keytool.exe', 'runtime/legal/java.base/LICENSE')) {
         if (!(Test-Path -LiteralPath (Join-Path $imagePath $expected) -PathType Leaf)) {
             throw "Missing packaged file: $application/$expected"
         }
@@ -117,7 +140,9 @@ $metadata = [ordered]@{
     javaTarget = 21
     runtimeRelease = $runtimeRelease.Trim()
     packagingJdkRelease = (Get-Content -LiteralPath (Join-Path $packagingJdk 'release') -Raw).Trim()
-    jarSha256 = (Get-FileHash -LiteralPath $jarPath -Algorithm SHA256).Hash
+    jarSha256 = if ($applications -contains 'GameServer') { (Get-FileHash -LiteralPath $serverJar -Algorithm SHA256).Hash } else { $null }
+    clientJarSha256 = (Get-FileHash -LiteralPath $clientJar -Algorithm SHA256).Hash
+    launcherJarSha256 = if ($DevClient) { (Get-FileHash -LiteralPath (Join-Path $clientInput 'dev-launcher.jar') -Algorithm SHA256).Hash } else { $null }
     sqliteJdbcSha256 = if ($sqliteDriver) { (Get-FileHash -LiteralPath $sqliteDriver -Algorithm SHA256).Hash } else { $null }
     sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.java' | Sort-Object Name | ForEach-Object {
         [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
@@ -125,10 +150,10 @@ $metadata = [ordered]@{
 } # 배포본의 런타임 및 소스 일치 여부를 확인하는 기록이다.
 $metadata | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $distributionPath 'build-info.json') -Encoding UTF8
 if ($Zip) {
-    foreach ($application in @('GameServer', 'GameClient')) {
+    foreach ($application in $applications) {
         Compress-Archive -LiteralPath (Join-Path $distributionPath $application) -DestinationPath (Join-Path $distributionPath "$application.zip") -CompressionLevel Optimal
     }
 }
 Write-Output "Distribution: $distributionPath"
-Write-Output "Server: $(Join-Path $distributionPath 'GameServer/GameServer.exe')"
+if ($applications -contains 'GameServer') { Write-Output "Server: $(Join-Path $distributionPath 'GameServer/GameServer.exe')" }
 Write-Output "Client: $(Join-Path $distributionPath 'GameClient/GameClient.exe')"

@@ -86,6 +86,30 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 로컬 서버는 `GameServer/GameServer.exe`를 더블클릭한다. 서버 콘솔에서 포트와 지문을 확인하고 `quit`로 종료한다. 기본 로컬 서버 identity는 사용자 홈에 저장된다. Railway에 접속할 참가자에게는 `GameClient.zip`만 전달하면 된다.
 
+### 개발자 2인 테스트용 자동 업데이트
+
+개발용 Windows 패키지를 한 번 만들고 두 개발자가 각 PC에 ZIP 전체를 푼다. 패키징할 때 `FinalGame/.env.railway.ps1`이나 환경변수에 Railway 외부 주소·포트·지문을 설정한다.
+
+```powershell
+.\FinalGame\package.ps1 -DevClient -Railway -Zip
+```
+
+각 PC에 GitHub CLI를 설치하고 저장소 읽기 권한이 있는 계정으로 `gh auth login`을 한 번 실행한다. 이후에는 압축을 푼 폴더의 `GameClient.exe`를 더블클릭한다.
+
+- `main`의 `Development client` 워크플로가 검사에 통과한 `game-client` JAR을 비공개 결과물로 올린다. 개발용 런처는 실행할 때 최신 성공 빌드를 확인한다. 같은 커밋이면 기존 파일을 사용한다.
+- 런처는 다운로드한 JAR의 커밋과 SHA-256을 확인한 뒤 새 버전으로 전환한다. GitHub 인증이나 다운로드에 문제가 있으면 마지막으로 검증한 버전 또는 최초 동봉 버전으로 시작한다. `%LOCALAPPDATA%\NetworkGame\dev-client\last-update.txt`에서 업데이트 상태를 확인한다.
+- 두 PC에서 같은 커밋인지 확인하고 같은 Railway 서버에 접속한다. 통신 규격을 바꾼 경우 해당 클라이언트와 호환되는 서버가 배포된 후에 접속한다. 커밋 전 화면 변경은 `run.ps1`과 `run-mvp-preview.ps1`로 확인한다.
+
+### 발표용 ZIP
+
+Windows에서 발표용 클라이언트 ZIP만 직접 만들 수 있다.
+
+```powershell
+.\FinalGame\package.ps1 -ClientOnly -Railway -Zip -AppVersion 1.0.0
+```
+
+자동 생성 시 비공개 저장소의 **Settings → Secrets and variables → Actions → Variables**에 발표 서버의 `NETWORK_GAME_HOST`, `NETWORK_GAME_PORT`, `NETWORK_GAME_SERVER_FINGERPRINT`를 등록한다. 발표 커밋에 `v1.0.0` 형식의 태그를 푸시하면 `Presentation client package`가 검증된 `GameClient-Windows.zip`을 결과물로 만든다. 같은 태그를 Railway에 배포하고 Windows에서 압축 해제·실행·2인 접속을 확인한 뒤, ZIP을 배포 전용 공개 GitHub Release에 첨부한다. 발표용 ZIP은 동봉된 클라이언트와 런타임으로 바로 실행되며 게임 접속에는 발표 서버가 필요하다.
+
 ## 인증서와 프로토콜
 
 기본 접속 흐름은 TCP → TLS 1.3 및 서버 인증서 pin 검증 → `HELLO|6` → `WELCOME|6|<sessionId>` → 회원가입·로그인 → 방 선택 → 대기실이다. 잘못된 첫 프레임/버전은 `ERROR|PROTOCOL_MISMATCH` 후 종료한다. v5와 호환되지 않으므로 서버와 클라이언트를 함께 업데이트한다.

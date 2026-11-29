@@ -19,7 +19,8 @@ def main():
     for source in metadata["sources"]:
         assert digest(project / "src" / source["name"]).upper() == source["sha256"].upper(), source["name"]
     archives = []
-    for name in ("GameServer", "GameClient"):
+    names = ("GameServer", "GameClient") if metadata["jarSha256"] else ("GameClient",)
+    for name in names:
         archive_path = distribution / (name + ".zip")
         expected_files = {p.relative_to(distribution).as_posix(): p for p in (distribution / name).rglob("*") if p.is_file()}
         with zipfile.ZipFile(archive_path) as archive:
@@ -33,11 +34,24 @@ def main():
                 assert not path.endswith((".p12", ".pfx")), "Server private identity leaked into archive"
                 with archive.open(entry) as stream:
                     assert hashlib.file_digest(stream, "sha256").hexdigest() == digest(expected_files[path]), path
-        expected_jars = {"network-game.jar": metadata["jarSha256"].upper()}
+        game_hash = metadata.get("clientJarSha256") if name == "GameClient" else None
+        expected_jars = {"network-game.jar": (game_hash or metadata["jarSha256"]).upper()}
+        if name == "GameClient" and metadata.get("launcherJarSha256"):
+            expected_jars = {"client-base/network-game.jar": metadata["clientJarSha256"].upper(),
+                             "dev-launcher.jar": metadata["launcherJarSha256"].upper()}
         if name == "GameServer" and metadata.get("sqliteJdbcSha256"):
             expected_jars["sqlite-jdbc.jar"] = metadata["sqliteJdbcSha256"].upper()
-        jars = {path.name: digest(path).upper() for path in (distribution / name / "app").glob("*.jar")}
+        app = distribution / name / "app"
+        jars = {path.relative_to(app).as_posix(): digest(path).upper() for path in app.rglob("*.jar")}
         assert jars == expected_jars, "Packaged JAR files differ from build metadata"
+        if name == "GameClient" and metadata.get("clientJarSha256"):
+            client_name = "client-base/network-game.jar" if metadata.get("launcherJarSha256") else "network-game.jar"
+            with zipfile.ZipFile(app / client_name) as client_jar:
+                classes = set(client_jar.namelist())
+                assert "GameClient.class" in classes
+                assert not any(path.split("$")[0].removesuffix(".class") in {
+                    "GameServer", "RoomService", "RoomRuntime", "SqliteUserStore", "SqliteMatchStore", "AuthService"
+                } for path in classes), "Server-only classes leaked into client JAR"
         archives.append({"name": name + ".zip", "bytes": archive_path.stat().st_size,
                          "sha256": digest(archive_path), "verifiedFiles": len(entries)})
     report = {"result": "PASS", "sourceCount": len(metadata["sources"]),
