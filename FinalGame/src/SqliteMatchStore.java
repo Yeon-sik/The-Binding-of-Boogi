@@ -310,8 +310,12 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         } catch (SQLException e) { throw storageFailure(e); }
         PlayerOutfit.Hoodie hoodie = equipped.contains(YELLOW_HOODIE) ? PlayerOutfit.Hoodie.YELLOW
                 : equipped.contains(Item.HOODIE.id) ? PlayerOutfit.Hoodie.MINT : PlayerOutfit.Hoodie.BASIC;
-        return new Wardrobe(owned.contains(Item.CROWN.id), owned.contains(Item.HOODIE.id),
-                new PlayerOutfit(equipped.contains(Item.CROWN.id), hoodie, equipped.contains(GREEN_SHELL)));
+        var rewards = new PlayerOutfit.Rewards(equipped.contains(Item.GOLDEN_PAPER.id),
+                equipped.contains(Item.VIOLET_AURA.id), equipped.contains(Item.STAR_STEPS.id));
+        var style = new PlayerOutfit.Body(hoodie, equipped.contains(GREEN_SHELL));
+        var ownedCostumes = java.util.EnumSet.noneOf(Item.class);
+        for (Item item : Item.values()) { if (owned.contains(item.id)) { ownedCostumes.add(item); } }
+        return new Wardrobe(ownedCostumes, new PlayerOutfit(equipped.contains(Item.CROWN.id), style, rewards));
     }
 
     @Override public synchronized Wardrobe change(String account, Item item, Change change) {
@@ -324,8 +328,8 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 } else if (change == Change.EQUIP || change == Change.BUY && !before.mintOwned()) {
                     selectHoodie(account, PlayerOutfit.Hoodie.MINT);
                 }
-            } else if (!before.crownOwned()) {
-                if (change == Change.BUY && achievements(account).finalClears() >= 1) {
+            } else if (!before.owns(item)) {
+                if (change == Change.BUY && item.unlocked(achievements(account))) {
                     update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
                 }
             } else if (change == Change.EQUIP) {

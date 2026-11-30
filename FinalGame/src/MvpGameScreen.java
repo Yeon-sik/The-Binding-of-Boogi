@@ -256,8 +256,7 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
-        var facing = rear ? MvpPlayerAnimation.Facing.UP : MvpPlayerAnimation.Facing.DOWN;
-        renderer.paintOutfit(g, outfit, new MvpPlayerAnimation.Pose(facing, -1, -1), x, feet, scale);
+        renderer.paintOutfitPreview(g, outfit, rear, x, feet, scale);
     }
 
     @Override public void showOutfits(java.util.Map<String, PlayerOutfit> players) {

@@ -34,6 +34,7 @@ final class MvpSprites {
     private final Map<PlayerOutfit.Body, MvpBoogiSprites> outfitFrames = new ConcurrentHashMap<>();
     private final Map<PlayerOutfit.Body, CompletableFuture<Void>> preparations = new HashMap<>();
     private final BufferedImage[] crowns = new BufferedImage[4];
+    private final BufferedImage[] goldenPaper = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
     private final BossFrame[] bossHit;
@@ -47,6 +48,24 @@ final class MvpSprites {
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
         playerSprites = composed;
+        if (playerSprites != null) {
+            for (int i = 0; i < goldenPaper.length; i++) {
+                BufferedImage original = paper(i * 80_000_000L);
+                BufferedImage coloured = new BufferedImage(original.getWidth(), original.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < original.getHeight(); y++) {
+                    for (int x = 0; x < original.getWidth(); x++) {
+                        int pixel = original.getRGB(x, y);
+                        coloured.setRGB(x, y, switch (pixel) {
+                            case 0xffffedd8 -> 0xffffb14b;
+                            case 0xff8b8996 -> 0xffcf7430;
+                            case 0xff545265, 0xff404d76 -> 0xff884521;
+                            default -> pixel;
+                        });
+                    }
+                }
+                goldenPaper[i] = coloured;
+            }
+        }
         try {
             BufferedImage sheet = MvpBoogiSprites.read("costumes/crown.png", 60, 9);
             for (int d = 0; d < crowns.length; d++) { crowns[d] = sheet.getSubimage(d * 15, 0, 15, 9); }
@@ -130,6 +149,10 @@ final class MvpSprites {
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }
+
+    BufferedImage paper(long ageNanos, boolean golden) {
+        return golden ? goldenPaper[(int) (Math.max(0, ageNanos) / 80_000_000L % goldenPaper.length)] : paper(ageNanos);
+    }
 
     static String facingKey(GameSnapshot.Facing facing) { return facing.name().toLowerCase(Locale.ROOT); }
 

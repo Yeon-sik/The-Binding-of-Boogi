@@ -105,6 +105,8 @@ public final class RoomClientAcceptanceTest {
                     b.click("achievementsTab");
                     check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10회")
                             && ((JLabel) find(b.panel, "goal-TEAM_ROOMS")).getText().equals("0 / 15회")), "team achievement rows are visible");
+                    check(edt(() -> !button(b, "reward-GOLDEN_PAPER").isEnabled() && !button(b, "reward-VIOLET_AURA").isEnabled()
+                            && !button(b, "reward-STAR_STEPS").isEnabled()), "unearned rewards are locked");
                     b.click("wardrobeTab");
                     b.click("hoodieMint");
                     await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
@@ -135,7 +137,13 @@ public final class RoomClientAcceptanceTest {
                     await("wardrobe loads", () -> !a.view().busy());
                     a.click("buyCrown");
                     await("achievement unlock equips crown", () -> !a.view().busy() && a.view().costumes().equipped().crown());
-                    a.click("shopBack");
+                    a.click("achievementsTab");
+                    for (var item : List.of(MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA, MatchStore.Item.STAR_STEPS)) {
+                        a.click("reward-" + item.name());
+                        await("achievement item equips " + item, () -> !a.view().busy() && a.view().costumes().wears(item));
+                    }
+                    capture(a, output.resolve("achievement-rewards.png"));
+                    a.click("achievementsBack");
                 }
                 client.click("startJoin");
                 int roomRow = client == c ? 1 : 0;
@@ -143,7 +151,8 @@ public final class RoomClientAcceptanceTest {
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
-            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false),
+            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, PlayerOutfit.DEFAULT.body(),
+                    new PlayerOutfit.Rewards(true, true, true)),
                     b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
@@ -198,6 +207,8 @@ public final class RoomClientAcceptanceTest {
                 BufferedImage stage = ImageIO.read(screenshot.toFile());
                 check(hasColour(stage, 0xffcf9a31) && hasColour(stage, 0xff397747),
                         "the stage paints yellow cloth and green shell on both clients");
+                check(hasColour(stage, 0xffb882ef) && hasColour(stage, 0xff65dcd5),
+                        "the stage paints both achievement effects on both clients");
             }
 
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
@@ -714,19 +725,30 @@ public final class RoomClientAcceptanceTest {
         private String firstAccount;
         @Override public Achievements achievements(String account) {
             if (firstAccount == null) { firstAccount = account; }
-            return firstAccount.equals(account) ? new Achievements(2, 1, 1) : Achievements.EMPTY;
+            return firstAccount.equals(account) ? new Achievements(5, 2, 1, 10, 15) : Achievements.EMPTY;
         }
         @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
         @Override public Wardrobe change(String account, Item item, Change change) {
             Wardrobe before = wardrobe(account);
-            var outfit = new PlayerOutfit(change != Change.REMOVE, before.equipped().body());
-            wardrobes.put(account, new Wardrobe(before.crownOwned() || outfit.crown(), before.mintOwned(), outfit));
+            var owned = new java.util.HashSet<>(before.owned());
+            if (change == Change.BUY && item.unlocked(achievements(account))) { owned.add(item); }
+            if (!owned.contains(item)) { return before; }
+            PlayerOutfit previous = before.equipped();
+            boolean on = change != Change.REMOVE;
+            var rewards = new PlayerOutfit.Rewards(
+                    item == Item.GOLDEN_PAPER ? on : previous.rewards().goldenPaper(),
+                    item == Item.VIOLET_AURA ? on : previous.rewards().violetAura(),
+                    item == Item.STAR_STEPS ? on : previous.rewards().starSteps());
+            var outfit = new PlayerOutfit(item == Item.CROWN ? on : previous.crown(), previous.body(), rewards);
+            wardrobes.put(account, new Wardrobe(owned, outfit));
             return wardrobe(account);
         }
         @Override public Wardrobe selectStyle(String account, PlayerOutfit.Body style) {
             Wardrobe before = wardrobe(account);
-            var outfit = new PlayerOutfit(before.equipped().crown(), style);
-            wardrobes.put(account, new Wardrobe(before.crownOwned(), before.mintOwned() || outfit.mintHoodie(), outfit));
+            var owned = new java.util.HashSet<>(before.owned());
+            if (style.hoodie() == PlayerOutfit.Hoodie.MINT) { owned.add(Item.HOODIE); }
+            var outfit = new PlayerOutfit(before.equipped().crown(), style, before.equipped().rewards());
+            wardrobes.put(account, new Wardrobe(owned, outfit));
             return wardrobe(account);
         }
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,

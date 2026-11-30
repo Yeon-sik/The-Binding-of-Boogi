@@ -8,6 +8,7 @@
 - `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어 후에도 탐험을 계속하며, 열린 계단에 진입할 때 스테이지 완료를 기록한다.
 - `SNAPSHOT`의 15번째 필드는 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. 방 ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 클라이언트는 원장의 스테이지 지도와 방문 상태를 검증한 뒤 화면에 전달한다.
 - `ACHIEVEMENTS|requestId`는 인증된 계정의 스테이지 진입·개인 처치·최종 클리어 횟수를 `RESULT`의 쉼표 구분 값으로 반환한다. 조회한 클라이언트에는 서버가 개인 경기 골드 변경 시 `MATCH_GOLD|roomId|gold`를 보낸다.
+- `ACHIEVEMENTS_V2` 응답은 기존 세 수치 뒤에 팀 처치와 팀 방 이동을 추가한다. `WARDROBE_V2`를 조회한 클라이언트만 상의·등딱지와 업적 보상 정보를 포함한 `OUTFITS`를 받는다. `SET_STYLE`은 상의와 등딱지를 함께 적용하고, `SET_COSTUME`은 개별 보상을 바꾼다. 구형 클라이언트는 기존 형식을 계속 받는다.
 - `BUY_HEAL`은 이동·공격 입력과 동일한 방·경기·스테이지·방 방문 식별자를 사용한다. 방향 필드는 `0|0`이며 서버가 상점방·체력·보유 골드를 확인해 회복과 차감을 같은 틱에서 처리한다.
 - `MOVE_INPUT`과 `ATTACK`의 끝에 `dungeonRoomId|roomVisit`을 붙인다. 서버는 현재 방 ID나 방문 회차가 일치하지 않는 입력을 `STALE_ROOM`으로 버린다.
 - 공격 중인 몬스터 행의 뒤에 `facing,frame`을 붙인다. 적 탄환 행은 소유자 칸에 몬스터 ID를 넣고 행의 뒤에 `facing`을 붙인다.

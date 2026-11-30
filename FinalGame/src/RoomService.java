@@ -163,6 +163,10 @@ public final class RoomService<S> {
             }
             case RoomCodec.Shop shop -> {
                 if (session.room != null) { session.result(shop.id(), "SHOP_IN_ROOM"); return; }
+                if (shop.change() != null && !shop.item().legacy() && !session.styleAware) {
+                    session.result(shop.id(), "BAD_ARGUMENT");
+                    return;
+                }
                 try {
                     MatchStore.Wardrobe costumes = shop.change() == null ? matchStore.wardrobe(session.account)
                             : matchStore.change(session.account, shop.item(), shop.change());

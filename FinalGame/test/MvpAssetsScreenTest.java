@@ -26,6 +26,7 @@ public final class MvpAssetsScreenTest {
                 compositions(sprites, artifacts);
                 costumes(sprites, artifacts);
                 shellLayers(sprites);
+                achievementRewards(sprites, artifacts);
                 paperAndDedupe(sprites);
                 monsters(sprites);
                 keyboard();
@@ -35,7 +36,7 @@ public final class MvpAssetsScreenTest {
                 nyangWalkingDirection(sprites);
             } catch (java.io.IOException error) { throw new AssertionError(error); }
         });
-        System.out.println("ALL MVP ASSET TESTS PASSED: 11 groups, including two moving, attacking players with cached outfits");
+        System.out.println("ALL MVP ASSET TESTS PASSED: 12 groups, including two moving, attacking players with cached outfits");
         System.out.println("ASSET_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -201,6 +202,40 @@ public final class MvpAssetsScreenTest {
         }
         check(sprites.composedPlayerFrames() == 600, "prepare once for each of the six material combinations");
         pass("green shell and three independent hoodie colours across all idle, walk and attack frames");
+    }
+
+    private static void achievementRewards(MvpSprites sprites, Path artifacts) throws java.io.IOException {
+        var renderer = new MvpArenaRenderer(sprites);
+        var rewards = new PlayerOutfit.Rewards(true, true, true);
+        var equipped = new PlayerOutfit(false, PlayerOutfit.DEFAULT.body(), rewards);
+        renderer.setOutfits(java.util.Map.of("P1", equipped, "P2", PlayerOutfit.DEFAULT));
+        renderer.accept(world(0, List.of()), "P1", 0);
+        GameSnapshot game = world(1, List.of(new GameSnapshot.Bullet("B1", "P1", 350, 250),
+                new GameSnapshot.Bullet("B2", "P2", 400, 250)));
+        renderer.accept(game, "P1", ms(40));
+        int prepared = sprites.composedPlayerFrames();
+        var board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = board.createGraphics();
+        try { renderer.paint(g, game, "P1", ms(40), null); } finally { g.dispose(); }
+        check(hasColour(board, 342, 242, 16, 16, 0xffffb14b), "qualified player's shot is gold");
+        check(hasColour(board, 392, 242, 16, 16, 0xffffedd8)
+                && !hasColour(board, 392, 242, 16, 16, 0xffffb14b), "partner's ordinary shot keeps original colour");
+        check(hasColour(board, 75, 103, 98, 85, 0xffb882ef) && hasColour(board, 75, 103, 98, 85, 0xff65dcd5),
+                "both effects are attached to the equipped player's current position");
+        check(!hasColour(board, 202, 153, 100, 85, 0xffb882ef) && !hasColour(board, 202, 153, 100, 85, 0xff65dcd5),
+                "other player's character is unaffected");
+        check(sprites.composedPlayerFrames() == prepared, "rewards do not regenerate body frames");
+        ImageIO.write(board, "png", artifacts.resolve("achievement-items-in-stage.png").toFile());
+        pass("achievement paper and character effects rendered independently of the partner");
+    }
+
+    private static boolean hasColour(BufferedImage image, int x, int y, int width, int height, int colour) {
+        for (int row = y; row < y + height; row++) {
+            for (int col = x; col < x + width; col++) {
+                if (image.getRGB(col, row) == colour) { return true; }
+            }
+        }
+        return false;
     }
 
     private static void paperAndDedupe(MvpSprites sprites) {

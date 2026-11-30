@@ -139,9 +139,10 @@ final class RoomClientSession {
     void changeCostume(MatchStore.Item item) {
         requireEdt();
         if (stage != Stage.ROOMS || pending != null || !wardrobe || costumes == null) { return; }
-        if (!costumes.owns(item) && !canClaim(item, achievements)) { return; }
+        boolean owned = costumes.owns(item);
+        if ((!item.legacy() && !styles) || (!owned && !item.unlocked(achievements))) { return; }
         MatchStore.Change change = costumes.wears(item) ? MatchStore.Change.REMOVE
-                : item == MatchStore.Item.CROWN && !costumes.owns(item) ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
+                : !owned && item.goal != null ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
         begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
     }
 
@@ -150,10 +151,6 @@ final class RoomClientSession {
         if (stage != Stage.ROOMS || pending != null || costumes == null || body.equals(costumes.equipped().body())) { return; }
         if (styles) { begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + (body.greenShell() ? "1" : "0")); }
         else if (body.hoodie() != PlayerOutfit.Hoodie.YELLOW) { changeCostume(MatchStore.Item.HOODIE); }
-    }
-
-    static boolean canClaim(MatchStore.Item item, MatchStore.Achievements stats) {
-        return stats != null && (item == MatchStore.Item.HOODIE || stats.finalClears() >= 1);
     }
 
     void refreshRooms() {

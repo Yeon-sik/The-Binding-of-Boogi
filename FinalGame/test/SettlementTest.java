@@ -301,10 +301,23 @@ public final class SettlementTest {
                         check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("0,11,01"), "remove retains ownership");
                         check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,11,00"), "restore base colour");
                         check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,01"), "choose mint again");
-                        check(again.request("WARDROBE_V2", "").equals("0,11,010"), "existing mint maps to the new format");
-                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11,021"), "yellow and green apply together");
-                        check(again.request("SET_STYLE", "|YELLOW|0").equals("0,11,020"), "bare shell change keeps yellow");
-                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11,021"), "green shell can be reapplied");
+                        check(again.request("WARDROBE_V2", "").equals("0,11000,010000"), "existing mint maps to the new format");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11000,021000"), "yellow and green apply together");
+                        check(again.request("SET_STYLE", "|YELLOW|0").equals("0,11000,020000"), "shell change keeps yellow");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11000,021000"), "green shell can be reapplied");
+                        for (String reward : List.of("GOLDEN_PAPER", "VIOLET_AURA", "STAR_STEPS")) {
+                            check(again.request("SET_COSTUME", "|" + reward + "|BUY").equals("0,11000,021000"),
+                                    "each reward stays locked before its own goal");
+                        }
+                        sql(database, "UPDATE account_achievements SET stage_entries=5,team_kills=10,team_room_moves=15"
+                                + " WHERE account_id='" + accountA + "'");
+                        check(again.request("SET_COSTUME", "|GOLDEN_PAPER|BUY").equals("0,11100,021100"), "stage progress unlocks golden paper");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|BUY").equals("0,11110,021110"), "team kills unlock the aura");
+                        check(again.request("SET_COSTUME", "|STAR_STEPS|BUY").equals("0,11111,021111"), "team travel unlocks the stars");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|REMOVE").equals("0,11111,021101"), "one effect can be removed");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|EQUIP").equals("0,11111,021111"), "owned effects can be equipped again");
+                        check(again.request("SET_STYLE", "|BASIC|0").equals("0,11111,000111"), "changing colours preserves equipped rewards");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11111,021111"), "restore the selected colours");
                         again.request("JOIN_ROOM", "|R2");
                         again.send("SET_STYLE|" + ++again.request + "|BASIC|0");
                         again.result("SHOP_IN_ROOM");
@@ -317,7 +330,11 @@ public final class SettlementTest {
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            check(reopened.wardrobe(account).equals(new MatchStore.Wardrobe(true, true, new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true))), "reopen preserves ownership and selected outfit");
+            var expected = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, true),
+                    new PlayerOutfit.Rewards(true, true, true));
+            check(reopened.wardrobe(account).equipped().equals(expected)
+                    && reopened.wardrobe(account).owned().containsAll(List.of(MatchStore.Item.values())),
+                    "reopen preserves ownership, colours and all rewards");
             String second = users.find("network_two").orElseThrow().accountId();
             check(reopened.wardrobe(second).mintOwned() && !reopened.wardrobe(second).equipped().mintHoodie(),
                     "reopen preserves the restored base colour");

@@ -19,6 +19,9 @@ final class MvpArenaRenderer {
     private static final Color LABEL_LIGHT = new Color(236, 232, 207);
     private static final Color SELF = new Color(42, 200, 172);
     private static final Color OTHER = new Color(247, 188, 81);
+    private static final Color AURA_HALO = new Color(0x529365d8, true);
+    private static final BufferedImage AURA_SPARK = sparkleSprite(0xffb882ef);
+    private static final BufferedImage STEP_SPARK = sparkleSprite(0xff65dcd5);
     private static final int ROOM_BORDER = MvpRoomArt.BORDER;
     private static final int DOOR_DEPTH = 30;
     private static final int ROOM_LABEL_HEIGHT = 30;
@@ -155,8 +158,10 @@ final class MvpArenaRenderer {
         }
     }
 
-    BufferedImage projectile(String id, long now) {
-        return sprites.paper(Math.max(0, now - bullets.getOrDefault(id, now)));
+    BufferedImage projectile(String id, long now) { return projectile(id, now, false); }
+
+    private BufferedImage projectile(String id, long now, boolean golden) {
+        return sprites.paper(Math.max(0, now - bullets.getOrDefault(id, now)), golden);
     }
 
     void paint(Graphics2D g, GameSnapshot world, String self, long now, MvpDungeonView dungeon) {
@@ -226,6 +231,7 @@ final class MvpArenaRenderer {
             MvpPlayerAnimation.Pose pose = playerPose(player, self, world.phase(), now);
             PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
             if (player.hp() == 0) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
+            paintRewardEffects(g, outfit, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE, now);
             if (!paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)) {
                 int size = scaled(MvpGameRules.PLAYER_SIZE, MvpGameRules.ACTOR_SPRITE_SCALE);
                 g.setColor(color);
@@ -434,7 +440,8 @@ final class MvpArenaRenderer {
         boolean bossShot = bullet.hostile() && world.monsters().stream().anyMatch(monster ->
                 monster.entityId().equals(bullet.ownerId()) && monster.kindId().equals(MvpVscodeBossAttack.KIND_ID));
         BufferedImage image = bossShot ? (sprites.vscodeArt() == null ? null : sprites.vscodeArt().projectile())
-                : bullet.hostile() ? sprites.nyangSpit(bullet.facing()) : projectile(bullet.entityId(), now);
+                : bullet.hostile() ? sprites.nyangSpit(bullet.facing())
+                : projectile(bullet.entityId(), now, outfits.getOrDefault(bullet.ownerPlayerId(), PlayerOutfit.DEFAULT).rewards().goldenPaper());
         int size = bossShot ? MvpVscodeBossAttack.SHOT_SIZE : 16;
         if (image != null) { g.drawImage(image, bullet.x() - size / 2, bullet.y() - size / 2, size, size, null); }
         else {
@@ -506,7 +513,45 @@ final class MvpArenaRenderer {
         });
     }
 
-    boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, int x, int feet, double scale) {
+    void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
+        var facing = rear ? MvpPlayerAnimation.Facing.UP : MvpPlayerAnimation.Facing.DOWN;
+        paintRewardEffects(g, outfit, x, feet, scale, 0);
+        paintOutfit(g, outfit, new MvpPlayerAnimation.Pose(facing, -1, -1), x, feet, scale);
+        if (!rear && outfit.rewards().goldenPaper()) {
+            BufferedImage paper = sprites.paper(0, true);
+            if (paper != null) { paintActor(g, paper, x + scaled(28, scale), feet, 40, scale); }
+        }
+    }
+
+    private static void paintRewardEffects(Graphics2D g, PlayerOutfit outfit, int x, int feet, double scale, long now) {
+        int beat = (int) Math.floorMod(now / 180_000_000L, 4L);
+        if (outfit.rewards().violetAura()) {
+            g.setColor(AURA_HALO);
+            g.fillOval(x - scaled(29, scale), feet - scaled(51, scale), scaled(58, scale), scaled(54, scale));
+            paintSparkle(g, AURA_SPARK, x - scaled(24, scale), feet - scaled(40 + beat * 2, scale), scale);
+            paintSparkle(g, AURA_SPARK, x + scaled(24, scale), feet - scaled(18 + beat * 2, scale), scale);
+        }
+        if (outfit.rewards().starSteps()) {
+            paintSparkle(g, STEP_SPARK, x - scaled(13 + beat, scale), feet - scaled(1, scale), scale);
+            paintSparkle(g, STEP_SPARK, x + scaled(13 + beat, scale), feet - scaled(4, scale), scale);
+        }
+    }
+
+    private static BufferedImage sparkleSprite(int colour) {
+        var image = new BufferedImage(3, 3, BufferedImage.TYPE_INT_ARGB);
+        for (int i = 0; i < 3; i++) {
+            image.setRGB(i, 1, colour);
+            image.setRGB(1, i, colour);
+        }
+        return image;
+    }
+
+    private static void paintSparkle(Graphics2D g, BufferedImage sparkle, int x, int y, double scale) {
+        int size = Math.max(1, scaled(1, scale));
+        g.drawImage(sparkle, x - size, y - size, size * 3, size * 3, null);
+    }
+
+    private boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, int x, int feet, double scale) {
         BufferedImage image = sprites.player(pose, outfit);
         if (image == null) { return false; }
         paintActor(g, image, x, feet, PLAYER_SPRITE_FOOT_Y, scale);

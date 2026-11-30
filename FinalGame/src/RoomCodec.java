@@ -122,31 +122,53 @@ final class RoomCodec {
             case MINT -> "1";
             case YELLOW -> "2";
         };
-        return crown + hoodie + (outfit.greenShell() ? "1" : "0");
+        PlayerOutfit.Rewards rewards = outfit.rewards();
+        return crown + hoodie + bit(outfit.greenShell()) + bit(rewards.goldenPaper())
+                + bit(rewards.violetAura()) + bit(rewards.starSteps());
     }
 
     static PlayerOutfit outfit(String value, boolean styles) {
-        if (value.length() != (styles ? 3 : 2)) { throw badFormat(); }
+        if (value.length() != (styles ? 6 : 2)) { throw badFormat(); }
         boolean crown = flag(value.substring(0, 1));
         if (!styles) { return new PlayerOutfit(crown, flag(value.substring(1))); }
-        return new PlayerOutfit(crown, switch (value.charAt(1)) {
+        PlayerOutfit.Hoodie hoodie = switch (value.charAt(1)) {
             case '0' -> PlayerOutfit.Hoodie.BASIC;
             case '1' -> PlayerOutfit.Hoodie.MINT;
             case '2' -> PlayerOutfit.Hoodie.YELLOW;
             default -> throw badFormat();
-        }, flag(value.substring(2)));
+        };
+        var body = new PlayerOutfit.Body(hoodie, flag(value.substring(2, 3)));
+        var rewards = new PlayerOutfit.Rewards(flag(value.substring(3, 4)), flag(value.substring(4, 5)), flag(value.substring(5)));
+        return new PlayerOutfit(crown, body, rewards);
     }
 
+    private static String bit(boolean set) { return set ? "1" : "0"; }
+
+    private static final List<MatchStore.Item> MODERN_REWARDS = List.of(
+            MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA, MatchStore.Item.STAR_STEPS);
+
     static String wardrobe(MatchStore.Wardrobe wardrobe, boolean styles) {
-        return "0," + (wardrobe.crownOwned() ? "1" : "0") + (wardrobe.mintOwned() ? "1" : "0")
-                + "," + outfit(wardrobe.equipped(), styles);
+        String owned = bit(wardrobe.crownOwned()) + bit(wardrobe.mintOwned());
+        if (styles) {
+            for (var reward : MODERN_REWARDS) { owned += bit(wardrobe.owns(reward)); }
+        }
+        return "0," + owned + "," + outfit(wardrobe.equipped(), styles);
     }
 
     static MatchStore.Wardrobe wardrobe(String value, boolean styles) {
         String[] fields = value.split(",", -1);
         requireLength(fields, 3);
-        PlayerOutfit owned = outfit(fields[1], false);
-        return new MatchStore.Wardrobe(owned.crown(), owned.mintHoodie(), outfit(fields[2], styles));
+        String bits = fields[1];
+        if (bits.length() != (styles ? 5 : 2)) { throw badFormat(); }
+        var owned = java.util.EnumSet.noneOf(MatchStore.Item.class);
+        if (flag(bits.substring(0, 1))) { owned.add(MatchStore.Item.CROWN); }
+        if (flag(bits.substring(1, 2))) { owned.add(MatchStore.Item.HOODIE); }
+        if (styles) {
+            for (int i = 0; i < MODERN_REWARDS.size(); i++) {
+                if (flag(bits.substring(i + 2, i + 3))) { owned.add(MODERN_REWARDS.get(i)); }
+            }
+        }
+        return new MatchStore.Wardrobe(owned, outfit(fields[2], styles));
     }
 
     static String input(long requestId, VerifiedSnapshot view, GameInput input) {

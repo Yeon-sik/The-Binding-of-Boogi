@@ -1,7 +1,7 @@
 import java.util.Objects;
 
 /** 서버와 클라이언트가 공유하는 캐릭터 착용 상태. */
-public record PlayerOutfit(boolean crown, Body body) {
+public record PlayerOutfit(boolean crown, Body body, Rewards rewards) {
     static final PlayerOutfit DEFAULT = new PlayerOutfit(false, Hoodie.BASIC);
 
     public enum Hoodie {
@@ -15,8 +15,16 @@ public record PlayerOutfit(boolean crown, Body body) {
         public Body { Objects.requireNonNull(hoodie); }
     }
 
-    public PlayerOutfit { Objects.requireNonNull(body); }
+    public record Rewards(boolean goldenPaper, boolean violetAura, boolean starSteps) {
+        static final Rewards NONE = new Rewards(false, false, false);
+    }
 
+    public PlayerOutfit {
+        Objects.requireNonNull(body);
+        Objects.requireNonNull(rewards);
+    }
+
+    PlayerOutfit(boolean crown, Body body) { this(crown, body, Rewards.NONE); }
     PlayerOutfit(boolean crown, Hoodie hoodie) { this(crown, hoodie, false); }
     PlayerOutfit(boolean crown, Hoodie hoodie, boolean greenShell) { this(crown, new Body(hoodie, greenShell)); }
     Hoodie hoodie() { return body.hoodie(); }
