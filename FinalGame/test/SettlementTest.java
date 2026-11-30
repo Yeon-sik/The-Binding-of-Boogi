@@ -282,10 +282,12 @@ public final class SettlementTest {
                         check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("0,11,01"), "remove retains ownership");
                         check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,11,00"), "restore base colour");
                         check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,01"), "choose mint again");
-                        check(again.request("WARDROBE_V2", "").equals("0,11,01"), "existing mint maps to the new format");
-                        check(again.request("SET_STYLE", "|YELLOW").equals("0,11,02"), "yellow selection retains mint ownership");
+                        check(again.request("WARDROBE_V2", "").equals("0,11,010"), "existing mint maps to the new format");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11,021"), "yellow and green apply together");
+                        check(again.request("SET_STYLE", "|YELLOW|0").equals("0,11,020"), "bare shell change keeps yellow");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11,021"), "green shell can be reapplied");
                         again.request("JOIN_ROOM", "|R2");
-                        again.send("SET_STYLE|" + ++again.request + "|BASIC");
+                        again.send("SET_STYLE|" + ++again.request + "|BASIC|0");
                         again.result("SHOP_IN_ROOM");
                         again.send("SET_COSTUME|" + ++again.request + "|CROWN|EQUIP");
                         again.result("SHOP_IN_ROOM");
@@ -296,7 +298,7 @@ public final class SettlementTest {
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            check(reopened.wardrobe(account).equals(new MatchStore.Wardrobe(true, true, new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW))), "reopen preserves ownership and selected outfit");
+            check(reopened.wardrobe(account).equals(new MatchStore.Wardrobe(true, true, new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true))), "reopen preserves ownership and selected outfit");
             String second = users.find("network_two").orElseThrow().accountId();
             check(reopened.wardrobe(second).mintOwned() && !reopened.wardrobe(second).equipped().mintHoodie(),
                     "reopen preserves the restored base colour");

@@ -143,11 +143,11 @@ final class RoomClientSession {
         begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
     }
 
-    void selectStyle(PlayerOutfit.Hoodie hoodie) {
+    void selectStyle(PlayerOutfit.Body body) {
         requireEdt();
-        if (stage != Stage.ROOMS || pending != null || costumes == null || hoodie == costumes.equipped().hoodie()) { return; }
-        if (styles) { begin(Action.SET_STYLE, "", "|" + hoodie.name()); }
-        else if (hoodie != PlayerOutfit.Hoodie.YELLOW) { changeCostume(MatchStore.Item.HOODIE); }
+        if (stage != Stage.ROOMS || pending != null || costumes == null || body.equals(costumes.equipped().body())) { return; }
+        if (styles) { begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + (body.greenShell() ? "1" : "0")); }
+        else if (body.hoodie() != PlayerOutfit.Hoodie.YELLOW) { changeCostume(MatchStore.Item.HOODIE); }
     }
 
     static boolean canClaim(MatchStore.Item item, MatchStore.Achievements stats) {

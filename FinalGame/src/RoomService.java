@@ -181,7 +181,7 @@ public final class RoomService<S> {
                 if (session.room != null) { session.result(style.id(), "SHOP_IN_ROOM"); return; }
                 if (!session.styleAware) { session.result(style.id(), "BAD_ARGUMENT"); return; }
                 try {
-                    MatchStore.Wardrobe costumes = matchStore.selectStyle(session.account, style.hoodie());
+                    MatchStore.Wardrobe costumes = matchStore.selectStyle(session.account, style.body());
                     session.outfit = costumes.equipped();
                     session.result(style.id(), "OK", RoomCodec.wardrobe(costumes, true));
                 } catch (UncheckedIOException e) {

@@ -31,8 +31,8 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
-    private final Map<PlayerOutfit.Hoodie, MvpBoogiSprites> hoodieFrames = new ConcurrentHashMap<>();
-    private final Map<PlayerOutfit.Hoodie, CompletableFuture<Void>> preparations = new java.util.EnumMap<>(PlayerOutfit.Hoodie.class);
+    private final Map<PlayerOutfit.Body, MvpBoogiSprites> outfitFrames = new ConcurrentHashMap<>();
+    private final Map<PlayerOutfit.Body, CompletableFuture<Void>> preparations = new HashMap<>();
     private final BufferedImage[] crowns = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
@@ -105,10 +105,10 @@ final class MvpSprites {
     }
 
     synchronized CompletableFuture<Void> prepare(PlayerOutfit outfit) {
-        var hoodie = outfit.hoodie();
-        if (hoodie == PlayerOutfit.Hoodie.BASIC) { return CompletableFuture.completedFuture(null); }
-        return preparations.computeIfAbsent(hoodie, colour -> CompletableFuture.runAsync(() -> {
-            try { hoodieFrames.put(colour, new MvpBoogiSprites(colour)); }
+        var body = outfit.body();
+        if (body.equals(PlayerOutfit.DEFAULT.body())) { return CompletableFuture.completedFuture(null); }
+        return preparations.computeIfAbsent(body, style -> CompletableFuture.runAsync(() -> {
+            try { outfitFrames.put(style, new MvpBoogiSprites(style)); }
             catch (IOException e) { logCostumeError(e); }
         }));
     }
@@ -118,7 +118,7 @@ final class MvpSprites {
     }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
-        MvpBoogiSprites prepared = hoodieFrames.get(outfit.hoodie());
+        MvpBoogiSprites prepared = outfitFrames.get(outfit.body());
         return prepared == null ? player(pose) : prepared.frame(pose);
     }
 
@@ -126,7 +126,7 @@ final class MvpSprites {
 
     int composedPlayerFrames() {
         return (playerSprites == null ? 0 : playerSprites.composedFrames())
-                + hoodieFrames.values().stream().mapToInt(MvpBoogiSprites::composedFrames).sum();
+                + outfitFrames.values().stream().mapToInt(MvpBoogiSprites::composedFrames).sum();
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }

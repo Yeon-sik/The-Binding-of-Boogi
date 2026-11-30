@@ -19,24 +19,25 @@ public final class MvpBoogiSprites {
 
     private int composedFrames;
 
-    public MvpBoogiSprites() throws IOException { this(PlayerOutfit.Hoodie.BASIC); }
+    public MvpBoogiSprites() throws IOException { this(PlayerOutfit.DEFAULT.body()); }
 
     int composedFrames() { return composedFrames; }
 
-    MvpBoogiSprites(PlayerOutfit.Hoodie hoodie) throws IOException {
-        BufferedImage mask = hoodie == PlayerOutfit.Hoodie.BASIC ? null : read("costumes/hoodie-mask.png", 640, 256);
+    MvpBoogiSprites(PlayerOutfit.Body style) throws IOException {
+        BufferedImage hoodieMask = style.hoodie() == PlayerOutfit.Hoodie.BASIC ? null : read("costumes/hoodie-mask.png", 640, 256);
+        BufferedImage shellMask = style.greenShell() ? read("costumes/shell-mask.png", 640, 256) : null;
         for (var facing : MvpPlayerAnimation.Facing.values()) {
             int d = facing.ordinal();
             String direction = facing.asset();
-            BufferedImage idle = costumeSource("movement/idle-" + direction + ".png", mask, hoodie, d, 0);
-            BufferedImage body = costumeSource("attack-v1/bodies/" + direction + ".png", mask, hoodie, d, 5);
+            BufferedImage idle = costumeSource("movement/idle-" + direction + ".png", hoodieMask, shellMask, style.hoodie(), d, 0);
+            BufferedImage body = costumeSource("attack-v1/bodies/" + direction + ".png", hoodieMask, shellMask, style.hoodie(), d, 5);
             var arms = new BufferedImage[4];
             for (int a = 0; a < 4; a++) {
-                arms[a] = costumeSource("attack-v1/arms-front/" + direction + "-" + PHASES[a] + ".png", mask, hoodie, d, 6 + a);
+                arms[a] = costumeSource("attack-v1/arms-front/" + direction + "-" + PHASES[a] + ".png", hoodieMask, shellMask, style.hoodie(), d, 6 + a);
             }
             for (int w = -1; w < 4; w++) {
                 int index = w + 1, bob = w < 0 ? 0 : w % 2;
-                BufferedImage original = w < 0 ? idle : costumeSource("movement/" + direction + "-" + w + ".png", mask, hoodie, d, 1 + w);
+                BufferedImage original = w < 0 ? idle : costumeSource("movement/" + direction + "-" + w + ".png", hoodieMask, shellMask, style.hoodie(), d, 1 + w);
                 BufferedImage shared = copy(original);
                 // A single approved contour/face per direction, translated by the native gait bob.
                 for (int y = 0; y < 37 + bob; y++) {
@@ -85,21 +86,27 @@ public final class MvpBoogiSprites {
     }
 
     // Columns: idle, four walking frames, armless body, four attack arms. Rows follow Facing.
-    private static BufferedImage costumeSource(String path, BufferedImage mask, PlayerOutfit.Hoodie hoodie, int direction, int column) throws IOException {
+    private static BufferedImage costumeSource(String path, BufferedImage hoodieMask, BufferedImage shellMask,
+            PlayerOutfit.Hoodie hoodie, int direction, int column) throws IOException {
         BufferedImage source = read(path);
-        if (mask == null) { return source; }
+        if (hoodieMask == null && shellMask == null) { return source; }
         BufferedImage tinted = copy(source);
         for (int y = 0; y < 64; y++) {
             for (int x = 0; x < 64; x++) {
-                if ((mask.getRGB(column * 64 + x, direction * 64 + y) >>> 24) == 0) { continue; }
-                int old = source.getRGB(x, y);
-                tinted.setRGB(x, y, switch (old) {
-                    case 0xff273152 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff25594f : 0xff76521e;
-                    case 0xff404d76 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff448c78 : 0xffcf9a31;
-                    case 0xff7796c1 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff75bea2 : 0xffe9bc58;
-                    case 0xffa7bbd7 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xffa9e2c7 : 0xffffe194;
-                    default -> old;
-                });
+                int atlasX = column * 64 + x;
+                int atlasY = direction * 64 + y;
+                int original = source.getRGB(x, y);
+                if (shellMask != null && (shellMask.getRGB(atlasX, atlasY) >>> 24) != 0) {
+                    tinted.setRGB(x, y, original == 0xff7796c1 ? 0xff397747 : 0xff83b865);
+                } else if (hoodieMask != null && (hoodieMask.getRGB(atlasX, atlasY) >>> 24) != 0) {
+                    tinted.setRGB(x, y, switch (original) {
+                        case 0xff273152 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff25594f : 0xff76521e;
+                        case 0xff404d76 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff448c78 : 0xffcf9a31;
+                        case 0xff7796c1 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xff75bea2 : 0xffe9bc58;
+                        case 0xffa7bbd7 -> hoodie == PlayerOutfit.Hoodie.MINT ? 0xffa9e2c7 : 0xffffe194;
+                        default -> original;
+                    });
+                }
             }
         }
         return tinted;

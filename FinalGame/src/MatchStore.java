@@ -42,7 +42,7 @@ interface MatchStore {
     default Achievements achievements(String account) { return Achievements.EMPTY; }
     Wardrobe wardrobe(String account);
     Wardrobe change(String account, Item item, Change change);
-    default Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) { return wardrobe(account); }
+    default Wardrobe selectStyle(String account, PlayerOutfit.Body body) { return wardrobe(account); }
 
     void abort(String matchId, String reason);
 

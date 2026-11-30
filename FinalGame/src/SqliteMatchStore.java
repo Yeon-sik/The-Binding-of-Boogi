@@ -22,6 +22,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
     private record StoredMatch(String snapshot, String events, String hash, boolean settled) { }
 
     private static final String YELLOW_HOODIE = "costume_yellow_hoodie";
+    private static final String GREEN_SHELL = "costume_green_shell";
     private final Connection connection;
 
     SqliteMatchStore(Path database) throws IOException {
@@ -289,7 +290,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         PlayerOutfit.Hoodie hoodie = equipped.contains(YELLOW_HOODIE) ? PlayerOutfit.Hoodie.YELLOW
                 : equipped.contains(Item.HOODIE.id) ? PlayerOutfit.Hoodie.MINT : PlayerOutfit.Hoodie.BASIC;
         return new Wardrobe(owned.contains(Item.CROWN.id), owned.contains(Item.HOODIE.id),
-                new PlayerOutfit(equipped.contains(Item.CROWN.id), hoodie));
+                new PlayerOutfit(equipped.contains(Item.CROWN.id), hoodie, equipped.contains(GREEN_SHELL)));
     }
 
     @Override public synchronized Wardrobe change(String account, Item item, Change change) {
@@ -315,8 +316,11 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
         return wardrobe(account);
     }
 
-    @Override public synchronized Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) {
-        transaction(() -> selectHoodie(account, hoodie));
+    @Override public synchronized Wardrobe selectStyle(String account, PlayerOutfit.Body body) {
+        transaction(() -> {
+            selectHoodie(account, body.hoodie());
+            setFreeStyleItem(account, GREEN_SHELL, body.greenShell());
+        });
         return wardrobe(account);
     }
 

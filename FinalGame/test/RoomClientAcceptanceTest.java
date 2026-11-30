@@ -112,12 +112,18 @@ public final class RoomClientAcceptanceTest {
                     b.click("applyStyle");
                     await("base colour can be restored", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC);
                     b.click("hoodieYellow");
-                    await("yellow preview loads", () -> previewDescription(b).startsWith("노란색"));
+                    b.click("shellGreen");
+                    await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
+                            && previewDescription(b).contains("초록 등딱지"));
+                    check(!b.view().costumes().equipped().greenShell(), "shell preview does not equip it");
                     Path preview = output.resolve("costume-shop.png");
                     capture(b, preview);
-                    check(hasColour(ImageIO.read(preview.toFile()), 0xffcf9a31), "yellow cloth is painted in the preview");
+                    BufferedImage styled = ImageIO.read(preview.toFile());
+                    check(hasColour(styled, 0xffcf9a31) && hasColour(styled, 0xff397747),
+                            "both cloth and shell are painted in the preview");
                     b.click("applyStyle");
-                    await("yellow is equipped", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.YELLOW);
+                    await("yellow and green are applied together", () -> !b.view().busy()
+                            && b.view().costumes().equipped().body().equals(new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, true)));
                     b.click("shopBack");
                 }
                 if (client == a) {
@@ -134,7 +140,7 @@ public final class RoomClientAcceptanceTest {
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
             var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false),
-                    b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW));
+                    b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
                     && button(b, "ready").isEnabled()));
@@ -185,8 +191,9 @@ public final class RoomClientAcceptanceTest {
             capture(a, firstStage);
             capture(b, peerStage);
             for (Path screenshot : List.of(firstStage, peerStage)) {
-                check(hasColour(ImageIO.read(screenshot.toFile()), 0xffcf9a31),
-                        "the stage paints the yellow outfit on both clients");
+                BufferedImage stage = ImageIO.read(screenshot.toFile());
+                check(hasColour(stage, 0xffcf9a31) && hasColour(stage, 0xff397747),
+                        "the stage paints yellow cloth and green shell on both clients");
             }
 
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
@@ -708,13 +715,13 @@ public final class RoomClientAcceptanceTest {
         @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
         @Override public Wardrobe change(String account, Item item, Change change) {
             Wardrobe before = wardrobe(account);
-            var outfit = new PlayerOutfit(change != Change.REMOVE, before.equipped().hoodie());
+            var outfit = new PlayerOutfit(change != Change.REMOVE, before.equipped().body());
             wardrobes.put(account, new Wardrobe(before.crownOwned() || outfit.crown(), before.mintOwned(), outfit));
             return wardrobe(account);
         }
-        @Override public Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) {
+        @Override public Wardrobe selectStyle(String account, PlayerOutfit.Body style) {
             Wardrobe before = wardrobe(account);
-            var outfit = new PlayerOutfit(before.equipped().crown(), hoodie);
+            var outfit = new PlayerOutfit(before.equipped().crown(), style);
             wardrobes.put(account, new Wardrobe(before.crownOwned(), before.mintOwned() || outfit.mintHoodie(), outfit));
             return wardrobe(account);
         }

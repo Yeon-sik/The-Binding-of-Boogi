@@ -25,6 +25,7 @@ public final class MvpAssetsScreenTest {
                 MvpSprites sprites = new MvpSprites();
                 compositions(sprites, artifacts);
                 costumes(sprites, artifacts);
+                shellLayers(sprites);
                 paperAndDedupe(sprites);
                 monsters(sprites);
                 keyboard();
@@ -34,7 +35,7 @@ public final class MvpAssetsScreenTest {
                 nyangWalkingDirection(sprites);
             } catch (java.io.IOException error) { throw new AssertionError(error); }
         });
-        System.out.println("ALL MVP ASSET TESTS PASSED: 10 groups, including two moving, attacking players with cached outfits");
+        System.out.println("ALL MVP ASSET TESTS PASSED: 11 groups, including two moving, attacking players with cached outfits");
         System.out.println("ASSET_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -166,6 +167,40 @@ public final class MvpAssetsScreenTest {
         check(sprites.prepare(mint) == pending && sprites.composedPlayerFrames() == 200,
                 "room reuse, ten two-player renders and re-equipping added zero frame compositions");
         pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
+    }
+
+    private static void shellLayers(MvpSprites sprites) {
+        for (var hoodie : PlayerOutfit.Hoodie.values()) {
+            var basic = new PlayerOutfit(false, hoodie, false);
+            var green = new PlayerOutfit(false, hoodie, true);
+            sprites.prepare(basic).join();
+            sprites.prepare(green).join();
+            int prepared = sprites.composedPlayerFrames();
+            for (var facing : MvpPlayerAnimation.Facing.values()) {
+                for (int walk = -1; walk < 4; walk++) {
+                    for (int attack = -1; attack < 4; attack++) {
+                        var pose = new MvpPlayerAnimation.Pose(facing, walk, attack);
+                        var before = sprites.player(pose, basic);
+                        var after = sprites.player(pose, green);
+                        int shellPixels = 0;
+                        for (int y = 0; y < 64; y++) {
+                            for (int x = 0; x < 64; x++) {
+                                int original = before.getRGB(x, y), changed = after.getRGB(x, y);
+                                if (original == changed) { continue; }
+                                check(y >= 36 && (original == 0xff7796c1 && changed == 0xff397747
+                                        || original == 0xffa7bbd7 && changed == 0xff83b865),
+                                        "green shell changes only shell shades, preserving the chosen hoodie and cheeks");
+                                shellPixels++;
+                            }
+                        }
+                        check(shellPixels > 10, "all poses include the new shell");
+                    }
+                }
+            }
+            check(sprites.composedPlayerFrames() == prepared, "no frame recomposes during painting");
+        }
+        check(sprites.composedPlayerFrames() == 600, "prepare once for each of the six material combinations");
+        pass("green shell and three independent hoodie colours across all idle, walk and attack frames");
     }
 
     private static void paperAndDedupe(MvpSprites sprites) {

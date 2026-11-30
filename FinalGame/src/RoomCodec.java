@@ -34,7 +34,7 @@ final class RoomCodec {
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
     record Achievements(long id) implements Request { }
     record Shop(long id, boolean wardrobe, boolean styles, MatchStore.Item item, MatchStore.Change change) implements Request { }
-    record SelectStyle(long id, PlayerOutfit.Hoodie hoodie) implements Request { }
+    record SelectStyle(long id, PlayerOutfit.Body body) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
 
@@ -69,7 +69,10 @@ final class RoomCodec {
                 requireLength(f, 2);
                 yield new Shop(id, true, f[0].equals("WARDROBE_V2"), null, null);
             }
-            case "SET_STYLE" -> { requireLength(f, 3); yield new SelectStyle(id, PlayerOutfit.Hoodie.valueOf(f[2])); }
+            case "SET_STYLE" -> {
+                requireLength(f, 4);
+                yield new SelectStyle(id, new PlayerOutfit.Body(PlayerOutfit.Hoodie.valueOf(f[2]), flag(f[3])));
+            }
             case "SET_COSTUME" -> {
                 requireLength(f, 4);
                 yield new Shop(id, true, false, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
@@ -111,15 +114,16 @@ final class RoomCodec {
     static String outfit(PlayerOutfit outfit, boolean styles) {
         String crown = outfit.crown() ? "1" : "0";
         if (!styles) { return crown + (outfit.mintHoodie() ? "1" : "0"); }
-        return crown + switch (outfit.hoodie()) {
+        String hoodie = switch (outfit.hoodie()) {
             case BASIC -> "0";
             case MINT -> "1";
             case YELLOW -> "2";
         };
+        return crown + hoodie + (outfit.greenShell() ? "1" : "0");
     }
 
     static PlayerOutfit outfit(String value, boolean styles) {
-        if (value.length() != 2) { throw badFormat(); }
+        if (value.length() != (styles ? 3 : 2)) { throw badFormat(); }
         boolean crown = flag(value.substring(0, 1));
         if (!styles) { return new PlayerOutfit(crown, flag(value.substring(1))); }
         return new PlayerOutfit(crown, switch (value.charAt(1)) {
@@ -127,7 +131,7 @@ final class RoomCodec {
             case '1' -> PlayerOutfit.Hoodie.MINT;
             case '2' -> PlayerOutfit.Hoodie.YELLOW;
             default -> throw badFormat();
-        });
+        }, flag(value.substring(2)));
     }
 
     static String wardrobe(MatchStore.Wardrobe wardrobe, boolean styles) {
