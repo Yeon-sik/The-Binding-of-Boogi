@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
 /** 소스 또는 패키지에 포함된 게임 에셋을 읽는다. */
@@ -29,8 +31,8 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
-    private volatile MvpBoogiSprites mintPlayer;
-    private java.util.concurrent.CompletableFuture<Void> mintPreparation;
+    private final Map<PlayerOutfit.Hoodie, MvpBoogiSprites> hoodieFrames = new ConcurrentHashMap<>();
+    private final Map<PlayerOutfit.Hoodie, CompletableFuture<Void>> preparations = new java.util.EnumMap<>(PlayerOutfit.Hoodie.class);
     private final BufferedImage[] crowns = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
@@ -102,15 +104,13 @@ final class MvpSprites {
         return playerSprites == null ? null : playerSprites.frame(pose);
     }
 
-    synchronized java.util.concurrent.CompletableFuture<Void> prepare(PlayerOutfit outfit) {
-        if (!outfit.mintHoodie()) { return java.util.concurrent.CompletableFuture.completedFuture(null); }
-        if (mintPreparation == null) {
-            mintPreparation = java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try { mintPlayer = MvpBoogiSprites.mintHoodie(); }
-                catch (IOException e) { logCostumeError(e); } // Keep the playable default if an installation is incomplete.
-            });
-        }
-        return mintPreparation;
+    synchronized CompletableFuture<Void> prepare(PlayerOutfit outfit) {
+        var hoodie = outfit.hoodie();
+        if (hoodie == PlayerOutfit.Hoodie.BASIC) { return CompletableFuture.completedFuture(null); }
+        return preparations.computeIfAbsent(hoodie, colour -> CompletableFuture.runAsync(() -> {
+            try { hoodieFrames.put(colour, new MvpBoogiSprites(colour)); }
+            catch (IOException e) { logCostumeError(e); }
+        }));
     }
 
     private static void logCostumeError(IOException error) {
@@ -118,15 +118,15 @@ final class MvpSprites {
     }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
-        MvpBoogiSprites mint = mintPlayer;
-        return outfit.mintHoodie() && mint != null ? mint.frame(pose) : player(pose);
+        MvpBoogiSprites prepared = hoodieFrames.get(outfit.hoodie());
+        return prepared == null ? player(pose) : prepared.frame(pose);
     }
 
     BufferedImage crown(MvpPlayerAnimation.Facing facing) { return crowns[facing.ordinal()]; }
 
     int composedPlayerFrames() {
         return (playerSprites == null ? 0 : playerSprites.composedFrames())
-                + (mintPlayer == null ? 0 : mintPlayer.composedFrames());
+                + hoodieFrames.values().stream().mapToInt(MvpBoogiSprites::composedFrames).sum();
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }

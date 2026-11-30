@@ -21,6 +21,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
     record Assets(long playMillis, Map<String, Long> items) { }
     private record StoredMatch(String snapshot, String events, String hash, boolean settled) { }
 
+    private static final String YELLOW_HOODIE = "costume_yellow_hoodie";
     private final Connection connection;
 
     SqliteMatchStore(Path database) throws IOException {
@@ -279,37 +280,69 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
     }
 
     @Override public synchronized Wardrobe wardrobe(String account) {
-        Assets current = assets(account);
-        boolean crown = current.items().containsKey(Item.CROWN.id);
-        boolean hoodie = current.items().containsKey(Item.HOODIE.id);
-        var owned = new PlayerOutfit(crown, hoodie);
+        var owned = assets(account).items().keySet();
+        var equipped = new java.util.HashSet<>(owned);
         try (var query = statement("SELECT item_id FROM unequipped_costumes WHERE account_id=?", account);
                 var rows = query.executeQuery()) {
-            while (rows.next()) {
-                String id = rows.getString(1);
-                if (Item.CROWN.id.equals(id)) { crown = false; }
-                if (Item.HOODIE.id.equals(id)) { hoodie = false; }
-            }
-            return new Wardrobe(owned, new PlayerOutfit(crown, hoodie));
+            while (rows.next()) { equipped.remove(rows.getString(1)); }
         } catch (SQLException e) { throw storageFailure(e); }
+        PlayerOutfit.Hoodie hoodie = equipped.contains(YELLOW_HOODIE) ? PlayerOutfit.Hoodie.YELLOW
+                : equipped.contains(Item.HOODIE.id) ? PlayerOutfit.Hoodie.MINT : PlayerOutfit.Hoodie.BASIC;
+        return new Wardrobe(owned.contains(Item.CROWN.id), owned.contains(Item.HOODIE.id),
+                new PlayerOutfit(equipped.contains(Item.CROWN.id), hoodie));
     }
 
     @Override public synchronized Wardrobe change(String account, Item item, Change change) {
         transaction(() -> {
             Wardrobe before = wardrobe(account);
-            if (!before.owns(item)) {
-                boolean canClaim = item == Item.HOODIE ? change != Change.REMOVE
-                        : change == Change.BUY && achievements(account).finalClears() >= 1;
-                if (canClaim) {
+            if (item == Item.HOODIE) {
+                // The two-colour client still selects and removes mint using SET_COSTUME.
+                if (change == Change.REMOVE && before.equipped().mintHoodie()) {
+                    selectHoodie(account, PlayerOutfit.Hoodie.BASIC);
+                } else if (change == Change.EQUIP || change == Change.BUY && !before.mintOwned()) {
+                    selectHoodie(account, PlayerOutfit.Hoodie.MINT);
+                }
+            } else if (!before.crownOwned()) {
+                if (change == Change.BUY && achievements(account).finalClears() >= 1) {
                     update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
                 }
             } else if (change == Change.EQUIP) {
-                update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item.id);
+                markEquipped(account, item.id);
             } else if (change == Change.REMOVE) {
-                update("INSERT OR IGNORE INTO unequipped_costumes VALUES (?,?)", account, item.id);
+                markUnequipped(account, item.id);
             }
         });
         return wardrobe(account);
+    }
+
+    @Override public synchronized Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) {
+        transaction(() -> selectHoodie(account, hoodie));
+        return wardrobe(account);
+    }
+
+    private void selectHoodie(String account, PlayerOutfit.Hoodie hoodie) throws SQLException {
+        setFreeStyleItem(account, Item.HOODIE.id, hoodie == PlayerOutfit.Hoodie.MINT);
+        setFreeStyleItem(account, YELLOW_HOODIE, hoodie == PlayerOutfit.Hoodie.YELLOW);
+    }
+
+    private void setFreeStyleItem(String account, String item, boolean equipped) throws SQLException {
+        if (equipped) {
+            update("INSERT OR IGNORE INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item);
+            markEquipped(account, item);
+        } else {
+            markUnequipped(account, item);
+        }
+    }
+
+    private void markEquipped(String account, String item) throws SQLException {
+        update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item);
+    }
+
+    private void markUnequipped(String account, String item) throws SQLException {
+        update("""
+                INSERT OR IGNORE INTO unequipped_costumes(account_id,item_id)
+                SELECT account_id,item_id FROM account_items WHERE account_id=? AND item_id=?
+                """, account, item);
     }
 
     synchronized Assets assets(String account) {

@@ -102,18 +102,27 @@ public final class RoomClientAcceptanceTest {
                     b.click("shop");
                     await("new account wardrobe loads", () -> !b.view().busy());
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
-                    b.click("buyHoodie");
+                    b.click("hoodieMint");
+                    await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
+                    check(b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC,
+                            "preview does not change the server outfit");
+                    b.click("applyStyle");
                     await("mint applies for a new account", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
-                    b.click("buyHoodie");
-                    await("base colour can be restored", () -> !b.view().busy() && !b.view().costumes().equipped().mintHoodie());
-                    b.click("buyHoodie");
-                    await("mint can be selected again", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
+                    b.click("hoodieBasic");
+                    b.click("applyStyle");
+                    await("base colour can be restored", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC);
+                    b.click("hoodieYellow");
+                    await("yellow preview loads", () -> previewDescription(b).startsWith("노란색"));
+                    Path preview = output.resolve("costume-shop.png");
+                    capture(b, preview);
+                    check(hasColour(ImageIO.read(preview.toFile()), 0xffcf9a31), "yellow cloth is painted in the preview");
+                    b.click("applyStyle");
+                    await("yellow is equipped", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.YELLOW);
                     b.click("shopBack");
                 }
                 if (client == a) {
                     a.click("shop");
                     await("wardrobe loads", () -> !a.view().busy());
-                    capture(a, output.resolve("costume-shop.png"));
                     a.click("buyCrown");
                     await("achievement unlock equips crown", () -> !a.view().busy() && a.view().costumes().equipped().crown());
                     a.click("shopBack");
@@ -125,7 +134,7 @@ public final class RoomClientAcceptanceTest {
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
             var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, false),
-                    b.view().selfPlayerId(), new PlayerOutfit(false, true));
+                    b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
                     && button(b, "ready").isEnabled()));
@@ -171,7 +180,15 @@ public final class RoomClientAcceptanceTest {
                 gameKey(a, KeyEvent.VK_RIGHT, true); gameKey(b, KeyEvent.VK_LEFT, true);
                 return null;
             });
-            capture(a, output.resolve("dungeon-game.png"));
+            Path firstStage = output.resolve("dungeon-game.png");
+            Path peerStage = output.resolve("dungeon-game-peer.png");
+            capture(a, firstStage);
+            capture(b, peerStage);
+            for (Path screenshot : List.of(firstStage, peerStage)) {
+                check(hasColour(ImageIO.read(screenshot.toFile()), 0xffcf9a31),
+                        "the stage paints the yellow outfit on both clients");
+            }
+
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
             chatRoundTrip(a, b, c);
             capture(a, output.resolve("dungeon-chat.png"));
@@ -179,6 +196,22 @@ public final class RoomClientAcceptanceTest {
             await("leave clears the chat input and room history", () -> browser(a)
                     && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
         }
+    }
+
+    private static String previewDescription(UiClient client) throws Exception {
+        return edt(() -> {
+            var preview = (JComponent) find(client.panel, "costumePreview");
+            return java.util.Objects.toString(preview.getAccessibleContext().getAccessibleDescription(), "");
+        });
+    }
+
+    private static boolean hasColour(BufferedImage image, int colour) {
+        for (int y = 0; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) == colour) { return true; }
+            }
+        }
+        return false;
     }
 
     private static void gameKey(UiClient client, int key, boolean released) {
@@ -675,11 +708,14 @@ public final class RoomClientAcceptanceTest {
         @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
         @Override public Wardrobe change(String account, Item item, Change change) {
             Wardrobe before = wardrobe(account);
-            boolean crown = item == Item.CROWN ? change != Change.REMOVE : before.equipped().crown();
-            boolean mint = item == Item.HOODIE ? change != Change.REMOVE : before.equipped().mintHoodie();
-            var outfit = new PlayerOutfit(crown, mint);
-            var owned = new PlayerOutfit(crown || before.owned().crown(), mint || before.owned().mintHoodie());
-            wardrobes.put(account, new Wardrobe(owned, outfit));
+            var outfit = new PlayerOutfit(change != Change.REMOVE, before.equipped().hoodie());
+            wardrobes.put(account, new Wardrobe(before.crownOwned() || outfit.crown(), before.mintOwned(), outfit));
+            return wardrobe(account);
+        }
+        @Override public Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) {
+            Wardrobe before = wardrobe(account);
+            var outfit = new PlayerOutfit(before.equipped().crown(), hoodie);
+            wardrobes.put(account, new Wardrobe(before.crownOwned(), before.mintOwned() || outfit.mintHoodie(), outfit));
             return wardrobe(account);
         }
         @Override public void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,

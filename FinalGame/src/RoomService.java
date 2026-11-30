@@ -167,14 +167,26 @@ public final class RoomService<S> {
                             : matchStore.change(session.account, shop.item(), shop.change());
                     session.shopAware = true;
                     session.wardrobeAware |= shop.wardrobe();
+                    session.styleAware |= shop.styles();
                     session.outfit = costumes.equipped();
-                    String flags = shop.wardrobe() ? RoomCodec.outfit(costumes.owned()) + "," + RoomCodec.outfit(costumes.equipped())
-                            : (costumes.owned().crown() ? "1" : "0");
-                    // The first field is reserved for older clients that expect a balance field.
-                    session.result(shop.id(), "OK", "0," + flags);
+                    // The first field stays reserved for older clients.
+                    session.result(shop.id(), "OK", shop.wardrobe() ? RoomCodec.wardrobe(costumes, session.styleAware)
+                            : (costumes.crownOwned() ? "0,1" : "0,0"));
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Account shop storage failed", e);
                     session.result(shop.id(), "INTERNAL_ERROR");
+                }
+            }
+            case RoomCodec.SelectStyle style -> {
+                if (session.room != null) { session.result(style.id(), "SHOP_IN_ROOM"); return; }
+                if (!session.styleAware) { session.result(style.id(), "BAD_ARGUMENT"); return; }
+                try {
+                    MatchStore.Wardrobe costumes = matchStore.selectStyle(session.account, style.hoodie());
+                    session.outfit = costumes.equipped();
+                    session.result(style.id(), "OK", RoomCodec.wardrobe(costumes, true));
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Account colour storage failed", e);
+                    session.result(style.id(), "INTERNAL_ERROR");
                 }
             }
             case RoomCodec.ListRooms list -> session.result(list.id(), "OK", directory());
@@ -363,10 +375,12 @@ public final class RoomService<S> {
 
         private void sendOutfits() {
             List<Session> peers = sessions.values().stream().filter(peer -> peer.room == this).toList();
-            String roster = peers.stream().map(peer -> peer.playerId + ":" + RoomCodec.outfit(peer.outfit))
-                    .sorted().collect(java.util.stream.Collectors.joining(","));
             for (Session peer : peers) {
-                if (peer.wardrobeAware) { peer.connection.send("OUTFITS|" + id + "|" + roster); }
+                if (!peer.wardrobeAware) { continue; }
+                String roster = peers.stream()
+                        .map(member -> member.playerId + ":" + RoomCodec.outfit(member.outfit, peer.styleAware))
+                        .sorted().collect(java.util.stream.Collectors.joining(","));
+                peer.connection.send("OUTFITS|" + id + "|" + roster);
             }
         }
 
@@ -393,6 +407,7 @@ public final class RoomService<S> {
         private boolean chatEnabled;
         private boolean shopAware;
         private boolean wardrobeAware;
+        private boolean styleAware;
         private boolean matchGoldAware;
         private long matchGold;
         private PlayerOutfit outfit = PlayerOutfit.DEFAULT;

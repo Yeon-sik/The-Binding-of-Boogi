@@ -15,20 +15,18 @@ interface MatchStore {
 
     enum Change { BUY, EQUIP, REMOVE }
 
-    record Wardrobe(PlayerOutfit owned, PlayerOutfit equipped) {
+    record Wardrobe(boolean crownOwned, boolean mintOwned, PlayerOutfit equipped) {
         static final Wardrobe EMPTY = new Wardrobe(false);
 
         public Wardrobe {
-            if (equipped.crown() && !owned.crown() || equipped.mintHoodie() && !owned.mintHoodie()) {
+            if (equipped.crown() && !crownOwned || equipped.mintHoodie() && !mintOwned) {
                 throw new IllegalArgumentException("Invalid wardrobe");
             }
         }
 
-        Wardrobe(boolean crown) {
-            this(new PlayerOutfit(crown, false), new PlayerOutfit(crown, false));
-        }
+        Wardrobe(boolean crown) { this(crown, false, new PlayerOutfit(crown, false)); }
 
-        boolean owns(Item item) { return item == Item.CROWN ? owned.crown() : owned.mintHoodie(); }
+        boolean owns(Item item) { return item == Item.CROWN ? crownOwned : mintOwned; }
         boolean wears(Item item) { return item == Item.CROWN ? equipped.crown() : equipped.mintHoodie(); }
     }
 
@@ -44,6 +42,7 @@ interface MatchStore {
     default Achievements achievements(String account) { return Achievements.EMPTY; }
     Wardrobe wardrobe(String account);
     Wardrobe change(String account, Item item, Change change);
+    default Wardrobe selectStyle(String account, PlayerOutfit.Hoodie hoodie) { return wardrobe(account); }
 
     void abort(String matchId, String reason);
 

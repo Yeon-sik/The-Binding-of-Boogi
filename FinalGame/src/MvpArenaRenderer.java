@@ -225,24 +225,11 @@ final class MvpArenaRenderer {
             g.drawOval(cx - 19, feet - 8, 38, 13);
             MvpPlayerAnimation.Pose pose = playerPose(player, self, world.phase(), now);
             PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
-            BufferedImage image = sprites.player(pose, outfit);
             if (player.hp() == 0) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
-            if (image != null) {
-                paintActor(g, image, cx, feet, PLAYER_SPRITE_FOOT_Y, MvpGameRules.ACTOR_SPRITE_SCALE);
-            } else {
+            if (!paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)) {
                 int size = scaled(MvpGameRules.PLAYER_SIZE, MvpGameRules.ACTOR_SPRITE_SCALE);
                 g.setColor(color);
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
-            }
-            if (outfit.crown()) {
-                BufferedImage crown = sprites.crown(pose.facing());
-                if (crown != null) {
-                    int anchor = switch (pose.facing()) { case LEFT -> 34; case UP -> 33; default -> 32; };
-                    int bob = pose.walkFrame() < 0 ? 0 : pose.walkFrame() % 2;
-                    double scale = MvpGameRules.ACTOR_SPRITE_SCALE;
-                    paintActor(g, crown, cx + scaled(anchor - 32, scale), feet,
-                            PLAYER_SPRITE_FOOT_Y - (5 + bob) + 6, scale);
-                }
             }
             g.setComposite(AlphaComposite.SrcOver);
             paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
@@ -517,6 +504,21 @@ final class MvpArenaRenderer {
             centered(g, "VS CODE   " + monster.hp() + " / " + monster.maxHp(), room.centerX(), top - 7);
             health(g, left, top, width, monster.hp(), monster.maxHp(), new Color(181, 68, 66));
         });
+    }
+
+    boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, int x, int feet, double scale) {
+        BufferedImage image = sprites.player(pose, outfit);
+        if (image == null) { return false; }
+        paintActor(g, image, x, feet, PLAYER_SPRITE_FOOT_Y, scale);
+        if (outfit.crown()) {
+            BufferedImage crown = sprites.crown(pose.facing());
+            if (crown != null) {
+                int anchor = switch (pose.facing()) { case LEFT -> 34; case UP -> 33; default -> 32; };
+                int bob = pose.walkFrame() < 0 ? 0 : pose.walkFrame() % 2;
+                paintActor(g, crown, x + scaled(anchor - 32, scale), feet, PLAYER_SPRITE_FOOT_Y - (5 + bob) + 6, scale);
+            }
+        }
+        return true;
     }
 
     private static void paintActor(Graphics2D g, BufferedImage image, int x, int feet, int footY, double scale) {
