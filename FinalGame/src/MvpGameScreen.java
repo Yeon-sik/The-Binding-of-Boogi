@@ -255,6 +255,10 @@ public final class MvpGameScreen implements GameScreen {
         return sprites.prepare(outfit);
     }
 
+    @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
+        renderer.paintOutfitPreview(g, outfit, rear, x, feet, scale);
+    }
+
     @Override public void showOutfits(java.util.Map<String, PlayerOutfit> players) {
         requireEdt();
         renderer.setOutfits(players);

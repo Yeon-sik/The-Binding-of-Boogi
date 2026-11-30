@@ -145,7 +145,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
                 $_.BaseName -match '^(idle-)?(down|left|right|up)(-(0|1|2|3|drop-start|drop-mid|drop-end|idle))?$' -or
                 $_.BaseName -match '^(run-)?(front|left|right|up)-[0-3]$' -or
                 $_.BaseName -match '^spit-(front|up)$' -or
-                $_.BaseName -in @('hoodie-mask', 'crown')
+                $_.BaseName -in @('hoodie-mask', 'shell-mask', 'crown')
             } |
             ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resourceTarget $_.Name)}
     }

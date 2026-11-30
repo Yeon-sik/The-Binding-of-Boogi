@@ -19,7 +19,7 @@ final class RoomCodec {
     static final String CHAT_CAPABILITY = "CHAT";
 
     sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
-            SubscribeChat, Chat, Shop, Achievements {
+            SubscribeChat, Chat, Shop, SelectStyle, Achievements {
         long id();
     }
 
@@ -32,8 +32,9 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
-    record Achievements(long id) implements Request { }
-    record Shop(long id, boolean wardrobe, MatchStore.Item item, MatchStore.Change change) implements Request { }
+    record Achievements(long id, boolean team) implements Request { }
+    record Shop(long id, boolean wardrobe, boolean styles, MatchStore.Item item, MatchStore.Change change) implements Request { }
+    record SelectStyle(long id, PlayerOutfit.Body body) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
 
@@ -61,13 +62,23 @@ final class RoomCodec {
             }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
-                yield new Shop(id, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
+                yield new Shop(id, false, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
             }
-            case "ACHIEVEMENTS" -> { requireLength(f, 2); yield new Achievements(id); }
-            case "WARDROBE" -> { requireLength(f, 2); yield new Shop(id, true, null, null); }
+            case "ACHIEVEMENTS", "ACHIEVEMENTS_V2" -> {
+                requireLength(f, 2);
+                yield new Achievements(id, f[0].equals("ACHIEVEMENTS_V2"));
+            }
+            case "WARDROBE", "WARDROBE_V2" -> {
+                requireLength(f, 2);
+                yield new Shop(id, true, f[0].equals("WARDROBE_V2"), null, null);
+            }
+            case "SET_STYLE" -> {
+                requireLength(f, 4);
+                yield new SelectStyle(id, new PlayerOutfit.Body(PlayerOutfit.Hoodie.valueOf(f[2]), flag(f[3])));
+            }
             case "SET_COSTUME" -> {
                 requireLength(f, 4);
-                yield new Shop(id, true, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
+                yield new Shop(id, true, false, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
@@ -103,13 +114,61 @@ final class RoomCodec {
         };
     }
 
-    static String outfit(PlayerOutfit outfit) {
-        return (outfit.crown() ? "1" : "0") + (outfit.mintHoodie() ? "1" : "0");
+    static String outfit(PlayerOutfit outfit, boolean styles) {
+        String crown = outfit.crown() ? "1" : "0";
+        if (!styles) { return crown + (outfit.mintHoodie() ? "1" : "0"); }
+        String hoodie = switch (outfit.hoodie()) {
+            case BASIC -> "0";
+            case MINT -> "1";
+            case YELLOW -> "2";
+        };
+        PlayerOutfit.Rewards rewards = outfit.rewards();
+        return crown + hoodie + bit(outfit.greenShell()) + bit(rewards.goldenPaper())
+                + bit(rewards.violetAura()) + bit(rewards.starSteps());
     }
 
-    static PlayerOutfit outfit(String value) {
-        if (value.length() != 2) { throw badFormat(); }
-        return new PlayerOutfit(flag(value.substring(0, 1)), flag(value.substring(1)));
+    static PlayerOutfit outfit(String value, boolean styles) {
+        if (value.length() != (styles ? 6 : 2)) { throw badFormat(); }
+        boolean crown = flag(value.substring(0, 1));
+        if (!styles) { return new PlayerOutfit(crown, flag(value.substring(1))); }
+        PlayerOutfit.Hoodie hoodie = switch (value.charAt(1)) {
+            case '0' -> PlayerOutfit.Hoodie.BASIC;
+            case '1' -> PlayerOutfit.Hoodie.MINT;
+            case '2' -> PlayerOutfit.Hoodie.YELLOW;
+            default -> throw badFormat();
+        };
+        var body = new PlayerOutfit.Body(hoodie, flag(value.substring(2, 3)));
+        var rewards = new PlayerOutfit.Rewards(flag(value.substring(3, 4)), flag(value.substring(4, 5)), flag(value.substring(5)));
+        return new PlayerOutfit(crown, body, rewards);
+    }
+
+    private static String bit(boolean set) { return set ? "1" : "0"; }
+
+    private static final List<MatchStore.Item> MODERN_REWARDS = List.of(
+            MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA, MatchStore.Item.STAR_STEPS);
+
+    static String wardrobe(MatchStore.Wardrobe wardrobe, boolean styles) {
+        String owned = bit(wardrobe.crownOwned()) + bit(wardrobe.mintOwned());
+        if (styles) {
+            for (var reward : MODERN_REWARDS) { owned += bit(wardrobe.owns(reward)); }
+        }
+        return "0," + owned + "," + outfit(wardrobe.equipped(), styles);
+    }
+
+    static MatchStore.Wardrobe wardrobe(String value, boolean styles) {
+        String[] fields = value.split(",", -1);
+        requireLength(fields, 3);
+        String bits = fields[1];
+        if (bits.length() != (styles ? 5 : 2)) { throw badFormat(); }
+        var owned = java.util.EnumSet.noneOf(MatchStore.Item.class);
+        if (flag(bits.substring(0, 1))) { owned.add(MatchStore.Item.CROWN); }
+        if (flag(bits.substring(1, 2))) { owned.add(MatchStore.Item.HOODIE); }
+        if (styles) {
+            for (int i = 0; i < MODERN_REWARDS.size(); i++) {
+                if (flag(bits.substring(i + 2, i + 3))) { owned.add(MODERN_REWARDS.get(i)); }
+            }
+        }
+        return new MatchStore.Wardrobe(owned, outfit(fields[2], styles));
     }
 
     static String input(long requestId, VerifiedSnapshot view, GameInput input) {

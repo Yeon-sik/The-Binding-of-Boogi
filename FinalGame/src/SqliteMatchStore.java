@@ -21,6 +21,8 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
     record Assets(long playMillis, Map<String, Long> items) { }
     private record StoredMatch(String snapshot, String events, String hash, boolean settled) { }
 
+    private static final String YELLOW_HOODIE = "costume_yellow_hoodie";
+    private static final String GREEN_SHELL = "costume_green_shell";
     private final Connection connection;
 
     SqliteMatchStore(Path database) throws IOException {
@@ -92,9 +94,15 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
                     stage_entries INTEGER NOT NULL CHECK(stage_entries >= 0),
                     monster_kills INTEGER NOT NULL CHECK(monster_kills >= 0),
-                    final_clears INTEGER NOT NULL CHECK(final_clears >= 0)
+                    final_clears INTEGER NOT NULL CHECK(final_clears >= 0),
+                    team_kills INTEGER NOT NULL DEFAULT 0 CHECK(team_kills >= 0),
+                    team_room_moves INTEGER NOT NULL DEFAULT 0 CHECK(team_room_moves >= 0)
                 ) STRICT
                 """);
+        transaction(() -> {
+            addAchievementColumn("team_kills");
+            addAchievementColumn("team_room_moves");
+        });
         // Existing purchased items were automatically equipped. A row records an explicit removal.
         execute("""
                 CREATE TABLE IF NOT EXISTS unequipped_costumes (
@@ -109,6 +117,14 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 END
                 """);
         execute("INSERT INTO account_assets(account_id) SELECT account_id FROM accounts WHERE account_id NOT IN (SELECT account_id FROM account_assets)");
+    }
+
+    private void addAchievementColumn(String column) throws SQLException {
+        try (var query = statement("SELECT name FROM pragma_table_info('account_achievements') WHERE name=?", column);
+                var row = query.executeQuery()) {
+            if (row.next()) { return; }
+        }
+        execute("ALTER TABLE account_achievements ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0 CHECK(" + column + " >= 0)");
     }
 
     @Override public synchronized void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
@@ -231,6 +247,10 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 default -> { }
             }
         }
+        long teamKills = killsByPlayer.values().stream().mapToLong(Long::longValue).sum();
+        GameSnapshot.RoomVisit current = checkpoint.game().roomVisit();
+        // The visit number advances on every doorway traversal and on the first room of each stage.
+        long teamRoomMoves = current == null ? 0 : Math.max(0, current.number() - stageEntries);
         int finalClear = outcome.equals("CLEARED") ? 1 : 0;
         long now = System.currentTimeMillis();
         for (var player : players.entrySet()) {
@@ -253,12 +273,15 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     match, account, 0, playMillis, RewardGrant.encodeItems(items), now);
             update("UPDATE account_assets SET play_millis=? WHERE account_id=?", time, account);
             update("""
-                    INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears) VALUES (?,?,?,?)
+                    INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears,team_kills,team_room_moves)
+                    VALUES (?,?,?,?,?,?)
                     ON CONFLICT(account_id) DO UPDATE SET
                         stage_entries=stage_entries+excluded.stage_entries,
                         monster_kills=monster_kills+excluded.monster_kills,
-                        final_clears=final_clears+excluded.final_clears
-                    """, account, stageEntries, killsByPlayer.getOrDefault(player.getKey(), 0L), finalClear);
+                        final_clears=final_clears+excluded.final_clears,
+                        team_kills=team_kills+excluded.team_kills,
+                        team_room_moves=team_room_moves+excluded.team_room_moves
+                    """, account, stageEntries, killsByPlayer.getOrDefault(player.getKey(), 0L), finalClear, teamKills, teamRoomMoves);
             for (var item : items.entrySet()) {
                 long quantity = Math.addExact(before.items().getOrDefault(item.getKey(), 0L), item.getValue());
                 update("""
@@ -272,44 +295,83 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
 
     @Override public synchronized Achievements achievements(String account) {
         try (var query = statement("""
-                SELECT stage_entries,monster_kills,final_clears FROM account_achievements WHERE account_id=?
+                SELECT stage_entries,monster_kills,final_clears,team_kills,team_room_moves FROM account_achievements WHERE account_id=?
                 """, account); var row = query.executeQuery()) {
-            return row.next() ? new Achievements(row.getLong(1), row.getLong(2), row.getLong(3)) : Achievements.EMPTY;
+            return row.next() ? new Achievements(row.getLong(1), row.getLong(2), row.getLong(3), row.getLong(4), row.getLong(5)) : Achievements.EMPTY;
         } catch (SQLException e) { throw storageFailure(e); }
     }
 
     @Override public synchronized Wardrobe wardrobe(String account) {
-        Assets current = assets(account);
-        boolean crown = current.items().containsKey(Item.CROWN.id);
-        boolean hoodie = current.items().containsKey(Item.HOODIE.id);
-        var owned = new PlayerOutfit(crown, hoodie);
+        var owned = assets(account).items().keySet();
+        var equipped = new java.util.HashSet<>(owned);
         try (var query = statement("SELECT item_id FROM unequipped_costumes WHERE account_id=?", account);
                 var rows = query.executeQuery()) {
-            while (rows.next()) {
-                String id = rows.getString(1);
-                if (Item.CROWN.id.equals(id)) { crown = false; }
-                if (Item.HOODIE.id.equals(id)) { hoodie = false; }
-            }
-            return new Wardrobe(owned, new PlayerOutfit(crown, hoodie));
+            while (rows.next()) { equipped.remove(rows.getString(1)); }
         } catch (SQLException e) { throw storageFailure(e); }
+        PlayerOutfit.Hoodie hoodie = equipped.contains(YELLOW_HOODIE) ? PlayerOutfit.Hoodie.YELLOW
+                : equipped.contains(Item.HOODIE.id) ? PlayerOutfit.Hoodie.MINT : PlayerOutfit.Hoodie.BASIC;
+        var rewards = new PlayerOutfit.Rewards(equipped.contains(Item.GOLDEN_PAPER.id),
+                equipped.contains(Item.VIOLET_AURA.id), equipped.contains(Item.STAR_STEPS.id));
+        var style = new PlayerOutfit.Body(hoodie, equipped.contains(GREEN_SHELL));
+        var ownedCostumes = java.util.EnumSet.noneOf(Item.class);
+        for (Item item : Item.values()) { if (owned.contains(item.id)) { ownedCostumes.add(item); } }
+        return new Wardrobe(ownedCostumes, new PlayerOutfit(equipped.contains(Item.CROWN.id), style, rewards));
     }
 
     @Override public synchronized Wardrobe change(String account, Item item, Change change) {
         transaction(() -> {
             Wardrobe before = wardrobe(account);
-            if (!before.owns(item)) {
-                boolean canClaim = item == Item.HOODIE ? change != Change.REMOVE
-                        : change == Change.BUY && achievements(account).finalClears() >= 1;
-                if (canClaim) {
+            if (item == Item.HOODIE) {
+                // The two-colour client still selects and removes mint using SET_COSTUME.
+                if (change == Change.REMOVE && before.equipped().mintHoodie()) {
+                    selectHoodie(account, PlayerOutfit.Hoodie.BASIC);
+                } else if (change == Change.EQUIP || change == Change.BUY && !before.mintOwned()) {
+                    selectHoodie(account, PlayerOutfit.Hoodie.MINT);
+                }
+            } else if (!before.owns(item)) {
+                if (change == Change.BUY && item.unlocked(achievements(account))) {
                     update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
                 }
             } else if (change == Change.EQUIP) {
-                update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item.id);
+                markEquipped(account, item.id);
             } else if (change == Change.REMOVE) {
-                update("INSERT OR IGNORE INTO unequipped_costumes VALUES (?,?)", account, item.id);
+                markUnequipped(account, item.id);
             }
         });
         return wardrobe(account);
+    }
+
+    @Override public synchronized Wardrobe selectStyle(String account, PlayerOutfit.Body body) {
+        transaction(() -> {
+            selectHoodie(account, body.hoodie());
+            setFreeStyleItem(account, GREEN_SHELL, body.greenShell());
+        });
+        return wardrobe(account);
+    }
+
+    private void selectHoodie(String account, PlayerOutfit.Hoodie hoodie) throws SQLException {
+        setFreeStyleItem(account, Item.HOODIE.id, hoodie == PlayerOutfit.Hoodie.MINT);
+        setFreeStyleItem(account, YELLOW_HOODIE, hoodie == PlayerOutfit.Hoodie.YELLOW);
+    }
+
+    private void setFreeStyleItem(String account, String item, boolean equipped) throws SQLException {
+        if (equipped) {
+            update("INSERT OR IGNORE INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item);
+            markEquipped(account, item);
+        } else {
+            markUnequipped(account, item);
+        }
+    }
+
+    private void markEquipped(String account, String item) throws SQLException {
+        update("DELETE FROM unequipped_costumes WHERE account_id=? AND item_id=?", account, item);
+    }
+
+    private void markUnequipped(String account, String item) throws SQLException {
+        update("""
+                INSERT OR IGNORE INTO unequipped_costumes(account_id,item_id)
+                SELECT account_id,item_id FROM account_items WHERE account_id=? AND item_id=?
+                """, account, item);
     }
 
     synchronized Assets assets(String account) {

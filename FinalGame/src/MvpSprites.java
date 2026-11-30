@@ -9,6 +9,8 @@ import java.nio.file.Path;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
 import javax.imageio.ImageIO;
 
 /** 소스 또는 패키지에 포함된 게임 에셋을 읽는다. */
@@ -29,9 +31,10 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
-    private volatile MvpBoogiSprites mintPlayer;
-    private java.util.concurrent.CompletableFuture<Void> mintPreparation;
+    private final Map<PlayerOutfit.Body, MvpBoogiSprites> outfitFrames = new ConcurrentHashMap<>();
+    private final Map<PlayerOutfit.Body, CompletableFuture<Void>> preparations = new HashMap<>();
     private final BufferedImage[] crowns = new BufferedImage[4];
+    private final BufferedImage[] goldenPaper = new BufferedImage[4];
     private final BossFrame bossIdle;
     private final BossFrame[] bossWalk;
     private final BossFrame[] bossHit;
@@ -45,6 +48,24 @@ final class MvpSprites {
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
         playerSprites = composed;
+        if (playerSprites != null) {
+            for (int i = 0; i < goldenPaper.length; i++) {
+                BufferedImage original = paper(i * 80_000_000L);
+                BufferedImage coloured = new BufferedImage(original.getWidth(), original.getHeight(), BufferedImage.TYPE_INT_ARGB);
+                for (int y = 0; y < original.getHeight(); y++) {
+                    for (int x = 0; x < original.getWidth(); x++) {
+                        int pixel = original.getRGB(x, y);
+                        coloured.setRGB(x, y, switch (pixel) {
+                            case 0xffffedd8 -> 0xffffb14b;
+                            case 0xff8b8996 -> 0xffcf7430;
+                            case 0xff545265, 0xff404d76 -> 0xff884521;
+                            default -> pixel;
+                        });
+                    }
+                }
+                goldenPaper[i] = coloured;
+            }
+        }
         try {
             BufferedImage sheet = MvpBoogiSprites.read("costumes/crown.png", 60, 9);
             for (int d = 0; d < crowns.length; d++) { crowns[d] = sheet.getSubimage(d * 15, 0, 15, 9); }
@@ -102,15 +123,13 @@ final class MvpSprites {
         return playerSprites == null ? null : playerSprites.frame(pose);
     }
 
-    synchronized java.util.concurrent.CompletableFuture<Void> prepare(PlayerOutfit outfit) {
-        if (!outfit.mintHoodie()) { return java.util.concurrent.CompletableFuture.completedFuture(null); }
-        if (mintPreparation == null) {
-            mintPreparation = java.util.concurrent.CompletableFuture.runAsync(() -> {
-                try { mintPlayer = MvpBoogiSprites.mintHoodie(); }
-                catch (IOException e) { logCostumeError(e); } // Keep the playable default if an installation is incomplete.
-            });
-        }
-        return mintPreparation;
+    synchronized CompletableFuture<Void> prepare(PlayerOutfit outfit) {
+        var body = outfit.body();
+        if (body.equals(PlayerOutfit.DEFAULT.body())) { return CompletableFuture.completedFuture(null); }
+        return preparations.computeIfAbsent(body, style -> CompletableFuture.runAsync(() -> {
+            try { outfitFrames.put(style, new MvpBoogiSprites(style)); }
+            catch (IOException e) { logCostumeError(e); }
+        }));
     }
 
     private static void logCostumeError(IOException error) {
@@ -118,18 +137,22 @@ final class MvpSprites {
     }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
-        MvpBoogiSprites mint = mintPlayer;
-        return outfit.mintHoodie() && mint != null ? mint.frame(pose) : player(pose);
+        MvpBoogiSprites prepared = outfitFrames.get(outfit.body());
+        return prepared == null ? player(pose) : prepared.frame(pose);
     }
 
     BufferedImage crown(MvpPlayerAnimation.Facing facing) { return crowns[facing.ordinal()]; }
 
     int composedPlayerFrames() {
         return (playerSprites == null ? 0 : playerSprites.composedFrames())
-                + (mintPlayer == null ? 0 : mintPlayer.composedFrames());
+                + outfitFrames.values().stream().mapToInt(MvpBoogiSprites::composedFrames).sum();
     }
 
     BufferedImage paper(long ageNanos) { return playerSprites == null ? null : playerSprites.projectileFrame(ageNanos); }
+
+    BufferedImage paper(long ageNanos, boolean golden) {
+        return golden ? goldenPaper[(int) (Math.max(0, ageNanos) / 80_000_000L % goldenPaper.length)] : paper(ageNanos);
+    }
 
     static String facingKey(GameSnapshot.Facing facing) { return facing.name().toLowerCase(Locale.ROOT); }
 

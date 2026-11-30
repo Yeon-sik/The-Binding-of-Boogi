@@ -16,11 +16,13 @@ import javax.swing.Timer;
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
-        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, SET_COSTUME, ACHIEVEMENTS }
+        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
-            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes, boolean wardrobe, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements, long matchGold) { }
+            LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes,
+            boolean wardrobe, boolean styles, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements,
+            boolean teamStats, long matchGold) { }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -47,8 +49,10 @@ final class RoomClientSession {
     private boolean chatEnabled;
     private MatchStore.Wardrobe costumes;
     private MatchStore.Achievements achievements;
+    private boolean teamStats;
     private long matchGold;
     private boolean wardrobe;
+    private boolean styles;
     private Map<String, PlayerOutfit> outfits = Map.of();
 
     private final String version;
@@ -62,7 +66,7 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, outfits, achievements, matchGold);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, styles, outfits, achievements, teamStats, matchGold);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -106,7 +110,9 @@ final class RoomClientSession {
         username = "";
         costumes = null;
         achievements = null;
+        teamStats = false;
         wardrobe = false;
+        styles = false;
         rooms = List.of();
         clearRoom();
         message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
@@ -125,20 +131,26 @@ final class RoomClientSession {
 
     void openShop() {
         requireEdt();
-        if (stage == Stage.ROOMS && pending == null) { begin(wardrobe ? Action.WARDROBE : Action.SHOP_VIEW, "", ""); }
+        if (stage == Stage.ROOMS && pending == null) {
+            begin(styles ? Action.WARDROBE_V2 : wardrobe ? Action.WARDROBE : Action.SHOP_VIEW, "", "");
+        }
     }
 
     void changeCostume(MatchStore.Item item) {
         requireEdt();
         if (stage != Stage.ROOMS || pending != null || !wardrobe || costumes == null) { return; }
-        if (!costumes.owns(item) && !canClaim(item, achievements)) { return; }
+        boolean owned = costumes.owns(item);
+        if ((!item.legacy() && !styles) || (!owned && !item.unlocked(achievements))) { return; }
         MatchStore.Change change = costumes.wears(item) ? MatchStore.Change.REMOVE
-                : item == MatchStore.Item.CROWN && !costumes.owns(item) ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
+                : !owned && item.goal != null ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
         begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
     }
 
-    static boolean canClaim(MatchStore.Item item, MatchStore.Achievements stats) {
-        return stats != null && (item == MatchStore.Item.HOODIE || stats.finalClears() >= 1);
+    void selectStyle(PlayerOutfit.Body body) {
+        requireEdt();
+        if (stage != Stage.ROOMS || pending != null || costumes == null || body.equals(costumes.equipped().body())) { return; }
+        if (styles) { begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + (body.greenShell() ? "1" : "0")); }
+        else if (body.hoodie() != PlayerOutfit.Hoodie.YELLOW) { changeCostume(MatchStore.Item.HOODIE); }
     }
 
     void refreshRooms() {
@@ -222,9 +234,9 @@ final class RoomClientSession {
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
             case LOGIN -> "로그인 중입니다…";
-            case ACHIEVEMENTS -> "계정 업적을 불러오는 중입니다…";
-            case WARDROBE, SHOP_VIEW -> "코스튬 착용 정보를 확인하는 중입니다…";
-            case SET_COSTUME -> "착용 정보를 갱신하는 중입니다…";
+            case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> "계정 업적을 불러오는 중입니다…";
+            case WARDROBE_V2, WARDROBE, SHOP_VIEW -> "코스튬 착용 정보를 확인하는 중입니다…";
+            case SET_COSTUME, SET_STYLE -> "착용 정보를 갱신하는 중입니다…";
             case LIST_ROOMS -> "방 목록을 불러오는 중입니다…";
             case CREATE_ROOM -> "방을 만드는 중입니다…";
             case JOIN_ROOM -> "방에 입장하는 중입니다…";
@@ -300,7 +312,7 @@ final class RoomClientSession {
                 for (String entry : fields[2].split(",", -1)) {
                     String[] pair = entry.split(":", -1);
                     RoomCodec.requireLength(pair, 2);
-                    if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1])) != null) { throw invalid(); }
+                    if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1], styles)) != null) { throw invalid(); }
                 }
                 if (!roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
                 outfits = Map.copyOf(roster);
@@ -329,8 +341,17 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.ACHIEVEMENTS_V2) {
+            begin(Action.ACHIEVEMENTS, pending.argument(), "");
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.ACHIEVEMENTS) {
             finishAchievements(pending.argument());
+            return;
+        }
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE_V2
+                && pending.argument().equals("login")) {
+            begin(Action.WARDROBE, "login", "");
             return;
         }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE
@@ -363,19 +384,20 @@ final class RoomClientSession {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
                 stage = Stage.ROOMS;
-                begin(Action.ACHIEVEMENTS, "login", "");
+                begin(Action.ACHIEVEMENTS_V2, "login", "");
             }
-            case ACHIEVEMENTS -> {
+            case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> {
+                teamStats = completed.action() == Action.ACHIEVEMENTS_V2;
                 String[] values = fields[3].split(",", -1);
-                RoomCodec.requireLength(values, 3);
+                RoomCodec.requireLength(values, teamStats ? 5 : 3);
                 achievements = new MatchStore.Achievements(Long.parseLong(values[0]), Long.parseLong(values[1]),
-                        Long.parseLong(values[2]));
+                        Long.parseLong(values[2]), teamStats ? Long.parseLong(values[3]) : 0,
+                        teamStats ? Long.parseLong(values[4]) : 0);
                 finishAchievements(completed.argument());
             }
-            case WARDROBE, SET_COSTUME -> {
-                String[] values = fields[3].split(",", -1);
-                RoomCodec.requireLength(values, 3);
-                costumes = new MatchStore.Wardrobe(RoomCodec.outfit(values[1]), RoomCodec.outfit(values[2]));
+            case WARDROBE_V2, WARDROBE, SET_COSTUME, SET_STYLE -> {
+                styles |= completed.action() == Action.WARDROBE_V2;
+                costumes = RoomCodec.wardrobe(fields[3], styles);
                 wardrobe = true;
                 if (completed.argument().equals("login")) { refreshRooms(); }
                 else if (completed.action() == Action.SET_COSTUME && !costumes.owns(MatchStore.Item.valueOf(completed.argument()))) {
@@ -413,7 +435,7 @@ final class RoomClientSession {
             case LEAVE_ROOM -> {
                 clearRoom();
                 stage = Stage.ROOMS;
-                begin(Action.ACHIEVEMENTS, "", "");
+                begin(teamStats ? Action.ACHIEVEMENTS_V2 : Action.ACHIEVEMENTS, "", "");
             }
             case SYNC_REQUEST -> {
                 if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
@@ -427,7 +449,7 @@ final class RoomClientSession {
 
     private void finishAchievements(String source) {
         pending = null;
-        if (source.equals("login")) { begin(Action.WARDROBE, "login", ""); }
+        if (source.equals("login")) { begin(Action.WARDROBE_V2, "login", ""); }
         else { refreshRooms(); }
     }
 
