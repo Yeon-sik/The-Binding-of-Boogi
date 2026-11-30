@@ -33,6 +33,7 @@ public final class SettlementTest {
         if (args.length == 2) { crash(work, args[1]); return; }
         persistence(work.resolve("store.db"));
         legacyRecovery(work.resolve("legacy.db"));
+        achievementMigration(work.resolve("achievement-migration.db"));
         ownership(work);
         recovery(work);
         startupRecovery(work.resolve("main-recovery"));
@@ -83,6 +84,23 @@ public final class SettlementTest {
                     "historical account balance is untouched during recovery");
         }
         System.out.println("[PASS] v6 durable checkpoint migrates and recovers on v7 exactly once");
+    }
+
+    private static void achievementMigration(Path database) throws Exception {
+        seed(database);
+        sql(database, """
+                CREATE TABLE account_achievements (
+                    account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
+                    stage_entries INTEGER NOT NULL, monster_kills INTEGER NOT NULL, final_clears INTEGER NOT NULL
+                ) STRICT
+                """);
+        sql(database, "INSERT INTO account_achievements VALUES ('" + ACCOUNT_A + "',4,7,2)");
+        try (var store = new SqliteMatchStore(database); var reopened = new SqliteMatchStore(database)) {
+            var expected = new MatchStore.Achievements(4, 7, 2, 0, 0);
+            check(store.achievements(ACCOUNT_A).equals(expected) && reopened.achievements(ACCOUNT_A).equals(expected),
+                    "legacy achievements preserve personal counts when team fields are added");
+        }
+        System.out.println("[PASS] achievement migration preserves legacy counters");
     }
 
     private static void seed(Path database) throws Exception {
@@ -243,7 +261,8 @@ public final class SettlementTest {
                 try (Client a = new Client(server); Client b = new Client(server)) {
                     a.login("network_one"); b.login("network_two");
                     check(a.request("BUY_CROWN", "").equals("0,0"), "crown requires a final clear");
-                    check(b.request("ACHIEVEMENTS", "").equals("0,0,0"), "new account starts without achievements");
+                    check(b.request("ACHIEVEMENTS", "").equals("0,0,0"), "legacy account query keeps its format");
+                    check(b.request("ACHIEVEMENTS_V2", "").equals("0,0,0,0,0"), "new account starts without achievements");
                     check(b.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,01,01"), "new account can select mint for free");
                     check(b.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,01,00"), "new account can switch to base colour");
                     a.request("JOIN_ROOM", "|R1"); b.request("JOIN_ROOM", "|R1");

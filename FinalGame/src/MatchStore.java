@@ -30,10 +30,35 @@ interface MatchStore {
         boolean wears(Item item) { return item == Item.CROWN ? equipped.crown() : equipped.mintHoodie(); }
     }
 
-    record Achievements(long stageEntries, long monsterKills, long finalClears) {
+    enum Goal {
+        FINAL_CLEAR("최종 클리어", 1), STAGE_ENTRIES("스테이지 진입", 5),
+        TEAM_KILLS("몬스터 처치 · 팀", 10), TEAM_ROOMS("방 이동 · 팀", 15);
+
+        final String label;
+        final int target;
+        Goal(String label, int target) { this.label = label; this.target = target; }
+
+        long count(Achievements stats) {
+            return switch (this) {
+                case FINAL_CLEAR -> stats.finalClears();
+                case STAGE_ENTRIES -> stats.stageEntries();
+                case TEAM_KILLS -> stats.teamKills();
+                case TEAM_ROOMS -> stats.teamRoomMoves();
+            };
+        }
+
+        boolean team() { return this == TEAM_KILLS || this == TEAM_ROOMS; }
+    }
+
+    record Achievements(long stageEntries, long monsterKills, long finalClears, long teamKills, long teamRoomMoves) {
         static final Achievements EMPTY = new Achievements(0, 0, 0);
+
+        Achievements(long stageEntries, long monsterKills, long finalClears) {
+            this(stageEntries, monsterKills, finalClears, 0, 0);
+        }
+
         public Achievements {
-            if (stageEntries < 0 || monsterKills < 0 || finalClears < 0) {
+            if (stageEntries < 0 || monsterKills < 0 || finalClears < 0 || teamKills < 0 || teamRoomMoves < 0) {
                 throw new IllegalArgumentException("Invalid achievement count");
             }
         }

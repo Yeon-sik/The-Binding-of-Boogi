@@ -153,8 +153,9 @@ public final class RoomService<S> {
                 try {
                     MatchStore.Achievements stats = matchStore.achievements(session.account);
                     session.matchGoldAware = true;
-                    session.result(requestStats.id(), "OK",
-                            stats.stageEntries() + "," + stats.monsterKills() + "," + stats.finalClears());
+                    String counts = stats.stageEntries() + "," + stats.monsterKills() + "," + stats.finalClears();
+                    if (requestStats.team()) { counts += "," + stats.teamKills() + "," + stats.teamRoomMoves(); }
+                    session.result(requestStats.id(), "OK", counts);
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Account achievements read failed", e);
                     session.result(requestStats.id(), "INTERNAL_ERROR");

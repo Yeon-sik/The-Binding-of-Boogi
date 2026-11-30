@@ -32,7 +32,7 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
-    record Achievements(long id) implements Request { }
+    record Achievements(long id, boolean team) implements Request { }
     record Shop(long id, boolean wardrobe, boolean styles, MatchStore.Item item, MatchStore.Change change) implements Request { }
     record SelectStyle(long id, PlayerOutfit.Body body) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
@@ -64,7 +64,10 @@ final class RoomCodec {
                 requireLength(f, 2);
                 yield new Shop(id, false, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
             }
-            case "ACHIEVEMENTS" -> { requireLength(f, 2); yield new Achievements(id); }
+            case "ACHIEVEMENTS", "ACHIEVEMENTS_V2" -> {
+                requireLength(f, 2);
+                yield new Achievements(id, f[0].equals("ACHIEVEMENTS_V2"));
+            }
             case "WARDROBE", "WARDROBE_V2" -> {
                 requireLength(f, 2);
                 yield new Shop(id, true, f[0].equals("WARDROBE_V2"), null, null);

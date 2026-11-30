@@ -94,9 +94,15 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
                     stage_entries INTEGER NOT NULL CHECK(stage_entries >= 0),
                     monster_kills INTEGER NOT NULL CHECK(monster_kills >= 0),
-                    final_clears INTEGER NOT NULL CHECK(final_clears >= 0)
+                    final_clears INTEGER NOT NULL CHECK(final_clears >= 0),
+                    team_kills INTEGER NOT NULL DEFAULT 0 CHECK(team_kills >= 0),
+                    team_room_moves INTEGER NOT NULL DEFAULT 0 CHECK(team_room_moves >= 0)
                 ) STRICT
                 """);
+        transaction(() -> {
+            addAchievementColumn("team_kills");
+            addAchievementColumn("team_room_moves");
+        });
         // Existing purchased items were automatically equipped. A row records an explicit removal.
         execute("""
                 CREATE TABLE IF NOT EXISTS unequipped_costumes (
@@ -111,6 +117,14 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 END
                 """);
         execute("INSERT INTO account_assets(account_id) SELECT account_id FROM accounts WHERE account_id NOT IN (SELECT account_id FROM account_assets)");
+    }
+
+    private void addAchievementColumn(String column) throws SQLException {
+        try (var query = statement("SELECT name FROM pragma_table_info('account_achievements') WHERE name=?", column);
+                var row = query.executeQuery()) {
+            if (row.next()) { return; }
+        }
+        execute("ALTER TABLE account_achievements ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0 CHECK(" + column + " >= 0)");
     }
 
     @Override public synchronized void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
@@ -233,6 +247,10 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 default -> { }
             }
         }
+        long teamKills = killsByPlayer.values().stream().mapToLong(Long::longValue).sum();
+        GameSnapshot.RoomVisit current = checkpoint.game().roomVisit();
+        // The visit number advances on every doorway traversal and on the first room of each stage.
+        long teamRoomMoves = current == null ? 0 : Math.max(0, current.number() - stageEntries);
         int finalClear = outcome.equals("CLEARED") ? 1 : 0;
         long now = System.currentTimeMillis();
         for (var player : players.entrySet()) {
@@ -255,12 +273,15 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     match, account, 0, playMillis, RewardGrant.encodeItems(items), now);
             update("UPDATE account_assets SET play_millis=? WHERE account_id=?", time, account);
             update("""
-                    INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears) VALUES (?,?,?,?)
+                    INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears,team_kills,team_room_moves)
+                    VALUES (?,?,?,?,?,?)
                     ON CONFLICT(account_id) DO UPDATE SET
                         stage_entries=stage_entries+excluded.stage_entries,
                         monster_kills=monster_kills+excluded.monster_kills,
-                        final_clears=final_clears+excluded.final_clears
-                    """, account, stageEntries, killsByPlayer.getOrDefault(player.getKey(), 0L), finalClear);
+                        final_clears=final_clears+excluded.final_clears,
+                        team_kills=team_kills+excluded.team_kills,
+                        team_room_moves=team_room_moves+excluded.team_room_moves
+                    """, account, stageEntries, killsByPlayer.getOrDefault(player.getKey(), 0L), finalClear, teamKills, teamRoomMoves);
             for (var item : items.entrySet()) {
                 long quantity = Math.addExact(before.items().getOrDefault(item.getKey(), 0L), item.getValue());
                 update("""
@@ -274,9 +295,9 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
 
     @Override public synchronized Achievements achievements(String account) {
         try (var query = statement("""
-                SELECT stage_entries,monster_kills,final_clears FROM account_achievements WHERE account_id=?
+                SELECT stage_entries,monster_kills,final_clears,team_kills,team_room_moves FROM account_achievements WHERE account_id=?
                 """, account); var row = query.executeQuery()) {
-            return row.next() ? new Achievements(row.getLong(1), row.getLong(2), row.getLong(3)) : Achievements.EMPTY;
+            return row.next() ? new Achievements(row.getLong(1), row.getLong(2), row.getLong(3), row.getLong(4), row.getLong(5)) : Achievements.EMPTY;
         } catch (SQLException e) { throw storageFailure(e); }
     }
 

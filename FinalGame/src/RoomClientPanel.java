@@ -50,7 +50,7 @@ public final class RoomClientPanel extends JPanel {
     private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
     private static final long FADE_IN_NANOS = 850_000_000L;
 
-    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, SHOP, GAME }
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, SHOP, ACHIEVEMENTS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
 
@@ -94,6 +94,9 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton basicShell = button("기본", "shellBasic", false, null);
     private final RoomMenuArt.MenuButton greenShell = button("초록", "shellGreen", false, null);
     private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", true, null);
+    private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", false, null);
+    private final RoomMenuArt.MenuButton wardrobeTab = button("치장", "wardrobeTab", false, null);
+    private final JLabel[] goalCounts = new JLabel[MatchStore.Goal.values().length];
     private final CostumePreview costumePreview;
     private transient PlayerOutfit.Body draftStyle;
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
@@ -161,6 +164,7 @@ public final class RoomClientPanel extends JPanel {
         content.add(roomsPage(), Page.ROOMS.name());
         content.add(lobbyPage(), Page.LOBBY.name());
         content.add(shopPage(), Page.SHOP.name());
+        content.add(achievementsPage(), Page.ACHIEVEMENTS.name());
         content.add(settingsPage(), Page.SETTINGS.name());
         if (gameScreen != null) { content.add(gamePage(gameScreen), Page.GAME.name()); }
         add(content, BorderLayout.CENTER);
@@ -176,6 +180,8 @@ public final class RoomClientPanel extends JPanel {
                 session.openShop();
             }
         });
+        achievementsTab.addActionListener(event -> showPage(Page.ACHIEVEMENTS));
+        wardrobeTab.addActionListener(event -> showPage(Page.SHOP));
         buyCrown.addActionListener(event -> session.changeCostume(MatchStore.Item.CROWN));
         basicHoodie.addActionListener(event -> previewHoodie(PlayerOutfit.Hoodie.BASIC));
         mintHoodie.addActionListener(event -> previewHoodie(PlayerOutfit.Hoodie.MINT));
@@ -247,7 +253,8 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage shopPage() {
         var page = paperPage(RoomMenuArt.Decorations.WARDROBE);
-        page.place(title("치장"), 73, 106, 146, 20);
+        page.place(title("치장"), 73, 106, 88, 20);
+        page.place(achievementsTab, 169, 107, 52, 19);
         page.place(shopColor, 73, 130, 146, 13);
         page.place(label("상의 색상", 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, 147, 98, 14);
         page.place(basicHoodie, 72, 163, 47, 21);
@@ -262,6 +269,22 @@ public final class RoomClientPanel extends JPanel {
         page.place(backButton("shopBack"), 73, 234, 55, 21);
         page.place(applyStyle, 163, 234, 58, 21);
         page.place(costumePreview, 339, 169, 184, 106);
+        return page;
+    }
+
+    private RoomMenuArt.PaperPage achievementsPage() {
+        var page = paperPage(RoomMenuArt.Decorations.NONE);
+        page.place(title("업적"), 73, 106, 88, 20);
+        page.place(wardrobeTab, 169, 107, 52, 19);
+        for (var goal : MatchStore.Goal.values()) {
+            int row = 134 + goal.ordinal() * 24;
+            page.place(label(goal.label, 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, row, 94, 13);
+            JLabel count = label("", 9, RoomMenuArt.INK, SwingConstants.LEFT);
+            count.setName("goal-" + goal.name());
+            goalCounts[goal.ordinal()] = count;
+            page.place(count, 73, row + 12, 80, 11);
+        }
+        page.place(backButton("achievementsBack"), 73, 234, 55, 21);
         return page;
     }
 
@@ -406,7 +429,11 @@ public final class RoomClientPanel extends JPanel {
         activePage = page;
         pages.show(content, page.name());
         updateAnimation();
-        if (current != null) { renderStatus(current); }
+        if (current != null) {
+            renderStatus(current);
+            if (page == Page.SHOP) { renderWardrobe(current); }
+            if (page == Page.ACHIEVEMENTS) { renderAchievements(current); }
+        }
         SwingUtilities.invokeLater(() -> {
             if (activePage != page) { return; }
             switch (page) {
@@ -420,6 +447,8 @@ public final class RoomClientPanel extends JPanel {
                 case ROOMS -> searchField.requestFocusInWindow();
                 case LOBBY -> readyButton.requestFocusInWindow();
                 case SETTINGS -> settingsDisconnect.requestFocusInWindow();
+                case SHOP -> achievementsTab.requestFocusInWindow();
+                case ACHIEVEMENTS -> wardrobeTab.requestFocusInWindow();
                 case GAME -> focusActiveGame();
             }
         });
@@ -546,13 +575,16 @@ public final class RoomClientPanel extends JPanel {
         boolean matchGoldChanged = current == null || current.matchGold() != view.matchGold();
         current = view;
         MatchStore.Achievements stats = view.achievements();
-        achievements.setText(stats == null ? "" : "업적   스테이지 진입 " + stats.stageEntries()
-                + "  ·  몬스터 처치 " + stats.monsterKills() + "  ·  최종 클리어 " + stats.finalClears());
+        achievements.setText(stats == null ? "" : "업적  ·  진입 " + stats.stageEntries()
+                + (view.teamStats() ? "  ·  팀 처치 " + stats.teamKills() + "  ·  방 이동 " + stats.teamRoomMoves()
+                        : "  ·  처치 " + stats.monsterKills())
+                + "  ·  클리어 " + stats.finalClears());
         boolean idle = !view.busy();
         MatchStore.Wardrobe costumes = view.costumes();
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && costumes != null);
         shopButton.setEnabled(idle);
         if (activePage == Page.SHOP) { renderWardrobe(view); }
+        if (activePage == Page.ACHIEVEMENTS) { renderAchievements(view); }
         if (gameScreen != null && costumes != null && !costumes.equipped().equals(previousOutfit)) {
             gameScreen.prepareOutfit(costumes.equipped());
         }
@@ -728,6 +760,14 @@ public final class RoomClientPanel extends JPanel {
         boolean crownAvailable = costumes.crownOwned() || RoomClientSession.canClaim(MatchStore.Item.CROWN, view.achievements());
         buyCrown.setEnabled(editable && crownAvailable);
         buyCrown.setText(costumes.crownOwned() ? (equipped.crown() ? "해제" : "착용") : crownAvailable ? "해금" : "잠김");
+    }
+
+    private void renderAchievements(RoomClientSession.View view) {
+        for (var goal : MatchStore.Goal.values()) {
+            MatchStore.Achievements stats = view.achievements();
+            String count = stats == null || goal.team() && !view.teamStats() ? "—" : Long.toString(goal.count(stats));
+            goalCounts[goal.ordinal()].setText(count + " / " + goal.target + "회");
+        }
     }
 
     private void updateGameScreen(RoomClientSession.View view) {

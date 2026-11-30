@@ -102,6 +102,10 @@ public final class RoomClientAcceptanceTest {
                     b.click("shop");
                     await("new account wardrobe loads", () -> !b.view().busy());
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
+                    b.click("achievementsTab");
+                    check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10회")
+                            && ((JLabel) find(b.panel, "goal-TEAM_ROOMS")).getText().equals("0 / 15회")), "team achievement rows are visible");
+                    b.click("wardrobeTab");
                     b.click("hoodieMint");
                     await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
                     check(b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC,
