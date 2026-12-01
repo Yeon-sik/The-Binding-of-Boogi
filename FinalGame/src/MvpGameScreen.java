@@ -261,7 +261,7 @@ public final class MvpGameScreen implements GameScreen {
         updateControls();
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
-        presentation.accept(next.game(), now);
+        presentation.accept(next.game(), now, dungeon == null ? MvpRoomTemplate.OPEN : dungeon.currentRoom().template());
         renderer.accept(next.game(), self, now);
         updateLabels();
         if (!timer.isRunning()) { canvas.repaint(); }
