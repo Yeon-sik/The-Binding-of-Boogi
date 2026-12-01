@@ -219,6 +219,16 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     }
 }
 
+function Invoke-GameLauncherCompile {
+    param([string]$JdkHome, [string]$ProjectRoot, [string]$ClientClassPath, [string]$OutputPath)
+    New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
+    $sources = (Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'launcher') -Filter '*.java').FullName
+    & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -cp $ClientClassPath -d $OutputPath @sources
+    if ($LASTEXITCODE -ne 0) { throw 'Development launcher compilation failed.' }
+    $fontRoot = New-Item -ItemType Directory -Path (Join-Path $OutputPath 'assets/fonts') -Force
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets/fonts/galmuri') -Destination $fontRoot.FullName -Recurse -Force
+}
+
 function New-GameJar {
     param([string]$JdkHome, [string]$ClassesPath, [string]$JarPath)
     & (Join-Path $JdkHome 'bin/jar.exe') --create --file $JarPath -C $ClassesPath .

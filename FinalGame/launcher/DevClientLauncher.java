@@ -1,37 +1,66 @@
 import java.io.IOException;
 import java.io.OutputStream;
+import java.awt.EventQueue;
+import java.awt.event.WindowAdapter;
+import java.awt.event.WindowEvent;
 import java.nio.channels.FileChannel;
 import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
+import java.nio.file.AccessDeniedException;
+import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
 import java.security.DigestInputStream;
 import java.security.MessageDigest;
-import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Locale;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
-import javax.swing.JOptionPane;
+import java.util.zip.ZipException;
+import java.util.function.BiConsumer;
 
 /** Windows test launcher. The bundled client can start even when GitHub is unavailable. */
 public final class DevClientLauncher {
     private static final String JAR = "network-game.jar";
     private static final String MANIFEST = "client-build.properties";
-    private static final String REPOSITORY = "github.com/Yeon-sik/Network-Game";
+    private static final String REPOSITORY = "Yeon-sik/Network-Game";
     private static final String ARTIFACT = "game-client";
-    private static final List<String> CONNECTION_PROPERTIES = List.of(
-            "networkgame.host", "networkgame.port", "networkgame.fingerprint");
-
     private DevClientLauncher() {}
+
+    enum Step {
+        CHECK("최신 버전 확인"), DOWNLOAD("다운로드"), VERIFY("파일 검증"), START("게임 시작");
+
+        final String label;
+        Step(String label) { this.label = label; }
+    }
+
+    static final class Progress {
+        private final BiConsumer<Step, String> display;
+        private Step step = Step.CHECK;
+        private long lastErrorAt;
+
+        Progress(BiConsumer<Step, String> display) { this.display = display; }
+
+        void begin(Step next) {
+            step = next;
+            display.accept(step, null);
+        }
+
+        void problem(String reason) {
+            display.accept(step, reason);
+            lastErrorAt = System.nanoTime();
+        }
+    }
 
     record Build(String runId, String commit) {
         Build {
             if (!runId.matches("[1-9][0-9]*") || !commit.matches("[a-f0-9]{40}")) {
-                throw new IllegalArgumentException("Invalid GitHub Actions build metadata");
+                throw new IllegalArgumentException("GitHub가 보낸 빌드 번호나 커밋 값이 올바르지 않습니다.");
             }
         }
     }
@@ -42,64 +71,83 @@ public final class DevClientLauncher {
     }
 
     public static void main(String[] args) {
+        if (List.of(args).contains("--console")) { run(args, null); return; }
+        EventQueue.invokeLater(() -> {
+            var screen = new LauncherScreen();
+            var window = screen.open();
+            var worker = new Thread(() -> run(args, screen), "client-update");
+            window.addWindowListener(new WindowAdapter() {
+                @Override public void windowClosing(WindowEvent event) { worker.interrupt(); }
+            });
+            worker.start();
+        });
+    }
+
+    private static void run(String[] args, LauncherScreen screen) {
+        var progress = new Progress((step, error) -> {
+            if (screen != null) { EventQueue.invokeLater(() -> screen.showStep(step, error)); }
+        });
+        Path cache = null;
         try {
             Path launcher = Path.of(DevClientLauncher.class.getProtectionDomain().getCodeSource().getLocation().toURI());
             Path bundled = launcher.getParent().resolve("client-base").resolve(JAR);
             String localAppData = System.getenv("LOCALAPPDATA");
-            Path cache = (localAppData == null ? Path.of(System.getProperty("user.home")) : Path.of(localAppData))
+            cache = (localAppData == null ? Path.of(System.getProperty("user.home")) : Path.of(localAppData))
                     .resolve("NetworkGame").resolve("dev-client");
-            Path client = selectClient(cache, bundled, new GitHubBuilds(cache));
-            List<String> command = new ArrayList<>();
-            command.add(Path.of(System.getProperty("java.home"), "bin", "javaw.exe").toString());
-            command.add("-Dfile.encoding=UTF-8");
-            command.add("-Xmx256m");
-            for (String property : CONNECTION_PROPERTIES) {
-                String value = System.getProperty(property);
-                if (value != null) { command.add("-D" + property + "=" + value); }
+            Path client = selectClient(cache, bundled, new GitHubBuilds(cache), progress);
+            progress.begin(Step.START);
+            if (screen != null && progress.lastErrorAt != 0) {
+                TimeUnit.NANOSECONDS.sleep(TimeUnit.SECONDS.toNanos(3) - (System.nanoTime() - progress.lastErrorAt));
             }
-            command.addAll(List.of("-cp", client.toString(), "GameClient"));
-            command.addAll(List.of(args));
-            new ProcessBuilder(command).directory(launcher.getParent().toFile()).start();
+            GameLaunch.start(launcher, client, args, screen == null ? null : screen.windowBounds());
+            if (screen != null) { EventQueue.invokeLater(screen::close); }
+        } catch (InterruptedException cancelled) {
+            Thread.currentThread().interrupt();
         } catch (Exception failure) {
-            JOptionPane.showMessageDialog(null, "게임을 시작할 수 없습니다.\n" + failure.getMessage(),
-                    "Network Game 개발용 런처", JOptionPane.ERROR_MESSAGE);
-            System.exit(1);
+            String message = reason(failure);
+            if (cache != null) { writeStatus(cache, progress.step.label + " 오류 · " + message); }
+            if (screen == null) { System.err.println(message); System.exit(1); }
+            else { EventQueue.invokeLater(() -> screen.failed(progress.step, message)); }
         }
     }
 
-    static Path selectClient(Path cache, Path bundled, BuildSource source) {
+    static Path selectClient(Path cache, Path bundled, BuildSource source, Progress progress) throws InterruptedException {
+        progress.begin(Step.CHECK);
         Path current = cache.resolve("current");
-        Path installed = installedClient(cache, current);
         try {
             Files.createDirectories(cache);
             try (var channel = FileChannel.open(cache.resolve("update.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.tryLock()) {
-                if (lock == null) { return installed == null ? bundled : installed; }
-                installed = installedClient(cache, current);
-                Build latest = source.latest();
-                if (installed != null && installed.getParent().getFileName().toString().startsWith(latest.commit() + "-")) {
-                    writeStatus(cache, "Running GitHub Actions build " + latest.commit());
-                    return installed;
+                if (lock == null) {
+                    progress.begin(Step.VERIFY);
+                    return localClient(cache, bundled, progress, null);
                 }
-                Path version = install(cache, current, source, latest);
+                Build latest = source.latest();
+                Path installed = currentVersion(cache);
+                if (installed != null && installed.getFileName().toString().startsWith(latest.commit() + "-")) {
+                    progress.begin(Step.VERIFY);
+                    try {
+                        Path jar = verifiedJar(installed, latest.commit());
+                        writeStatus(cache, "Running GitHub Actions build " + latest.commit());
+                        return jar;
+                    } catch (IOException | IllegalArgumentException damage) {
+                        progress.problem("저장된 버전을 다시 받습니다. " + reason(damage));
+                    }
+                }
+                Path version = install(cache, current, source, latest, progress);
                 writeStatus(cache, "Running GitHub Actions build " + latest.commit());
                 return version;
             }
         } catch (IOException | IllegalArgumentException failure) {
-            writeStatus(cache, "Using the previous or bundled client. " + failure.getMessage());
-        } catch (InterruptedException failure) {
-            Thread.currentThread().interrupt();
-            writeStatus(cache, "Update interrupted. Using the previous or bundled client.");
+            return localClient(cache, bundled, progress, reason(failure));
         }
-        return installed == null ? bundled : installed;
     }
 
-    private static Path installedClient(Path cache, Path current) {
+    private static Path currentVersion(Path cache) {
         try {
-            String folder = Files.readString(current).strip();
+            String folder = Files.readString(cache.resolve("current")).strip();
             if (folder.matches("[a-f0-9]{40}-[a-f0-9-]{36}")) {
-                Path version = cache.resolve(folder);
-                return verifiedJar(version, folder.substring(0, 40));
+                return cache.resolve(folder);
             }
         } catch (IOException | IllegalArgumentException failure) {
             // An incomplete or damaged cache can be rebuilt from GitHub.
@@ -107,11 +155,30 @@ public final class DevClientLauncher {
         return null;
     }
 
-    private static Path install(Path cache, Path current, BuildSource source, Build build)
+    private static Path localClient(Path cache, Path bundled, Progress progress, String problem) {
+        Path version = currentVersion(cache);
+        Path client = bundled;
+        if (version != null) {
+            try { client = verifiedJar(version, version.getFileName().toString().substring(0, 40)); }
+            catch (IOException | IllegalArgumentException damage) {
+                problem = (problem == null ? "" : problem + " ") + "저장된 버전 검증 실패. " + reason(damage);
+            }
+        }
+        if (problem != null) {
+            String message = problem + (client.equals(bundled) ? " 동봉 버전으로 시작합니다." : " 저장된 버전으로 시작합니다.");
+            progress.problem(message);
+            writeStatus(cache, progress.step.label + " 오류 · " + message);
+        }
+        return client;
+    }
+
+    private static Path install(Path cache, Path current, BuildSource source, Build build, Progress progress)
             throws IOException, InterruptedException {
+        progress.begin(Step.DOWNLOAD);
         Path download = Files.createTempDirectory(cache, "download-");
         try {
             source.download(build, download);
+            progress.begin(Step.VERIFY);
             verifiedJar(download, build.commit());
             String folder = build.commit() + "-" + UUID.randomUUID();
             Path version = Files.move(download, cache.resolve(folder));
@@ -137,22 +204,31 @@ public final class DevClientLauncher {
     private static Path verifiedJar(Path directory, String commit) throws IOException {
         Properties manifest = new Properties();
         try (var input = Files.newInputStream(directory.resolve(MANIFEST))) { manifest.load(input); }
-        if (!commit.equals(manifest.getProperty("commit"))) { throw new IOException("The build commit does not match GitHub Actions."); }
+        if (!commit.equals(manifest.getProperty("commit"))) { throw new IOException("파일에 기록된 빌드 버전이 GitHub 버전과 다릅니다."); }
 
         Path jar = directory.resolve(JAR);
         try (var input = new DigestInputStream(Files.newInputStream(jar), MessageDigest.getInstance("SHA-256"))) {
             // The manifest and JAR come from the authenticated workflow artifact.
             input.transferTo(OutputStream.nullOutputStream());
             if (!HexFormat.of().formatHex(input.getMessageDigest().digest()).equals(manifest.getProperty("sha256"))) {
-                throw new IOException("The client JAR checksum does not match the build manifest.");
+                throw new IOException("게임 파일의 SHA-256 값이 배포본과 다릅니다.");
             }
         } catch (java.security.NoSuchAlgorithmException failure) {
             throw new IllegalStateException(failure);
         }
         try (JarFile archive = new JarFile(jar.toFile())) {
-            if (archive.getJarEntry("GameClient.class") == null) { throw new IOException("The JAR is missing its client entry point."); }
+            if (archive.getJarEntry("GameClient.class") == null) { throw new IOException("게임 파일에 GameClient 실행 클래스가 없습니다."); }
         }
         return jar;
+    }
+
+    static String reason(Exception failure) {
+        if (failure instanceof NoSuchFileException missing) {
+            return "필요한 파일이 없습니다 (" + Path.of(missing.getFile()).getFileName() + ").";
+        }
+        if (failure instanceof AccessDeniedException) { return "게임 파일을 읽거나 저장할 권한이 없습니다."; }
+        if (failure instanceof ZipException) { return "게임 파일의 압축 구조가 손상되었습니다."; }
+        return failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
     }
 
     private static void writeStatus(Path cache, String message) {
@@ -162,42 +238,70 @@ public final class DevClientLauncher {
 
     private record GitHubBuilds(Path cache) implements BuildSource {
         @Override public Build latest() throws IOException, InterruptedException {
-            String result = run(10, "run", "list", "--workflow", "client-dev.yml", "--branch", "main",
-                    "--event", "push", "--status", "success", "--limit", "1", "--json", "databaseId,headSha",
-                    "--jq", ".[0] | select(. != null) | [.databaseId, .headSha] | @tsv").strip();
-            if (result.isEmpty()) { throw new IOException("No successful main build is available yet."); }
+            String result = run(45, "api", "--hostname", "github.com",
+                    "repos/" + REPOSITORY + "/actions/workflows/client-dev.yml/runs?branch=main&event=push&status=success&per_page=1",
+                    "--jq", ".workflow_runs[0] | select(. != null) | [.id, .head_sha] | @tsv").strip();
+            if (result.isEmpty()) { throw new IOException("GitHub에 성공한 main 빌드가 없습니다."); }
             String[] fields = result.split("\\s+");
-            if (fields.length != 2) { throw new IOException("Unexpected GitHub Actions build metadata."); }
+            if (fields.length != 2) { throw new IOException("GitHub 응답에서 빌드 번호와 커밋을 읽을 수 없습니다."); }
             return new Build(fields[0], fields[1]);
         }
 
         @Override public void download(Build build, Path destination) throws IOException, InterruptedException {
-            run(45, "run", "download", build.runId(), "--name", ARTIFACT, "--dir", destination.toString());
+            run(90, "run", "download", build.runId(), "--name", ARTIFACT, "--dir", destination.toString(),
+                    "--repo", "github.com/" + REPOSITORY);
         }
 
         private String run(int timeoutSeconds, String... arguments) throws IOException, InterruptedException {
             Path output = Files.createTempFile(cache, "gh-", ".txt");
+            Path errors = output.resolveSibling(output.getFileName() + ".err");
             try {
                 List<String> command = new ArrayList<>(List.of("gh.exe"));
                 command.addAll(List.of(arguments));
-                command.addAll(List.of("--repo", REPOSITORY));
                 ProcessBuilder builder = new ProcessBuilder(command).redirectOutput(output.toFile())
-                        .redirectError(ProcessBuilder.Redirect.DISCARD);
+                        .redirectError(errors.toFile());
                 builder.environment().put("GH_PROMPT_DISABLED", "1");
                 builder.environment().put("GH_NO_UPDATE_NOTIFIER", "1");
-                Process process = builder.start();
+                Process process;
+                try { process = builder.start(); }
+                catch (IOException failure) {
+                    throw new IOException("GitHub CLI(gh.exe)를 실행할 수 없습니다. 설치와 실행 경로를 확인하세요.", failure);
+                }
                 try {
-                    if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) { throw new IOException("GitHub CLI timed out."); }
+                    if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
+                        throw new IOException("GitHub 응답이 " + timeoutSeconds + "초 안에 도착하지 않았습니다.");
+                    }
                     if (process.exitValue() != 0) {
-                        throw new IOException("GitHub CLI could not retrieve the build. Check gh auth status and repository access.");
+                        throw new IOException(githubError(process.exitValue(), Files.readString(errors)));
                     }
                     return Files.readString(output);
                 } finally {
-                    if (process.isAlive()) { process.destroyForcibly(); }
+                    if (process.isAlive()) { process.destroyForcibly().waitFor(); }
                 }
             } finally {
                 Files.deleteIfExists(output);
+                Files.deleteIfExists(errors);
             }
         }
+    }
+
+    static String githubError(int code, String diagnostic) {
+        String lower = diagnostic.toLowerCase(Locale.ROOT);
+        if (code == 4 || lower.contains("gh auth login") || lower.contains("bad credentials") || lower.contains("http 401")) {
+            return "GitHub 로그인이 필요합니다. gh auth login으로 로그인하세요.";
+        }
+        if (lower.contains("rate limit")) { return "GitHub API 요청 한도에 도달했습니다."; }
+        if (lower.contains("http 403") || lower.contains("forbidden")) { return "GitHub가 저장소 읽기 권한을 거부했습니다."; }
+        if (lower.contains("http 404")) { return "GitHub에서 저장소나 빌드를 찾을 수 없습니다. 저장소 읽기 권한을 확인하세요."; }
+        if (lower.contains("no artifacts") || lower.contains("artifact") && lower.contains("expired")) {
+            return "이 빌드의 다운로드 파일이 없거나 보관 기간이 끝났습니다.";
+        }
+        if (lower.contains("no such host") || lower.contains("could not resolve") || lower.contains("error connecting")
+                || lower.contains("connection refused") || lower.contains("dial tcp") || lower.contains("timed out")) {
+            return "GitHub 서버에 연결할 수 없습니다. 네트워크 연결을 확인하세요.";
+        }
+        String detail = diagnostic.lines().map(String::strip).filter(line -> !line.isEmpty()).findFirst().orElse("");
+        if (detail.length() > 160) { detail = detail.substring(0, 157) + "…"; }
+        return "GitHub CLI 종료 코드 " + code + (detail.isEmpty() ? "." : " · " + detail);
     }
 }

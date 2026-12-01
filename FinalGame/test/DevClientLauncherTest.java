@@ -3,6 +3,12 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.util.HexFormat;
+import java.util.ArrayList;
+import java.util.List;
+import java.awt.Color;
+import java.awt.image.BufferedImage;
+import javax.imageio.ImageIO;
+import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
 public final class DevClientLauncherTest {
@@ -20,30 +26,73 @@ public final class DevClientLauncherTest {
         }
 
         var source = new FakeGitHub(bundled);
+        var stages = new ArrayList<DevClientLauncher.Step>();
+        var issues = new ArrayList<String>();
+        var progress = new DevClientLauncher.Progress((step, error) -> {
+            if (error == null) { stages.add(step); } else { issues.add(step.label + " " + error); }
+        });
         source.offline = true;
-        check(DevClientLauncher.selectClient(cache, bundled, source).equals(bundled), "first launch offline uses bundled client");
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(bundled), "first launch offline uses bundled client");
+        check(issues.getLast().contains("최신 버전 확인 Offline") && issues.getLast().contains("동봉 버전"), "offline reason and fallback shown");
 
         source.offline = false;
-        Path first = DevClientLauncher.selectClient(cache, bundled, source);
+        stages.clear();
+        Path first = DevClientLauncher.selectClient(cache, bundled, source, progress);
         check(!first.equals(bundled) && Files.isRegularFile(first), "first update installs verified JAR");
-        check(DevClientLauncher.selectClient(cache, bundled, source).equals(first) && source.downloads == 1,
+        check(stages.equals(List.of(DevClientLauncher.Step.CHECK, DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.Step.VERIFY)),
+                "download and verification follow the actual update");
+        stages.clear();
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && source.downloads == 1,
                 "same commit reuses local client");
+        check(stages.equals(List.of(DevClientLauncher.Step.CHECK, DevClientLauncher.Step.VERIFY)), "cache skips the download step");
 
         source.commit = SECOND;
+        source.downloadFails = true;
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && issues.getLast().startsWith("다운로드")
+                && issues.getLast().contains("저장된 버전"), "download error preserves installed version");
+        source.downloadFails = false;
         source.corrupt = true;
-        check(DevClientLauncher.selectClient(cache, bundled, source).equals(first), "checksum failure retains current update");
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && issues.getLast().startsWith("파일 검증")
+                && issues.getLast().contains("SHA-256"), "checksum issue identifies the stage and retains current update");
         source.corrupt = false;
-        Path second = DevClientLauncher.selectClient(cache, bundled, source);
+        Path second = DevClientLauncher.selectClient(cache, bundled, source, progress);
         check(!second.equals(first) && Files.isRegularFile(first) && Files.isRegularFile(second),
                 "new version keeps the previous JAR available to a running game");
         source.offline = true;
-        check(DevClientLauncher.selectClient(cache, bundled, source).equals(second), "offline launch uses the latest verified client");
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(second), "offline launch uses the latest verified client");
         Files.writeString(second, "corrupt cached file");
-        check(DevClientLauncher.selectClient(cache, bundled, source).equals(bundled), "damaged cache is never executed");
+        check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(bundled), "damaged cache is never executed");
         source.offline = false;
-        Path repaired = DevClientLauncher.selectClient(cache, bundled, source);
+        Path repaired = DevClientLauncher.selectClient(cache, bundled, source, progress);
         check(!repaired.equals(second) && Files.mismatch(repaired, bundled) == -1, "damaged cache can be replaced");
-        System.out.println("PASS: client JAR, install, no duplicate download, checksum rejection, offline startup, cache repair");
+        check(DevClientLauncher.githubError(4, "").contains("로그인") && DevClientLauncher.githubError(1, "HTTP 403").contains("권한")
+                && DevClientLauncher.githubError(1, "no artifacts found").contains("다운로드 파일")
+                && DevClientLauncher.githubError(1, "dial tcp: no such host").contains("네트워크"), "specific GitHub errors");
+        SwingUtilities.invokeAndWait(() -> checkScreen(cache));
+        System.out.println("PASS: startup stages, Korean errors, screen, client JAR, cache reuse, checksum rejection, offline fallback and repair");
+    }
+
+    private static void checkScreen(Path output) {
+        var screen = new LauncherScreen();
+        screen.setSize(screen.getPreferredSize());
+        screen.doLayout();
+        screen.showStep(DevClientLauncher.Step.DOWNLOAD, null);
+        saveScreen(screen, output.resolve("download.png"));
+        screen.failed(DevClientLauncher.Step.START, "게임 파일이 없습니다.");
+        var error = java.util.Arrays.stream(screen.getComponents()).filter(JTextArea.class::isInstance)
+                .map(JTextArea.class::cast).findFirst().orElseThrow();
+        check(error.getText().contains("게임 시작") && error.getText().contains("게임 파일이 없습니다")
+                && error.getForeground().equals(new Color(255, 107, 107)), "red launch error names the stage and cause");
+        check(screen.getBackground().equals(Color.BLACK) && error.getFont().getFontName().contains("Galmuri"), "project font and black background");
+        saveScreen(screen, output.resolve("error.png"));
+    }
+
+    private static void saveScreen(LauncherScreen screen, Path path) {
+        var image = new BufferedImage(screen.getWidth(), screen.getHeight(), BufferedImage.TYPE_INT_RGB);
+        var graphics = image.createGraphics();
+        try { screen.printAll(graphics); ImageIO.write(image, "png", path.toFile()); }
+        catch (IOException failure) { throw new AssertionError(failure); }
+        finally { graphics.dispose(); }
     }
 
     private static void check(boolean result, String message) {
@@ -55,6 +104,7 @@ public final class DevClientLauncherTest {
         private final String hash;
         private String commit = FIRST;
         private boolean offline;
+        private boolean downloadFails;
         private boolean corrupt;
         private int downloads;
 
@@ -70,6 +120,7 @@ public final class DevClientLauncherTest {
 
         @Override public void download(DevClientLauncher.Build build, Path destination) throws IOException {
             downloads++;
+            if (downloadFails) { throw new IOException("다운로드 파일이 없습니다."); }
             Files.copy(jar, destination.resolve("network-game.jar"));
             if (corrupt) { Files.writeString(destination.resolve("network-game.jar"), "invalid JAR"); }
             Files.writeString(destination.resolve("client-build.properties"), "commit=" + build.commit() + "\nsha256=" + hash + "\n");

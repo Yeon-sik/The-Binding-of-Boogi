@@ -60,8 +60,7 @@ if ($DevClient) {
     $launcherClasses = Join-Path $buildPath 'launcher-classes'
     New-Item -ItemType Directory -Path $bundled, $launcherClasses | Out-Null
     $clientJar = Join-Path $bundled 'network-game.jar'
-    & (Join-Path $packagingJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $launcherClasses (Join-Path $PSScriptRoot 'launcher/DevClientLauncher.java')
-    if ($LASTEXITCODE -ne 0) { throw 'Development launcher compilation failed.' }
+    Invoke-GameLauncherCompile -JdkHome $packagingJdk -ProjectRoot $PSScriptRoot -ClientClassPath $classesPath -OutputPath $launcherClasses
     New-GameJar -JdkHome $packagingJdk -ClassesPath $launcherClasses -JarPath (Join-Path $clientInput 'dev-launcher.jar')
 }
 New-GameClientJar -JdkHome $packagingJdk -ClassesPath $classesPath -JarPath $clientJar -StagingPath (Join-Path $buildPath 'client-classes')
