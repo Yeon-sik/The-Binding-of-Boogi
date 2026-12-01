@@ -192,7 +192,7 @@ public final class MvpGameScreenTest {
         h.time.set(400_000_000L);
         int stalled = player(h.screen.displayedGame(), "P1").x();
         h.time.set(800_000_000L);
-        check(stalled <= 124 + 3 * MvpGameRules.MOVE_SPEED && player(h.screen.displayedGame(), "P1").x() == stalled,
+        check(stalled <= previous + MvpGameRules.INPUT_TTL * MvpGameRules.MOVE_SPEED && player(h.screen.displayedGame(), "P1").x() == stalled,
                 "A stalled connection cannot run the player away from the verified position");
         key(h.screen, KeyEvent.VK_D, true);
         h.screen.showGame(verified(13, 3, 1, GameSnapshot.Phase.RUNNING, match(1), 144, 80));
@@ -203,10 +203,10 @@ public final class MvpGameScreenTest {
         var wall = new MvpLocalMotion(178, 100, start, MvpRoomGrid.DUNGEON, MvpRoomTemplate.TWO_PILLARS, 0, 0);
         wall.input(1, 1, 0);
         wall.advance(50_000_000L);
-        check(wall.x() == 178 && wall.y() == 111, "Diagonal prediction slides along the same pillar as the server");
+        check(wall.x() == 178 && wall.y() == 108, "The first dungeon tick accelerates and slides along the pillar");
         wall.input(0, 0, 50_000_000L);
         wall.advance(66_000_000L);
-        check(wall.y() == 111, "Key release does not reverse a move still in flight");
+        check(wall.y() == 109, "Releasing the key carries the same braking momentum as the server");
         wall.input(-1, 0, 66_000_000L);
         wall.advance(82_000_000L);
         check(wall.x() < 178, "The next frame reflects a change of direction");
@@ -226,7 +226,36 @@ public final class MvpGameScreenTest {
             priorX = x;
         }
         jitter.screen.leaveRoom();
+        sustainedDungeonMotion();
         pass("immediate local motion, delayed snapshots, bounded prediction and stop");
+    }
+
+    private static void sustainedDungeonMotion() {
+        var player = new GameSnapshot.Player("P1", 100, 100, 100, 100);
+        var local = new MvpLocalMotion(100, 100, player, MvpRoomGrid.DUNGEON, MvpRoomTemplate.OPEN, 0, 0);
+        local.input(1, 0, 0);
+        int lastX = 100;
+        for (int ms = 10; ms <= 800; ms += 10) {
+            long now = ms * 1_000_000L;
+            // 연속 이동 중 네 틱을 모아 받는 구간을 포함한다.
+            if (ms % 50 == 0 && (ms < 300 || ms >= 500)) {
+                int x = 100 + MvpGameRules.MOVE_SPEED * (ms / 50) - 5;
+                local.confirm(new GameSnapshot.Player("P1", x, 100, 100, 100), now);
+            }
+            local.advance(now);
+            int step = local.x() - lastX;
+            check(ms <= 100 || step == 3 || step == 4, "Holding D keeps 320 units/s through a 250 ms snapshot gap");
+            lastX = local.x();
+        }
+        local.input(-1, 0, 800_000_000L);
+        local.advance(850_000_000L);
+        check(local.x() == lastX + 6, "A reversal carries six units of forward momentum on the server and client");
+        local.advance(900_000_000L);
+        check(local.x() == lastX + 2, "The following turn tick reverses direction");
+        for (int ms = 950; ms <= 2200; ms += 50) {
+            local.confirm(new GameSnapshot.Player("P1", lastX, 100, 100, 100), ms * 1_000_000L);
+        }
+        check(local.x() == lastX, "A continuously held key still converges if the server denies movement");
     }
 
     private static void localPreview() {

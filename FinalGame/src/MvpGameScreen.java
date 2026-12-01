@@ -220,7 +220,7 @@ public final class MvpGameScreen implements GameScreen {
         presentation.accept(next.game(), now);
         renderer.accept(next.game(), self, now);
         updateLabels();
-        root.repaint();
+        if (!timer.isRunning()) { canvas.repaint(); }
     }
 
     @Override
@@ -424,7 +424,7 @@ public final class MvpGameScreen implements GameScreen {
                 lastAttack = now;
             }
         }
-        root.repaint();
+        canvas.repaint();
     }
 
     private boolean send(GameInput message) {
