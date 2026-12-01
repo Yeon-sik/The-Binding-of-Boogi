@@ -11,8 +11,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import javax.imageio.ImageIO;
@@ -88,9 +90,10 @@ public final class RoomClientAcceptanceTest {
     private static void dungeonScreen(Path output) throws Exception {
         var rooms = new RoomService<>(new AuthService(new MemoryUserStore()),
                 MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, new ShopTestStore(), RoomCodec.DUNGEON_VERSION);
+        var delayed = edt(DelayedTeammateScreen::new);
         try (Fixture fixture = new Fixture(output.resolve("dungeon"), rooms);
                 UiClient a = new UiClient(fixture, "랜덤 맵 A", false);
-                UiClient b = new UiClient(fixture, "랜덤 맵 B", false);
+                UiClient b = new UiClient(fixture, "랜덤 맵 B", false, fixture.server.fingerprint(), delayed);
                 UiClient c = new UiClient(fixture, "다른 방 C", false)) {
             for (UiClient client : List.of(a, b, c)) {
                 String account = client == a ? "dungeon_a" : client == b ? "dungeon_b" : "dungeon_c";
@@ -148,6 +151,9 @@ public final class RoomClientAcceptanceTest {
                     await("yellow and green are applied together", () -> !b.view().busy()
                             && b.view().costumes().equipped().body().equals(new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, true)));
                     b.click("shopBack");
+                    Path home = output.resolve("wardrobe-lobby.png");
+                    capture(b, home);
+                    check(hasColour(ImageIO.read(home.toFile()), 0xffcf9a31), "the applied hoodie is painted after returning to the main lobby");
                 }
                 if (client == a) {
                     a.click("shop");
@@ -169,10 +175,25 @@ public final class RoomClientAcceptanceTest {
                     a.click("achievementsBack");
                 }
                 client.click("startJoin");
+                if (client == b) {
+                    Path roomList = output.resolve("wardrobe-room-list.png");
+                    capture(b, roomList);
+                    check(hasColour(ImageIO.read(roomList.toFile()), 0xffcf9a31),
+                            "the saved outfit stays visible on the room list before joining");
+                }
                 int roomRow = client == c ? 1 : 0;
                 edt(() -> { table(client).setRowSelectionInterval(roomRow, roomRow); return null; });
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
+                if (client == b) {
+                    await("the teammate outfit is waiting for its sprites",
+                            () -> b.view().outfits().size() == 2 && edt(() -> !button(b, "ready").isEnabled()));
+                    check(hasColour(componentImage(b, "selfSlot"), 0xffcf9a31),
+                            "the saved outfit stays visible while the teammate's sprites load");
+                    check(!hasColour(componentImage(b, "teamSlot"), 0xff404d76),
+                            "the newcomer does not get a temporary basic portrait");
+                    delayed.teammateReady.complete(null);
+                }
             }
             var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true,
                     new PlayerOutfit.Body(PlayerOutfit.Hoodie.BASIC, PlayerOutfit.Shell.WOODEN),
@@ -181,6 +202,12 @@ public final class RoomClientAcceptanceTest {
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
                     && button(b, "ready").isEnabled()));
+            check(hasColour(componentImage(b, "selfSlot"), 0xffcf9a31)
+                    && hasColour(componentImage(a, "teamSlot"), 0xffcf9a31), "both lobby portraits render the equipped hoodie");
+            var teammate = componentImage(b, "teamSlot");
+            check(hasColour(teammate, 0xffffd96e) && hasColour(teammate, 0xffb882ef) && hasColour(teammate, 0xff65dcd5),
+                    "the teammate portrait renders the equipped crown, aura and star steps");
+            capture(b, output.resolve("wardrobe-room-lobby.png"));
             a.click("ready");
             b.click("ready");
             await("v8 match confirmed for both", () -> running(a, 1) && running(b, 1)
@@ -683,17 +710,20 @@ public final class RoomClientAcceptanceTest {
             this(fixture, name, probe, fixture.server.fingerprint());
         }
         private UiClient(Fixture fixture, String name, boolean probe, String fingerprint) throws Exception {
+            this(fixture, name, probe, fingerprint, null);
+        }
+        private UiClient(Fixture fixture, String name, boolean probe, String fingerprint, GameScreen override) throws Exception {
             frame = edt(() -> {
                 if (GraphicsEnvironment.isHeadless()) { return null; }
-                return probe ? new JFrame("Network Game · 검증 " + name)
+                return probe || override != null ? new JFrame("Network Game · 검증 " + name)
                         : GameClient.createRoomWindow("127.0.0.1", fixture.server.port(), fingerprint, fixture.server.version());
             });
             panel = edt(() -> {
-                RoomClientPanel result = frame != null && !probe ? (RoomClientPanel) frame.getContentPane().getComponent(0)
+                RoomClientPanel result = frame != null && !probe && override == null ? (RoomClientPanel) frame.getContentPane().getComponent(0)
                         : new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint,
-                                probe ? screen : new MvpGameScreen(), fixture.server.version());
+                                override != null ? override : probe ? screen : new MvpGameScreen(), fixture.server.version());
                 if (frame != null) {
-                    if (probe) { frame.add(result); }
+                    if (probe || override != null) { frame.add(result); }
                     frame.setTitle("Network Game · 검증 " + name);
                     frame.pack();
                     frame.setLocationByPlatform(true);
@@ -757,6 +787,30 @@ public final class RoomClientAcceptanceTest {
         container.doLayout();
         for (Component component : container.getComponents()) { if (component instanceof Container child) { layout(child); } }
     }
+    private static final class DelayedTeammateScreen implements GameScreen {
+        private final MvpGameScreen screen = new MvpGameScreen();
+        private final CompletableFuture<Void> teammateReady = new CompletableFuture<>();
+
+        @Override public JComponent component() { return screen.component(); }
+        @Override public void enterRoom(String id, GameInputSink input) { screen.enterRoom(id, input); }
+        @Override public void showLobby(LobbySnapshot lobby) { screen.showLobby(lobby); }
+        @Override public void showGame(VerifiedSnapshot game) { screen.showGame(game); }
+        @Override public void enableChat(java.util.function.Predicate<String> send) { screen.enableChat(send); }
+        @Override public void showChat(String id, String message) { screen.showChat(id, message); }
+        @Override public void showOutfits(Map<String, PlayerOutfit> outfits) { screen.showOutfits(outfits); }
+        @Override public void showMatchGold(long gold) { screen.showMatchGold(gold); }
+        @Override public int resultAnimationMillisRemaining() { return screen.resultAnimationMillisRemaining(); }
+        @Override public void leaveRoom() { screen.leaveRoom(); }
+        @Override public CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {
+            var frames = screen.prepareOutfit(outfit);
+            return outfit.crown() && outfit.body().shell() == PlayerOutfit.Shell.WOODEN
+                    ? frames.thenCompose(ignored -> teammateReady) : frames;
+        }
+        @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
+            screen.paintOutfitPreview(g, outfit, rear, x, feet, scale);
+        }
+    }
+
     private static final class ProbeScreen implements GameScreen {
         private final JPanel component = new JPanel();
         private int entered;

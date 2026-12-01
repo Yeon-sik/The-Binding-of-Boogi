@@ -44,6 +44,10 @@ final class BoogiMenuArt {
         paintGlint(g, rightGlint, RIGHT_EYE_X, gaze);
     }
 
+    static void paintOutfit(Graphics2D graphics, GameScreen screen, PlayerOutfit outfit) {
+        screen.paintOutfitPreview(graphics, outfit, false, SCENE_X + 32 * SCALE, SCENE_Y + 60 * SCALE, SCALE);
+    }
+
     private Color separateGlint(int eyeX) {
         int x = eyeX + ORIGINAL_GLINT_OFFSET;
         int y = EYE_Y + ORIGINAL_GLINT_OFFSET;

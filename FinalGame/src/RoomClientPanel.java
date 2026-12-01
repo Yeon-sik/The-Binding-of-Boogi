@@ -102,6 +102,7 @@ public final class RoomClientPanel extends JPanel {
     private transient PlayerOutfit.Body draftStyle;
     private CostumePart costumePart = CostumePart.HOODIE;
     private MatchStore.Item previewedReward;
+    private transient PlayerOutfit menuOutfit;
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
     private final JLabel achievements = label("", 10, RoomMenuArt.INK, SwingConstants.LEFT);
     private final RoomTableModel roomModel = new RoomTableModel();
@@ -112,8 +113,8 @@ public final class RoomClientPanel extends JPanel {
     private final JLabel lobbyTitle = label("", 14, RoomMenuArt.INK, SwingConstants.CENTER);
     private final JLabel lobbyName = label("", 9, RoomMenuArt.MUTED, SwingConstants.CENTER);
     private final JLabel gameStatus = label("", 10, RoomMenuArt.MUTED, SwingConstants.CENTER);
-    private final MemberSlot selfSlot = new MemberSlot("나");
-    private final MemberSlot teamSlot = new MemberSlot("팀원");
+    private final MemberSlot selfSlot;
+    private final MemberSlot teamSlot;
     private transient RoomClientSession.View current;
     private GameEntry gameEntry = GameEntry.NONE;
     private long entryPhaseStartedAt;
@@ -134,6 +135,8 @@ public final class RoomClientPanel extends JPanel {
         super(new BorderLayout());
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
+        selfSlot = new MemberSlot("나", "selfSlot", gameScreen);
+        teamSlot = new MemberSlot("팀원", "teamSlot", gameScreen);
         costumePreview = new CostumePreview(gameScreen);
         rewardPreview = new CostumePreview(gameScreen);
         rewardPreview.setName("rewardPreview");
@@ -245,6 +248,7 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage mainPage() {
         var page = paperPage(RoomMenuArt.Decorations.MAIN);
+        page.setCharacterPainter(this::paintMenuOutfit);
         page.place(startCreate, 79, 122, 134, 23);
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
@@ -379,6 +383,7 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage createPage() {
         var page = paperPage(RoomMenuArt.Decorations.NONE);
+        page.setCharacterPainter(this::paintMenuOutfit);
         page.place(title("방 만들기"), 76, 114, 140, 22);
         page.place(fieldLabel("방 이름", roomNameField), 79, 154, 134, 15);
         page.place(roomNameField, 79, 172, 134, 20);
@@ -389,6 +394,7 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage roomsPage() {
         var page = paperPage(RoomMenuArt.Decorations.ROOMS);
+        page.setCharacterPainter(this::paintMenuOutfit);
         page.place(title("방 참가"), 76, 114, 140, 21);
         page.place(fieldLabel("검색", searchField), 76, 138, 25, 17);
         searchField.setToolTipText("방 이름 또는 ID로 검색");
@@ -422,6 +428,7 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage lobbyPage() {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
+        page.setCharacterPainter(this::paintMenuOutfit);
         var version = label("V" + GameClient.APP_VERSION, 9, Color.WHITE, SwingConstants.LEFT);
         version.setName("lobbyVersion");
         page.place(version, 9, 7, 76, 13);
@@ -633,9 +640,8 @@ public final class RoomClientPanel extends JPanel {
         shopButton.setEnabled(idle);
         if (activePage == Page.SHOP) { renderWardrobe(view); }
         if (activePage == Page.ACHIEVEMENTS) { renderAchievements(view); }
-        if (gameScreen != null && costumes != null && !costumes.equipped().equals(previousOutfit)) {
-            gameScreen.prepareOutfit(costumes.equipped());
-        }
+        PlayerOutfit equipped = costumes == null ? null : costumes.equipped();
+        if (!java.util.Objects.equals(equipped, previousOutfit)) { prepareMenuOutfit(equipped); }
         if (gameScreen != null && rosterChanged) {
             roomFrames = java.util.concurrent.CompletableFuture.allOf(view.outfits().values().stream().distinct()
                     .map(gameScreen::prepareOutfit).toArray(java.util.concurrent.CompletableFuture<?>[]::new));
@@ -685,6 +691,10 @@ public final class RoomClientPanel extends JPanel {
             if (!playing || activePage != Page.GAME) { renderLobby(view); }
             updateMatchPage(playing);
         } else if (previous != null && previous != view.stage()) {
+            if (previous == RoomClientSession.Stage.LOBBY) {
+                selfSlot.setMember(null, null, false);
+                teamSlot.setMember(null, null, false);
+            }
             switch (view.stage()) {
                 case DISCONNECTED -> { if (activePage != Page.CONNECTION) { showPage(Page.AUTH); } }
                 case CONNECTING -> { }
@@ -746,8 +756,9 @@ public final class RoomClientPanel extends JPanel {
                 else { teammate = member; }
             }
         }
-        selfSlot.setMember(self);
-        teamSlot.setMember(teammate);
+        var prepared = roomFrames.isDone() ? view.outfits() : java.util.Map.<String, PlayerOutfit>of();
+        selfSlot.setMember(self, self == null ? null : prepared.getOrDefault(self.playerId(), menuOutfit), view.wardrobe());
+        teamSlot.setMember(teammate, teammate == null ? null : prepared.get(teammate.playerId()), view.wardrobe());
         boolean ready = self != null && self.ready();
         readyButton.setText(ready ? "준비 취소" : "준비");
         readyButton.setArt(ready ? RoomMenuArt.Button.CANCEL_READY : RoomMenuArt.Button.READY);
@@ -769,6 +780,31 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private transient java.util.Map<String, PlayerOutfit> screenOutfits;
+
+    private void prepareMenuOutfit(PlayerOutfit outfit) {
+        if (gameScreen == null || outfit == null || outfit.equals(PlayerOutfit.DEFAULT)) {
+            menuOutfit = outfit;
+            content.repaint();
+            return;
+        }
+        var preparation = gameScreen.prepareOutfit(outfit);
+        if (preparation.isDone()) { showMenuOutfit(outfit); }
+        else { preparation.thenRun(() -> SwingUtilities.invokeLater(() -> showMenuOutfit(outfit))); }
+    }
+
+    private void showMenuOutfit(PlayerOutfit outfit) {
+        if (current.costumes() != null && outfit.equals(current.costumes().equipped())) {
+            menuOutfit = outfit;
+            if (activePage == Page.LOBBY) { renderLobby(current); }
+            content.repaint();
+        }
+    }
+
+    private boolean paintMenuOutfit(Graphics2D graphics) {
+        if (gameScreen == null || menuOutfit == null || menuOutfit.equals(PlayerOutfit.DEFAULT)) { return false; }
+        BoogiMenuArt.paintOutfit(graphics, gameScreen, menuOutfit);
+        return true;
+    }
 
     private void moveCostumePart(int direction) {
         if (activePage != Page.SHOP || !current.styles()) { return; }
@@ -1056,21 +1092,31 @@ public final class RoomClientPanel extends JPanel {
         private static final long serialVersionUID = 1L;
         private final JLabel memberLabel;
         private final JLabel readyLabel = label("", 11, RoomMenuArt.MUTED, SwingConstants.CENTER);
+        private final transient GameScreen screen;
+        private transient PlayerOutfit outfit;
+        private String playerId;
+        private boolean waitingForOutfit;
         private int state = 2;
 
-        MemberSlot(String title) {
+        MemberSlot(String title, String name, GameScreen screen) {
             super(null);
+            this.screen = screen;
+            setName(name);
             setOpaque(false);
             memberLabel = label(title, 13, RoomMenuArt.INK, SwingConstants.CENTER);
             add(memberLabel);
             add(readyLabel);
         }
 
-        void setMember(LobbySnapshot.Member member) {
+        void setMember(LobbySnapshot.Member member, PlayerOutfit preparedOutfit, boolean supportsOutfits) {
             state = member == null ? 2 : member.ready() ? 1 : 0;
+            String nextPlayer = member == null ? null : member.playerId();
+            waitingForOutfit = screen != null && supportsOutfits && nextPlayer != null && preparedOutfit == null;
+            if (!waitingForOutfit || !java.util.Objects.equals(nextPlayer, playerId)) { outfit = preparedOutfit; }
+            playerId = nextPlayer;
             readyLabel.setText(switch (state) { case 0 -> "준비 전"; case 1 -> "준비 완료"; default -> "빈 자리"; });
             readyLabel.setForeground(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
-            setToolTipText(member == null ? null : member.playerId());
+            setToolTipText(playerId);
             repaint();
         }
 
@@ -1084,7 +1130,13 @@ public final class RoomClientPanel extends JPanel {
 
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
-            try { RoomMenuArt.playerSlot(g, state, getWidth(), getHeight()); }
+            try {
+                boolean dressed = outfit != null && !outfit.equals(PlayerOutfit.DEFAULT) && screen != null;
+                RoomMenuArt.playerSlot(g, state, getWidth(), getHeight(), !dressed && (!waitingForOutfit || outfit != null));
+                if (dressed) {
+                    screen.paintOutfitPreview(g, outfit, false, getWidth() / 2, getHeight() * 50 / 66, getHeight() / 120.0);
+                }
+            }
             finally { g.dispose(); }
         }
     }

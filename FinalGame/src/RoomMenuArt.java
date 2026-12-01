@@ -16,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import javax.imageio.ImageIO;
@@ -174,6 +175,7 @@ final class RoomMenuArt {
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
         private final transient Supplier<Lamp> lamp;
+        private transient Predicate<Graphics2D> characterPainter;
 
         PaperPage(Decorations decorations, Supplier<Lamp> lamp) {
             super(null);
@@ -186,6 +188,8 @@ final class RoomMenuArt {
             controls.add(new Placement(component, new Rectangle(x, y, width, height), component.getFont()));
             add(component);
         }
+
+        void setCharacterPainter(Predicate<Graphics2D> painter) { characterPainter = painter; }
 
         @Override public void doLayout() {
             Rectangle canvas = viewport();
@@ -228,7 +232,7 @@ final class RoomMenuArt {
                 Rectangle canvas = viewport();
                 g.translate(canvas.x, canvas.y);
                 g.scale(canvas.width / (double) SCENE_WIDTH, canvas.height / (double) SCENE_HEIGHT);
-                paintScene(g, decorations, lamp.get(), gaze(canvas));
+                paintScene(g, decorations, lamp.get(), gaze(canvas), characterPainter);
             } finally { g.dispose(); }
         }
     }
@@ -312,12 +316,12 @@ final class RoomMenuArt {
         }
     }
 
-    static void playerSlot(Graphics2D g, int state, int width, int height) {
+    static void playerSlot(Graphics2D g, int state, int width, int height, boolean showPortrait) {
         if (!tile(g, POPUPS, 2 + state * 144, 72, 67, 66, 0, 0, width, height)) {
             g.setColor(state == 1 ? new Color(0xC8C7A7) : PAPER);
             g.fillRect(0, 0, width, height);
         }
-        if (state != 2) {
+        if (showPortrait && state != 2) {
             tile(g, POPUPS, 2, 492, 41, 35, 13 * width / 67, 16 * height / 66,
                     41 * width / 67, 35 * height / 66);
         }
@@ -331,10 +335,11 @@ final class RoomMenuArt {
 
     /** 암전 에셋의 순서대로 배경, 조명, 그림자, 부기, 전등을 합성한다. */
     static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze, true);
+        paintDungeon(g, lamp, gaze, true, null);
     }
 
-    private static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze, boolean showBoogi) {
+    private static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze, boolean showBoogi,
+            Predicate<Graphics2D> characterPainter) {
         if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
         else {
             g.setColor(BACKGROUND);
@@ -343,13 +348,14 @@ final class RoomMenuArt {
         LAMP_GLOW.paint(g, lamp.glowOpacity);
         if (showBoogi) {
             BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
-            if (BOOGI != null) { BOOGI.paint(g, gaze); }
+            if ((characterPainter == null || !characterPainter.test(g)) && BOOGI != null) { BOOGI.paint(g, gaze); }
         }
         lamp.sprite.paint(g);
     }
 
-    private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE);
+    private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze,
+            Predicate<Graphics2D> characterPainter) {
+        paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE, characterPainter);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);
