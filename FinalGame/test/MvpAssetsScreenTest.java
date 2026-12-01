@@ -106,6 +106,9 @@ public final class MvpAssetsScreenTest {
         check(pending == sprites.prepare(both), "concurrent requests share hoodie preparation");
         pending.join();
         check(sprites.composedPlayerFrames() == 200, "exactly 100 hoodie frames prepared");
+        var idle = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, -1, -1);
+        checkOutfitPreview(sprites, PlayerOutfit.DEFAULT, idle);
+        checkOutfitPreview(sprites, mint, idle);
         for (var facing : MvpPlayerAnimation.Facing.values()) {
             for (int walk = -1; walk < 4; walk++) {
                 for (int attack = -1; attack < 4; attack++) {
@@ -168,14 +171,36 @@ public final class MvpAssetsScreenTest {
         check(sprites.prepare(mint) == pending && sprites.composedPlayerFrames() == 200,
                 "room reuse, ten two-player renders and re-equipping added zero frame compositions");
         pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
+        var wood = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.MINT, PlayerOutfit.Shell.WOODEN));
+        sprites.prepare(wood).join();
+        var rear = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.UP, -1, -1);
+        var woodenRear = sprites.player(rear, wood);
+        int[] pixels = woodenRear.getRGB(0, 0, 64, 64, null, 0, 64);
+        check(java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xffbb8054),
+                "the actual rear pose renders the selected wooden shell");
+        checkOutfitPreview(sprites, wood, rear);
+    }
+
+    private static void checkOutfitPreview(MvpSprites sprites, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose) {
+        var preview = new BufferedImage(64, 64, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D graphics = preview.createGraphics();
+        try {
+            new MvpArenaRenderer(sprites).paintOutfitPreview(graphics, outfit,
+                    pose.facing() == MvpPlayerAnimation.Facing.UP, 32, 60, 1);
+        } finally { graphics.dispose(); }
+        var inGame = sprites.player(pose, outfit);
+        check(java.util.Arrays.equals(preview.getRGB(0, 0, 64, 64, null, 0, 64),
+                inGame.getRGB(0, 0, 64, 64, null, 0, 64)), "shop preview matches the actual in-game idle pose");
     }
 
     private static void shellLayers(MvpSprites sprites) {
         for (var hoodie : PlayerOutfit.Hoodie.values()) {
             var basic = new PlayerOutfit(false, hoodie, false);
             var green = new PlayerOutfit(false, hoodie, true);
+            var wood = new PlayerOutfit(false, new PlayerOutfit.Body(hoodie, PlayerOutfit.Shell.WOODEN));
             sprites.prepare(basic).join();
             sprites.prepare(green).join();
+            sprites.prepare(wood).join();
             int prepared = sprites.composedPlayerFrames();
             for (var facing : MvpPlayerAnimation.Facing.values()) {
                 for (int walk = -1; walk < 4; walk++) {
@@ -183,14 +208,21 @@ public final class MvpAssetsScreenTest {
                         var pose = new MvpPlayerAnimation.Pose(facing, walk, attack);
                         var before = sprites.player(pose, basic);
                         var after = sprites.player(pose, green);
+                        var wooden = sprites.player(pose, wood);
                         int shellPixels = 0;
                         for (int y = 0; y < 64; y++) {
                             for (int x = 0; x < 64; x++) {
                                 int original = before.getRGB(x, y), changed = after.getRGB(x, y);
-                                if (original == changed) { continue; }
+                                int woodPixel = wooden.getRGB(x, y);
+                                if (original == changed) {
+                                    check(original == woodPixel, "wood uses the same protected shell pixels");
+                                    continue;
+                                }
                                 check(y >= 36 && (original == 0xff7796c1 && changed == 0xff397747
                                         || original == 0xffa7bbd7 && changed == 0xff83b865),
                                         "green shell changes only shell shades, preserving the chosen hoodie and cheeks");
+                                check(woodPixel == (changed == 0xff397747 ? 0xffbb8054 : 0xffe0b27a),
+                                        "wood uses its own shade without changing the hoodie");
                                 shellPixels++;
                             }
                         }
@@ -200,8 +232,8 @@ public final class MvpAssetsScreenTest {
             }
             check(sprites.composedPlayerFrames() == prepared, "no frame recomposes during painting");
         }
-        check(sprites.composedPlayerFrames() == 600, "prepare once for each of the six material combinations");
-        pass("green shell and three independent hoodie colours across all idle, walk and attack frames");
+        check(sprites.composedPlayerFrames() == 900, "prepare once for each of the nine material combinations");
+        pass("three shell materials and three hoodie colours across all idle, walk and attack frames");
     }
 
     private static void achievementRewards(MvpSprites sprites, Path artifacts) throws java.io.IOException {

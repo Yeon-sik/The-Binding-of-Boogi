@@ -108,6 +108,8 @@ public final class RoomClientAcceptanceTest {
                     check(edt(() -> !button(b, "reward-GOLDEN_PAPER").isEnabled() && !button(b, "reward-VIOLET_AURA").isEnabled()
                             && !button(b, "reward-STAR_STEPS").isEnabled()), "unearned rewards are locked");
                     b.click("wardrobeTab");
+                    edt(() -> { costumeKey(b, KeyEvent.VK_LEFT); return null; });
+                    await("left wraps from basic to yellow", () -> previewDescription(b).startsWith("노란색"));
                     b.click("hoodieMint");
                     await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
                     check(b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC,
@@ -118,6 +120,9 @@ public final class RoomClientAcceptanceTest {
                     b.click("applyStyle");
                     await("base colour can be restored", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC);
                     b.click("hoodieYellow");
+                    b.click("shellWooden");
+                    await("locked wooden shell can be previewed", () -> previewDescription(b).contains("나무 등딱지"));
+                    check(edt(() -> !button(b, "applyStyle").isEnabled()), "locked wooden shell cannot be applied");
                     b.click("shellGreen");
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
@@ -142,6 +147,13 @@ public final class RoomClientAcceptanceTest {
                         a.click("reward-" + item.name());
                         await("achievement item equips " + item, () -> !a.view().busy() && a.view().costumes().wears(item));
                     }
+                    a.click("wardrobeTab");
+                    edt(() -> { costumeKey(a, KeyEvent.VK_DOWN); costumeKey(a, KeyEvent.VK_LEFT); return null; });
+                    await("shell part cycles to wood", () -> previewDescription(a).contains("나무 등딱지"));
+                    a.click("applyStyle");
+                    await("wooden shell unlocks after 25 personal kills",
+                            () -> !a.view().busy() && a.view().costumes().wears(MatchStore.Item.WOODEN_SHELL));
+                    a.click("achievementsTab");
                     capture(a, output.resolve("achievement-rewards.png"));
                     a.click("achievementsBack");
                 }
@@ -151,7 +163,8 @@ public final class RoomClientAcceptanceTest {
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
             }
-            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true, PlayerOutfit.DEFAULT.body(),
+            var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true,
+                    new PlayerOutfit.Body(PlayerOutfit.Hoodie.BASIC, PlayerOutfit.Shell.WOODEN),
                     new PlayerOutfit.Rewards(true, true, true)),
                     b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
@@ -218,6 +231,13 @@ public final class RoomClientAcceptanceTest {
             await("leave clears the chat input and room history", () -> browser(a)
                     && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
         }
+    }
+
+    private static void costumeKey(UiClient client, int key) {
+        JComponent shop = (JComponent) find(client.panel, "costumeShop");
+        var action = shop.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).get(KeyStroke.getKeyStroke(key, 0));
+        check(action != null, "costume arrow key is bound");
+        shop.getActionMap().get(action).actionPerformed(new ActionEvent(shop, ActionEvent.ACTION_PERFORMED, action.toString()));
     }
 
     private static String previewDescription(UiClient client) throws Exception {
@@ -725,7 +745,7 @@ public final class RoomClientAcceptanceTest {
         private String firstAccount;
         @Override public Achievements achievements(String account) {
             if (firstAccount == null) { firstAccount = account; }
-            return firstAccount.equals(account) ? new Achievements(5, 2, 1, 10, 15) : Achievements.EMPTY;
+            return firstAccount.equals(account) ? new Achievements(5, 25, 1, 10, 15) : Achievements.EMPTY;
         }
         @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
         @Override public Wardrobe change(String account, Item item, Change change) {
@@ -747,6 +767,10 @@ public final class RoomClientAcceptanceTest {
             Wardrobe before = wardrobe(account);
             var owned = new java.util.HashSet<>(before.owned());
             if (style.hoodie() == PlayerOutfit.Hoodie.MINT) { owned.add(Item.HOODIE); }
+            if (style.shell() == PlayerOutfit.Shell.WOODEN && !owned.contains(Item.WOODEN_SHELL)) {
+                if (!Item.WOODEN_SHELL.unlocked(achievements(account))) { return before; }
+                owned.add(Item.WOODEN_SHELL);
+            }
             var outfit = new PlayerOutfit(before.equipped().crown(), style, before.equipped().rewards());
             wardrobes.put(account, new Wardrobe(owned, outfit));
             return wardrobe(account);

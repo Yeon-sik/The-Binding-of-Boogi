@@ -16,13 +16,15 @@ import javax.swing.Timer;
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
-        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
+        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
             LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes,
-            boolean wardrobe, boolean styles, Map<String, PlayerOutfit> outfits, MatchStore.Achievements achievements,
-            boolean teamStats, long matchGold) { }
+            boolean wardrobe, RoomCodec.WardrobeFormat wardrobeFormat, Map<String, PlayerOutfit> outfits,
+            MatchStore.Achievements achievements, boolean teamStats, long matchGold) {
+        boolean styles() { return wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY; }
+    }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
@@ -52,7 +54,7 @@ final class RoomClientSession {
     private boolean teamStats;
     private long matchGold;
     private boolean wardrobe;
-    private boolean styles;
+    private RoomCodec.WardrobeFormat wardrobeFormat = RoomCodec.WardrobeFormat.LEGACY;
     private Map<String, PlayerOutfit> outfits = Map.of();
 
     private final String version;
@@ -66,7 +68,8 @@ final class RoomClientSession {
     View view() {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
-                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, styles, outfits, achievements, teamStats, matchGold);
+                rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, wardrobeFormat,
+                outfits, achievements, teamStats, matchGold);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -112,7 +115,7 @@ final class RoomClientSession {
         achievements = null;
         teamStats = false;
         wardrobe = false;
-        styles = false;
+        wardrobeFormat = RoomCodec.WardrobeFormat.LEGACY;
         rooms = List.of();
         clearRoom();
         message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
@@ -132,7 +135,12 @@ final class RoomClientSession {
     void openShop() {
         requireEdt();
         if (stage == Stage.ROOMS && pending == null) {
-            begin(styles ? Action.WARDROBE_V2 : wardrobe ? Action.WARDROBE : Action.SHOP_VIEW, "", "");
+            var action = switch (wardrobeFormat) {
+                case SHELLS -> Action.WARDROBE_V3;
+                case STYLES -> Action.WARDROBE_V2;
+                case LEGACY -> wardrobe ? Action.WARDROBE : Action.SHOP_VIEW;
+            };
+            begin(action, "", "");
         }
     }
 
@@ -140,7 +148,7 @@ final class RoomClientSession {
         requireEdt();
         if (stage != Stage.ROOMS || pending != null || !wardrobe || costumes == null) { return; }
         boolean owned = costumes.owns(item);
-        if ((!item.legacy() && !styles) || (!owned && !item.unlocked(achievements))) { return; }
+        if (!wardrobeFormat.supports(item) || !owned && !item.unlocked(achievements)) { return; }
         MatchStore.Change change = costumes.wears(item) ? MatchStore.Change.REMOVE
                 : !owned && item.goal != null ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
         begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
@@ -148,8 +156,12 @@ final class RoomClientSession {
 
     void selectStyle(PlayerOutfit.Body body) {
         requireEdt();
-        if (stage != Stage.ROOMS || pending != null || costumes == null || body.equals(costumes.equipped().body())) { return; }
-        if (styles) { begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + (body.greenShell() ? "1" : "0")); }
+        if (body == null || stage != Stage.ROOMS || pending != null || costumes == null
+                || body.equals(costumes.equipped().body())
+                || body.shell() == PlayerOutfit.Shell.WOODEN && wardrobeFormat != RoomCodec.WardrobeFormat.SHELLS) { return; }
+        if (wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY) {
+            begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + RoomCodec.shellCode(body.shell()));
+        }
         else if (body.hoodie() != PlayerOutfit.Hoodie.YELLOW) { changeCostume(MatchStore.Item.HOODIE); }
     }
 
@@ -235,7 +247,7 @@ final class RoomClientSession {
             case SIGNUP -> "회원가입 처리 중입니다…";
             case LOGIN -> "로그인 중입니다…";
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> "계정 업적을 불러오는 중입니다…";
-            case WARDROBE_V2, WARDROBE, SHOP_VIEW -> "코스튬 착용 정보를 확인하는 중입니다…";
+            case WARDROBE_V3, WARDROBE_V2, WARDROBE, SHOP_VIEW -> "코스튬 착용 정보를 확인하는 중입니다…";
             case SET_COSTUME, SET_STYLE -> "착용 정보를 갱신하는 중입니다…";
             case LIST_ROOMS -> "방 목록을 불러오는 중입니다…";
             case CREATE_ROOM -> "방을 만드는 중입니다…";
@@ -312,7 +324,7 @@ final class RoomClientSession {
                 for (String entry : fields[2].split(",", -1)) {
                     String[] pair = entry.split(":", -1);
                     RoomCodec.requireLength(pair, 2);
-                    if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1], styles)) != null) { throw invalid(); }
+                      if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1], wardrobeFormat)) != null) { throw invalid(); }
                 }
                 if (!roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
                 outfits = Map.copyOf(roster);
@@ -347,6 +359,11 @@ final class RoomClientSession {
         }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.ACHIEVEMENTS) {
             finishAchievements(pending.argument());
+            return;
+        }
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE_V3
+                && pending.argument().equals("login")) {
+            begin(Action.WARDROBE_V2, "login", "");
             return;
         }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.WARDROBE_V2
@@ -395,9 +412,10 @@ final class RoomClientSession {
                         teamStats ? Long.parseLong(values[4]) : 0);
                 finishAchievements(completed.argument());
             }
-            case WARDROBE_V2, WARDROBE, SET_COSTUME, SET_STYLE -> {
-                styles |= completed.action() == Action.WARDROBE_V2;
-                costumes = RoomCodec.wardrobe(fields[3], styles);
+            case WARDROBE_V3, WARDROBE_V2, WARDROBE, SET_COSTUME, SET_STYLE -> {
+                if (completed.action() == Action.WARDROBE_V3) { wardrobeFormat = RoomCodec.WardrobeFormat.SHELLS; }
+                if (completed.action() == Action.WARDROBE_V2) { wardrobeFormat = RoomCodec.WardrobeFormat.STYLES; }
+                costumes = RoomCodec.wardrobe(fields[3], wardrobeFormat);
                 wardrobe = true;
                 if (completed.argument().equals("login")) { refreshRooms(); }
                 else if (completed.action() == Action.SET_COSTUME && !costumes.owns(MatchStore.Item.valueOf(completed.argument()))) {
@@ -449,7 +467,7 @@ final class RoomClientSession {
 
     private void finishAchievements(String source) {
         pending = null;
-        if (source.equals("login")) { begin(Action.WARDROBE_V2, "login", ""); }
+        if (source.equals("login")) { begin(Action.WARDROBE_V3, "login", ""); }
         else { refreshRooms(); }
     }
 

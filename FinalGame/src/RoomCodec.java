@@ -33,7 +33,15 @@ final class RoomCodec {
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
     record Achievements(long id, boolean team) implements Request { }
-    record Shop(long id, boolean wardrobe, boolean styles, MatchStore.Item item, MatchStore.Change change) implements Request { }
+    enum WardrobeFormat {
+        LEGACY, STYLES, SHELLS;
+
+        boolean supports(MatchStore.Item item) {
+            return item == MatchStore.Item.WOODEN_SHELL ? this == SHELLS : item.legacy() || this != LEGACY;
+        }
+    }
+
+    record Shop(long id, boolean wardrobe, WardrobeFormat format, MatchStore.Item item, MatchStore.Change change) implements Request { }
     record SelectStyle(long id, PlayerOutfit.Body body) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
@@ -62,23 +70,29 @@ final class RoomCodec {
             }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
-                yield new Shop(id, false, false, MatchStore.Item.CROWN, f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
+                yield new Shop(id, false, WardrobeFormat.LEGACY, MatchStore.Item.CROWN,
+                        f[0].equals("BUY_CROWN") ? MatchStore.Change.BUY : null);
             }
             case "ACHIEVEMENTS", "ACHIEVEMENTS_V2" -> {
                 requireLength(f, 2);
                 yield new Achievements(id, f[0].equals("ACHIEVEMENTS_V2"));
             }
-            case "WARDROBE", "WARDROBE_V2" -> {
+            case "WARDROBE", "WARDROBE_V2", "WARDROBE_V3" -> {
                 requireLength(f, 2);
-                yield new Shop(id, true, f[0].equals("WARDROBE_V2"), null, null);
+                var format = switch (f[0]) {
+                    case "WARDROBE_V3" -> WardrobeFormat.SHELLS;
+                    case "WARDROBE_V2" -> WardrobeFormat.STYLES;
+                    default -> WardrobeFormat.LEGACY;
+                };
+                yield new Shop(id, true, format, null, null);
             }
             case "SET_STYLE" -> {
                 requireLength(f, 4);
-                yield new SelectStyle(id, new PlayerOutfit.Body(PlayerOutfit.Hoodie.valueOf(f[2]), flag(f[3])));
+                yield new SelectStyle(id, new PlayerOutfit.Body(PlayerOutfit.Hoodie.valueOf(f[2]), shell(f[3], true)));
             }
             case "SET_COSTUME" -> {
                 requireLength(f, 4);
-                yield new Shop(id, true, false, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
+                yield new Shop(id, true, WardrobeFormat.LEGACY, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
@@ -114,20 +128,22 @@ final class RoomCodec {
         };
     }
 
-    static String outfit(PlayerOutfit outfit, boolean styles) {
+    static String outfit(PlayerOutfit outfit, WardrobeFormat format) {
         String crown = outfit.crown() ? "1" : "0";
-        if (!styles) { return crown + (outfit.mintHoodie() ? "1" : "0"); }
+        if (format == WardrobeFormat.LEGACY) { return crown + (outfit.mintHoodie() ? "1" : "0"); }
         String hoodie = switch (outfit.hoodie()) {
             case BASIC -> "0";
             case MINT -> "1";
             case YELLOW -> "2";
         };
         PlayerOutfit.Rewards rewards = outfit.rewards();
-        return crown + hoodie + bit(outfit.greenShell()) + bit(rewards.goldenPaper())
+        String shell = format == WardrobeFormat.SHELLS ? shellCode(outfit.body().shell()) : bit(outfit.greenShell());
+        return crown + hoodie + shell + bit(rewards.goldenPaper())
                 + bit(rewards.violetAura()) + bit(rewards.starSteps());
     }
 
-    static PlayerOutfit outfit(String value, boolean styles) {
+    static PlayerOutfit outfit(String value, WardrobeFormat format) {
+        boolean styles = format != WardrobeFormat.LEGACY;
         if (value.length() != (styles ? 6 : 2)) { throw badFormat(); }
         boolean crown = flag(value.substring(0, 1));
         if (!styles) { return new PlayerOutfit(crown, flag(value.substring(1))); }
@@ -137,38 +153,58 @@ final class RoomCodec {
             case '2' -> PlayerOutfit.Hoodie.YELLOW;
             default -> throw badFormat();
         };
-        var body = new PlayerOutfit.Body(hoodie, flag(value.substring(2, 3)));
+        var body = new PlayerOutfit.Body(hoodie, shell(value.substring(2, 3), format == WardrobeFormat.SHELLS));
         var rewards = new PlayerOutfit.Rewards(flag(value.substring(3, 4)), flag(value.substring(4, 5)), flag(value.substring(5)));
         return new PlayerOutfit(crown, body, rewards);
     }
 
     private static String bit(boolean set) { return set ? "1" : "0"; }
 
+    static String shellCode(PlayerOutfit.Shell shell) {
+        return switch (shell) {
+            case BASIC -> "0";
+            case GREEN -> "1";
+            case WOODEN -> "2";
+        };
+    }
+
+    private static PlayerOutfit.Shell shell(String value, boolean woodenShells) {
+        if (woodenShells && value.equals("2")) { return PlayerOutfit.Shell.WOODEN; }
+        return flag(value) ? PlayerOutfit.Shell.GREEN : PlayerOutfit.Shell.BASIC;
+    }
+
     private static final List<MatchStore.Item> MODERN_REWARDS = List.of(
             MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA, MatchStore.Item.STAR_STEPS);
 
-    static String wardrobe(MatchStore.Wardrobe wardrobe, boolean styles) {
+    static String wardrobe(MatchStore.Wardrobe wardrobe, WardrobeFormat format) {
         String owned = bit(wardrobe.crownOwned()) + bit(wardrobe.mintOwned());
-        if (styles) {
+        if (format != WardrobeFormat.LEGACY) {
             for (var reward : MODERN_REWARDS) { owned += bit(wardrobe.owns(reward)); }
         }
-        return "0," + owned + "," + outfit(wardrobe.equipped(), styles);
+        if (format == WardrobeFormat.SHELLS) { owned += bit(wardrobe.owns(MatchStore.Item.WOODEN_SHELL)); }
+        return "0," + owned + "," + outfit(wardrobe.equipped(), format);
     }
 
-    static MatchStore.Wardrobe wardrobe(String value, boolean styles) {
+    static MatchStore.Wardrobe wardrobe(String value, WardrobeFormat format) {
         String[] fields = value.split(",", -1);
         requireLength(fields, 3);
         String bits = fields[1];
-        if (bits.length() != (styles ? 5 : 2)) { throw badFormat(); }
+        int length = switch (format) {
+            case LEGACY -> 2;
+            case STYLES -> 5;
+            case SHELLS -> 6;
+        };
+        if (bits.length() != length) { throw badFormat(); }
         var owned = java.util.EnumSet.noneOf(MatchStore.Item.class);
         if (flag(bits.substring(0, 1))) { owned.add(MatchStore.Item.CROWN); }
         if (flag(bits.substring(1, 2))) { owned.add(MatchStore.Item.HOODIE); }
-        if (styles) {
+        if (format != WardrobeFormat.LEGACY) {
             for (int i = 0; i < MODERN_REWARDS.size(); i++) {
                 if (flag(bits.substring(i + 2, i + 3))) { owned.add(MODERN_REWARDS.get(i)); }
             }
         }
-        return new MatchStore.Wardrobe(owned, outfit(fields[2], styles));
+        if (format == WardrobeFormat.SHELLS && flag(bits.substring(5))) { owned.add(MatchStore.Item.WOODEN_SHELL); }
+        return new MatchStore.Wardrobe(owned, outfit(fields[2], format));
     }
 
     static String input(long requestId, VerifiedSnapshot view, GameInput input) {

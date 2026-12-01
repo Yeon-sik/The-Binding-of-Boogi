@@ -13,6 +13,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.FocusAdapter;
 import java.awt.event.FocusEvent;
 import java.awt.event.HierarchyEvent;
+import java.awt.event.KeyEvent;
 import java.awt.event.MouseAdapter;
 import java.awt.event.MouseEvent;
 import java.awt.event.WindowEvent;
@@ -53,6 +54,7 @@ public final class RoomClientPanel extends JPanel {
     private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, SHOP, ACHIEVEMENTS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
+    private enum CostumePart { HOODIE, SHELL, HEAD }
 
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
@@ -93,6 +95,10 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton yellowHoodie = button("노란색", "hoodieYellow", false, null);
     private final RoomMenuArt.MenuButton basicShell = button("기본", "shellBasic", false, null);
     private final RoomMenuArt.MenuButton greenShell = button("초록", "shellGreen", false, null);
+    private final RoomMenuArt.MenuButton woodenShell = button("나무", "shellWooden", false, null);
+    private final RoomMenuArt.MenuButton previousPart = button("‹", "previousCostumePart", false, null);
+    private final RoomMenuArt.MenuButton nextPart = button("›", "nextCostumePart", false, null);
+    private final RoomMenuArt.MenuButton crownPreview = button("왕관 미리보기", "crownPreview", false, null);
     private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", true, null);
     private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", false, null);
     private final RoomMenuArt.MenuButton wardrobeTab = button("치장", "wardrobeTab", false, null);
@@ -101,6 +107,8 @@ public final class RoomClientPanel extends JPanel {
     private final CostumePreview rewardPreview;
     private final CostumePreview costumePreview;
     private transient PlayerOutfit.Body draftStyle;
+    private CostumePart costumePart = CostumePart.HOODIE;
+    private Boolean draftCrown;
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
     private final JLabel achievements = label("", 10, RoomMenuArt.INK, SwingConstants.LEFT);
     private final JLabel shopColor = label("", 10, RoomMenuArt.INK, SwingConstants.CENTER);
@@ -180,18 +188,35 @@ public final class RoomClientPanel extends JPanel {
         shopButton.addActionListener(event -> {
             if (current.stage() == RoomClientSession.Stage.ROOMS && !current.busy()) {
                 draftStyle = null;
+                draftCrown = null;
+                costumePart = CostumePart.HOODIE;
                 showPage(Page.SHOP);
                 session.openShop();
             }
         });
-        achievementsTab.addActionListener(event -> showPage(Page.ACHIEVEMENTS));
-        wardrobeTab.addActionListener(event -> showPage(Page.SHOP));
-        buyCrown.addActionListener(event -> session.changeCostume(MatchStore.Item.CROWN));
+        achievementsTab.addActionListener(event -> {
+            draftStyle = null;
+            draftCrown = null;
+            showPage(Page.ACHIEVEMENTS);
+        });
+        wardrobeTab.addActionListener(event -> {
+            costumePart = CostumePart.HOODIE;
+            showPage(Page.SHOP);
+        });
+        buyCrown.addActionListener(event -> {
+            costumePart = CostumePart.HEAD;
+            draftCrown = null;
+            session.changeCostume(MatchStore.Item.CROWN);
+        });
         basicHoodie.addActionListener(event -> previewHoodie(PlayerOutfit.Hoodie.BASIC));
         mintHoodie.addActionListener(event -> previewHoodie(PlayerOutfit.Hoodie.MINT));
         yellowHoodie.addActionListener(event -> previewHoodie(PlayerOutfit.Hoodie.YELLOW));
-        basicShell.addActionListener(event -> previewShell(false));
-        greenShell.addActionListener(event -> previewShell(true));
+        basicShell.addActionListener(event -> previewShell(PlayerOutfit.Shell.BASIC));
+        greenShell.addActionListener(event -> previewShell(PlayerOutfit.Shell.GREEN));
+        woodenShell.addActionListener(event -> previewShell(PlayerOutfit.Shell.WOODEN));
+        crownPreview.addActionListener(event -> previewCrown());
+        previousPart.addActionListener(event -> moveCostumePart(-1));
+        nextPart.addActionListener(event -> moveCostumePart(1));
         applyStyle.addActionListener(event -> session.selectStyle(draftStyle));
         exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
@@ -257,18 +282,26 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage shopPage() {
         var page = paperPage(RoomMenuArt.Decorations.WARDROBE);
+        page.setName("costumeShop");
+        previousPart.getAccessibleContext().setAccessibleName("이전 코스튬 부위");
+        nextPart.getAccessibleContext().setAccessibleName("다음 코스튬 부위");
+        bindCostumeKey(page, KeyEvent.VK_UP, "previousCostumePart", () -> moveCostumePart(-1));
+        bindCostumeKey(page, KeyEvent.VK_DOWN, "nextCostumePart", () -> moveCostumePart(1));
+        bindCostumeKey(page, KeyEvent.VK_LEFT, "previousCostume", () -> cycleCostume(-1));
+        bindCostumeKey(page, KeyEvent.VK_RIGHT, "nextCostume", () -> cycleCostume(1));
         page.place(title("치장"), 73, 106, 88, 20);
         page.place(achievementsTab, 169, 107, 52, 19);
-        page.place(shopColor, 73, 130, 146, 13);
+        page.place(previousPart, 73, 128, 20, 16);
+        page.place(shopColor, 96, 128, 102, 16);
+        page.place(nextPart, 201, 128, 20, 16);
         page.place(label("상의 색상", 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, 147, 98, 14);
         page.place(basicHoodie, 72, 163, 47, 21);
         page.place(mintHoodie, 123, 163, 47, 21);
         page.place(yellowHoodie, 174, 163, 47, 21);
-        page.place(label("등딱지", 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, 187, 48, 18);
-        page.place(basicShell, 123, 187, 47, 18);
-        page.place(greenShell, 174, 187, 47, 18);
-        page.place(label("황금 왕관", 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, 207, 90, 13);
-        page.place(label("최종 클리어 1회", 9, RoomMenuArt.INK, SwingConstants.LEFT), 73, 221, 90, 12);
+        page.place(basicShell, 72, 187, 47, 18);
+        page.place(greenShell, 123, 187, 47, 18);
+        page.place(woodenShell, 174, 187, 47, 18);
+        page.place(crownPreview, 73, 210, 84, 20);
         page.place(buyCrown, 163, 210, 58, 20);
         page.place(backButton("shopBack"), 73, 234, 55, 21);
         page.place(applyStyle, 163, 234, 58, 21);
@@ -276,24 +309,32 @@ public final class RoomClientPanel extends JPanel {
         return page;
     }
 
+    private static void bindCostumeKey(JComponent page, int key, String action, Runnable select) {
+        page.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(KeyStroke.getKeyStroke(key, 0), action);
+        page.getActionMap().put(action, new AbstractAction() {
+            private static final long serialVersionUID = 1L;
+            @Override public void actionPerformed(ActionEvent event) { select.run(); }
+        });
+    }
+
     private RoomMenuArt.PaperPage achievementsPage() {
         var page = paperPage(RoomMenuArt.Decorations.WARDROBE);
         page.place(title("업적"), 73, 106, 88, 20);
         page.place(wardrobeTab, 169, 107, 52, 19);
         for (var goal : MatchStore.Goal.values()) {
-            int row = 131 + goal.ordinal() * 25;
-            page.place(label(goal.label, 10, RoomMenuArt.INK, SwingConstants.LEFT), 73, row, 92, 13);
+            int row = 129 + goal.ordinal() * 21;
+            page.place(label(goal.label, 9, RoomMenuArt.INK, SwingConstants.LEFT), 73, row, 92, 11);
             JLabel count = label("", 9, RoomMenuArt.INK, SwingConstants.LEFT);
             count.setName("goal-" + goal.name());
             goalCounts[goal.ordinal()] = count;
-            page.place(count, 73, row + 12, 80, 11);
+            page.place(count, 73, row + 10, 80, 11);
 
             MatchStore.Item reward = goal.reward();
             page.place(label(reward.label, 9, RoomMenuArt.INK, SwingConstants.CENTER), 158, row, 63, 11);
             var action = button("잠김", "reward-" + reward.name(), true, null);
             action.addActionListener(event -> session.changeCostume(reward));
             goalActions[goal.ordinal()] = action;
-            page.place(action, 166, row + 11, 52, 14);
+            page.place(action, 166, row + 9, 52, 12);
         }
         page.place(backButton("achievementsBack"), 73, 234, 55, 21);
         page.place(rewardPreview, 339, 169, 184, 106);
@@ -734,19 +775,54 @@ public final class RoomClientPanel extends JPanel {
 
     private transient java.util.Map<String, PlayerOutfit> screenOutfits;
 
-    private void previewHoodie(PlayerOutfit.Hoodie hoodie) {
-        var style = selectedStyle(current.costumes().equipped());
-        draftStyle = new PlayerOutfit.Body(hoodie, style.greenShell());
+    private void moveCostumePart(int direction) {
+        if (activePage != Page.SHOP || current.costumes() == null) { return; }
+        CostumePart[] parts = CostumePart.values();
+        costumePart = parts[Math.floorMod(costumePart.ordinal() + direction, parts.length)];
         renderWardrobe(current);
     }
 
-    private void previewShell(boolean green) {
+    private void cycleCostume(int direction) {
+        if (activePage != Page.SHOP || current.costumes() == null || !current.wardrobe() || current.busy()) { return; }
         var style = selectedStyle(current.costumes().equipped());
-        draftStyle = new PlayerOutfit.Body(style.hoodie(), green);
+        switch (costumePart) {
+            case HOODIE -> {
+                var options = PlayerOutfit.Hoodie.values();
+                int count = current.styles() ? options.length : 2;
+                previewHoodie(options[Math.floorMod(style.hoodie().ordinal() + direction, count)]);
+            }
+            case SHELL -> {
+                if (!current.styles()) { return; }
+                var options = PlayerOutfit.Shell.values();
+                int count = current.wardrobeFormat() == RoomCodec.WardrobeFormat.SHELLS ? options.length : 2;
+                previewShell(options[Math.floorMod(style.shell().ordinal() + direction, count)]);
+            }
+            case HEAD -> previewCrown();
+        }
+    }
+
+    private void previewHoodie(PlayerOutfit.Hoodie hoodie) {
+        var style = selectedStyle(current.costumes().equipped());
+        costumePart = CostumePart.HOODIE;
+        draftStyle = new PlayerOutfit.Body(hoodie, style.shell());
+        renderWardrobe(current);
+    }
+
+    private void previewShell(PlayerOutfit.Shell shell) {
+        var style = selectedStyle(current.costumes().equipped());
+        costumePart = CostumePart.SHELL;
+        draftStyle = new PlayerOutfit.Body(style.hoodie(), shell);
+        renderWardrobe(current);
+    }
+
+    private void previewCrown() {
+        costumePart = CostumePart.HEAD;
+        draftCrown = !selectedCrown(current.costumes().equipped());
         renderWardrobe(current);
     }
 
     private PlayerOutfit.Body selectedStyle(PlayerOutfit equipped) { return draftStyle == null ? equipped.body() : draftStyle; }
+    private boolean selectedCrown(PlayerOutfit equipped) { return draftCrown == null ? equipped.crown() : draftCrown; }
 
     private void renderWardrobe(RoomClientSession.View view) {
         MatchStore.Wardrobe costumes = view.costumes();
@@ -754,8 +830,13 @@ public final class RoomClientPanel extends JPanel {
         PlayerOutfit equipped = costumes.equipped();
         var style = selectedStyle(equipped);
         var hoodie = style.hoodie();
-        costumePreview.showOutfit(new PlayerOutfit(equipped.crown(), style, equipped.rewards()));
-        shopColor.setText("착용 · " + equipped.hoodie().label);
+        boolean crown = selectedCrown(equipped);
+        costumePreview.showOutfit(new PlayerOutfit(crown, style, equipped.rewards()));
+        shopColor.setText(switch (costumePart) {
+            case HOODIE -> "상의 · " + hoodie.label;
+            case SHELL -> style.shell().label;
+            case HEAD -> crown ? "머리 · 황금 왕관" : "머리 · 기본";
+        });
         boolean editable = view.wardrobe() && !view.busy() && view.stage() == RoomClientSession.Stage.ROOMS;
         boolean mintAvailable = view.styles() || costumes.mintOwned() || view.achievements() != null;
         basicHoodie.setEnabled(editable);
@@ -766,9 +847,18 @@ public final class RoomClientPanel extends JPanel {
         yellowHoodie.setSelected(hoodie == PlayerOutfit.Hoodie.YELLOW);
         basicShell.setEnabled(editable && view.styles());
         greenShell.setEnabled(editable && view.styles());
-        basicShell.setSelected(!style.greenShell());
-        greenShell.setSelected(style.greenShell());
-        applyStyle.setEnabled(editable && !style.equals(equipped.body()));
+        woodenShell.setEnabled(editable && view.wardrobeFormat().supports(MatchStore.Item.WOODEN_SHELL));
+        basicShell.setSelected(style.shell() == PlayerOutfit.Shell.BASIC);
+        greenShell.setSelected(style.shell() == PlayerOutfit.Shell.GREEN);
+        woodenShell.setSelected(style.shell() == PlayerOutfit.Shell.WOODEN);
+        boolean woodSelected = style.shell() == PlayerOutfit.Shell.WOODEN;
+        var wood = MatchStore.Item.WOODEN_SHELL;
+        boolean woodAvailable = costumes.owns(wood) || wood.unlocked(view.achievements());
+        boolean woodSupported = view.wardrobeFormat().supports(wood);
+        applyStyle.setEnabled(editable && !style.equals(equipped.body()) && (!woodSelected || woodSupported && woodAvailable));
+        applyStyle.setText(woodSelected && !woodAvailable ? "잠김" : woodSelected && !costumes.owns(wood) ? "해금" : "적용");
+        crownPreview.setEnabled(editable);
+        crownPreview.setSelected(crown);
         boolean crownAvailable = costumes.crownOwned() || MatchStore.Item.CROWN.unlocked(view.achievements());
         buyCrown.setEnabled(editable && crownAvailable);
         buyCrown.setText(costumes.crownOwned() ? (equipped.crown() ? "해제" : "착용") : crownAvailable ? "해금" : "잠김");
@@ -787,7 +877,7 @@ public final class RoomClientPanel extends JPanel {
             boolean owned = costumes != null && costumes.owns(item);
             boolean available = known && item.unlocked(stats);
             action.setText(owned ? (costumes.wears(item) ? "해제" : "착용") : available ? "해금" : "잠김");
-            action.setEnabled(costumes != null && view.wardrobe() && (item.legacy() || view.styles())
+              action.setEnabled(costumes != null && view.wardrobe() && view.wardrobeFormat().supports(item)
                     && (owned || available) && !view.busy() && view.stage() == RoomClientSession.Stage.ROOMS);
         }
     }

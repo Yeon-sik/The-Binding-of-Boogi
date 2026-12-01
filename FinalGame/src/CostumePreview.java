@@ -30,7 +30,7 @@ final class CostumePreview extends JPanel {
     private void showPrepared(PlayerOutfit outfit) {
         if (!outfit.equals(requested)) { return; }
         shown = outfit;
-        getAccessibleContext().setAccessibleDescription(outfit.hoodie().label + " 상의 · " + (outfit.greenShell() ? "초록 등딱지" : "기본 등딱지")
+        getAccessibleContext().setAccessibleDescription(outfit.hoodie().label + " 상의 · " + outfit.body().shell().label
                 + " · 앞면과 뒷면");
         repaint();
     }

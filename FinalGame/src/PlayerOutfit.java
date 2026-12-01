@@ -11,8 +11,20 @@ public record PlayerOutfit(boolean crown, Body body, Rewards rewards) {
         Hoodie(String label) { this.label = label; }
     }
 
-    public record Body(Hoodie hoodie, boolean greenShell) {
-        public Body { Objects.requireNonNull(hoodie); }
+    public enum Shell {
+        BASIC("기본 등딱지"), GREEN("초록 등딱지"), WOODEN("나무 등딱지");
+
+        final String label;
+        Shell(String label) { this.label = label; }
+    }
+
+    public record Body(Hoodie hoodie, Shell shell) {
+        public Body {
+            Objects.requireNonNull(hoodie);
+            Objects.requireNonNull(shell);
+        }
+
+        public Body(Hoodie hoodie, boolean greenShell) { this(hoodie, greenShell ? Shell.GREEN : Shell.BASIC); }
     }
 
     public record Rewards(boolean goldenPaper, boolean violetAura, boolean starSteps) {
@@ -28,7 +40,7 @@ public record PlayerOutfit(boolean crown, Body body, Rewards rewards) {
     PlayerOutfit(boolean crown, Hoodie hoodie) { this(crown, hoodie, false); }
     PlayerOutfit(boolean crown, Hoodie hoodie, boolean greenShell) { this(crown, new Body(hoodie, greenShell)); }
     Hoodie hoodie() { return body.hoodie(); }
-    boolean greenShell() { return body.greenShell(); }
+    boolean greenShell() { return body.shell() == Shell.GREEN; }
 
     PlayerOutfit(boolean crown, boolean mint) { this(crown, mint ? Hoodie.MINT : Hoodie.BASIC); }
     boolean mintHoodie() { return hoodie() == Hoodie.MINT; }
