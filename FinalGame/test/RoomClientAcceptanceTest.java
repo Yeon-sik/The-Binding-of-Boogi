@@ -196,6 +196,10 @@ public final class RoomClientAcceptanceTest {
                 edt(() -> { table(client).setRowSelectionInterval(roomRow, roomRow); return null; });
                 client.click("joinRoom");
                 await("join v8 room", () -> lobby(client, client == b ? 2 : 1));
+                if (client == c) {
+                    await("basic outfit is available", () -> PlayerOutfit.DEFAULT.equals(c.view().outfits().get(c.view().selfPlayerId())));
+                    checkDefaultPortrait(c, "selfSlot");
+                }
                 if (client == b) {
                     await("the teammate outfit is waiting for its sprites",
                             () -> b.view().outfits().size() == 2 && edt(() -> !button(b, "ready").isEnabled()));
@@ -336,6 +340,29 @@ public final class RoomClientAcceptanceTest {
                 "dynamic buttons use the original atlas highlight");
     }
 
+    private static void checkDefaultPortrait(UiClient client, String slot) throws Exception {
+        BufferedImage card = componentImage(client, slot);
+        int w = card.getWidth(), h = card.getHeight();
+        BufferedImage sprite = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+        edt(() -> {
+            Graphics2D g = sprite.createGraphics();
+            g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+            try { new MvpGameScreen().paintOutfitPreview(g, PlayerOutfit.DEFAULT, false, w / 2, h * 50 / 66, h / 120.0); }
+            finally { g.dispose(); }
+            return null;
+        });
+        int pixels = 0;
+        for (int y = h * 17 / 66; y < h * 50 / 66; y++) {
+            for (int x = 0; x < w; x++) {
+                int color = sprite.getRGB(x, y);
+                if ((color >>> 24) != 255) { continue; }
+                check(card.getRGB(x, y) == color, "the room card uses the default wardrobe sprite at the outfit scale");
+                pixels++;
+            }
+        }
+        check(pixels > 50, "compared the visible portrait");
+    }
+
     private static BufferedImage componentImage(UiClient client, String name) throws Exception {
         return edt(() -> {
             Component component = find(client.panel, name);
@@ -470,6 +497,7 @@ public final class RoomClientAcceptanceTest {
         edt(() -> { table(b).setRowSelectionInterval(0, 0); return null; });
         b.click("joinRoom");
         await("both players in created room", () -> lobby(a, 2) && lobby(b, 2));
+        checkDefaultPortrait(b, "teamSlot");
         check(!a.view().selfPlayerId().equals(b.view().selfPlayerId()), "distinct player IDs");
         await("full room shown", () -> browser(c) && c.view().rooms().stream().anyMatch(info -> info.roomId().equals(room) && info.members() == 2));
         c.set("roomSearch", room);

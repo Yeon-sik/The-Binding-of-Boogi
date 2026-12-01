@@ -1112,8 +1112,10 @@ public final class RoomClientPanel extends JPanel {
         void setMember(LobbySnapshot.Member member, PlayerOutfit preparedOutfit, boolean supportsOutfits) {
             state = member == null ? 2 : member.ready() ? 1 : 0;
             String nextPlayer = member == null ? null : member.playerId();
-            waitingForOutfit = screen != null && supportsOutfits && nextPlayer != null && preparedOutfit == null;
-            if (!waitingForOutfit || !java.util.Objects.equals(nextPlayer, playerId)) { outfit = preparedOutfit; }
+            waitingForOutfit = supportsOutfits && nextPlayer != null && preparedOutfit == null;
+            if (!waitingForOutfit || !java.util.Objects.equals(nextPlayer, playerId)) {
+                outfit = nextPlayer != null && !supportsOutfits && preparedOutfit == null ? PlayerOutfit.DEFAULT : preparedOutfit;
+            }
             playerId = nextPlayer;
             readyLabel.setText(switch (state) { case 0 -> "준비 전"; case 1 -> "준비 완료"; default -> "빈 자리"; });
             readyLabel.setForeground(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
@@ -1132,9 +1134,8 @@ public final class RoomClientPanel extends JPanel {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
             try {
-                boolean dressed = outfit != null && !outfit.equals(PlayerOutfit.DEFAULT) && screen != null;
-                RoomMenuArt.playerSlot(g, state, getWidth(), getHeight(), !dressed && (!waitingForOutfit || outfit != null));
-                if (dressed) {
+                RoomMenuArt.playerSlot(g, state, getWidth(), getHeight(), screen == null && !waitingForOutfit);
+                if (screen != null && outfit != null) {
                     screen.paintOutfitPreview(g, outfit, false, getWidth() / 2, getHeight() * 50 / 66, getHeight() / 120.0);
                 }
             }
