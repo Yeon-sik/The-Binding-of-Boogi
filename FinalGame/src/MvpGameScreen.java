@@ -721,7 +721,7 @@ public final class MvpGameScreen implements GameScreen {
                 g.translate(left + mapColumn * fit + margin * scale, top + headroom * scale);
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
-                if (!expandedMap && world != null) { damage.paintNumbers(g, damageFont, room, now); }
+                if (!expandedMap && world != null) { damage.paintNumbers(g, damageFont, world, now); }
             } finally { g.dispose(); }
         }
     }
