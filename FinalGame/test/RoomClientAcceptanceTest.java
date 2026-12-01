@@ -160,6 +160,11 @@ public final class RoomClientAcceptanceTest {
                     Path home = output.resolve("wardrobe-lobby.png");
                     capture(b, home);
                     check(hasColour(ImageIO.read(home.toFile()), 0xffcf9a31), "the applied hoodie is painted after returning to the main lobby");
+                    b.click("settings");
+                    Path settings = output.resolve("wardrobe-settings.png");
+                    capture(b, settings);
+                    check(hasColour(ImageIO.read(settings.toFile()), 0xffcf9a31), "settings paints the equipped yellow hoodie");
+                    b.click("settingsBack");
                 }
                 if (client == a) {
                     a.click("shop");

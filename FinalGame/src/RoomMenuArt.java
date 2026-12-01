@@ -179,12 +179,13 @@ final class RoomMenuArt {
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
         private final transient Supplier<Lamp> lamp;
-        private transient Predicate<Graphics2D> characterPainter;
+        private final transient Predicate<Graphics2D> characterPainter;
 
-        PaperPage(Decorations decorations, Supplier<Lamp> lamp) {
+        PaperPage(Decorations decorations, Supplier<Lamp> lamp, Predicate<Graphics2D> characterPainter) {
             super(null);
             this.decorations = decorations;
             this.lamp = lamp;
+            this.characterPainter = characterPainter;
             setBackground(BACKGROUND);
         }
 
@@ -192,8 +193,6 @@ final class RoomMenuArt {
             controls.add(new Placement(component, new Rectangle(x, y, width, height), component.getFont()));
             add(component);
         }
-
-        void setCharacterPainter(Predicate<Graphics2D> painter) { characterPainter = painter; }
 
         @Override public void doLayout() {
             Rectangle canvas = viewport();

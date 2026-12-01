@@ -243,12 +243,11 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.PaperPage paperPage(RoomMenuArt.Decorations decorations) {
-        return new RoomMenuArt.PaperPage(decorations, this::menuLamp);
+        return new RoomMenuArt.PaperPage(decorations, this::menuLamp, this::paintMenuOutfit);
     }
 
     private RoomMenuArt.PaperPage mainPage() {
         var page = paperPage(RoomMenuArt.Decorations.MAIN);
-        page.setCharacterPainter(this::paintMenuOutfit);
         placeVersion(page, "mainVersion");
         page.place(startCreate, 79, 122, 134, 23);
         page.place(startJoin, 79, 153, 134, 23);
@@ -384,7 +383,6 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage createPage() {
         var page = paperPage(RoomMenuArt.Decorations.NONE);
-        page.setCharacterPainter(this::paintMenuOutfit);
         page.place(title("방 만들기"), 76, 114, 140, 22);
         page.place(fieldLabel("방 이름", roomNameField), 79, 154, 134, 15);
         page.place(roomNameField, 79, 172, 134, 20);
@@ -395,7 +393,6 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage roomsPage() {
         var page = paperPage(RoomMenuArt.Decorations.ROOMS);
-        page.setCharacterPainter(this::paintMenuOutfit);
         page.place(title("방 참가"), 76, 114, 140, 21);
         page.place(fieldLabel("검색", searchField), 76, 138, 25, 17);
         searchField.setToolTipText("방 이름 또는 ID로 검색");
@@ -429,7 +426,6 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage lobbyPage() {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
-        page.setCharacterPainter(this::paintMenuOutfit);
         placeVersion(page, "lobbyVersion");
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
