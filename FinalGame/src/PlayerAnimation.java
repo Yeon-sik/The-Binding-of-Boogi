@@ -13,7 +13,8 @@ public final class PlayerAnimation {
     public record Pose(Facing facing, int walkFrame, int attackFrame) { }
     private static final long WALK_FRAME = 120_000_000L;
     private static final long[] ATTACK_ENDS = {40_000_000L, 100_000_000L, 180_000_000L, 280_000_000L};
-    private Facing movementFacing = Facing.DOWN;
+    private Facing facing = Facing.DOWN;
+    private Facing movementFacing;
     private Facing attackFacing = Facing.DOWN;
     private Facing aim;
     private boolean moving;
@@ -27,15 +28,22 @@ public final class PlayerAnimation {
         advance(now);
         boolean next = dx != 0 || dy != 0;
         if (next && !moving) { walkTime = 0; }
-        if (next) { movementFacing = Facing.of(dx, dy); }
+        Facing direction = next ? Facing.of(dx, dy) : null;
+        // Repeated movement samples keep the gait running without undoing a turn to attack.
+        if (direction != null && direction != movementFacing) { facing = direction; }
+        movementFacing = direction;
         moving = next;
     }
 
-    public void aim(Facing direction) { aim = direction; }
+    public void aim(Facing direction) {
+        if (direction != null && direction != aim) { facing = direction; }
+        aim = direction;
+    }
 
     public void attack(Facing direction, long now) {
         advance(now);
         attackFacing = direction;
+        facing = direction;
         attackAt = now;
         attacking = true;
         // Never rewind the gait when a shot starts or its direction changes.
@@ -51,8 +59,8 @@ public final class PlayerAnimation {
             }
             if (attackFrame < 0) { attacking = false; }
         }
-        Facing facing = attackFrame >= 0 ? attackFacing : aim != null ? aim : movementFacing;
-        return new Pose(facing, moving ? (int) (walkTime / WALK_FRAME % 4) : -1, attackFrame);
+        Facing displayedFacing = attackFrame >= 0 ? attackFacing : aim != null ? aim : facing;
+        return new Pose(displayedFacing, moving ? (int) (walkTime / WALK_FRAME % 4) : -1, attackFrame);
     }
 
     private void advance(long now) {

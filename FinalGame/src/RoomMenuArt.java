@@ -9,6 +9,9 @@ import java.awt.Graphics2D;
 import java.awt.Point;
 import java.awt.Rectangle;
 import java.awt.RenderingHints;
+import java.awt.event.FocusEvent;
+import java.awt.event.HierarchyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
@@ -16,12 +19,14 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
 /** 메모판 시안의 원본 픽셀 좌표에 Swing 컨트롤과 스프라이트를 함께 배치한다. */
 final class RoomMenuArt {
@@ -174,6 +179,7 @@ final class RoomMenuArt {
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
         private final transient Supplier<Lamp> lamp;
+        private transient Predicate<Graphics2D> characterPainter;
 
         PaperPage(Decorations decorations, Supplier<Lamp> lamp) {
             super(null);
@@ -186,6 +192,8 @@ final class RoomMenuArt {
             controls.add(new Placement(component, new Rectangle(x, y, width, height), component.getFont()));
             add(component);
         }
+
+        void setCharacterPainter(Predicate<Graphics2D> painter) { characterPainter = painter; }
 
         @Override public void doLayout() {
             Rectangle canvas = viewport();
@@ -228,7 +236,7 @@ final class RoomMenuArt {
                 Rectangle canvas = viewport();
                 g.translate(canvas.x, canvas.y);
                 g.scale(canvas.width / (double) SCENE_WIDTH, canvas.height / (double) SCENE_HEIGHT);
-                paintScene(g, decorations, lamp.get(), gaze(canvas));
+                paintScene(g, decorations, lamp.get(), gaze(canvas), characterPainter);
             } finally { g.dispose(); }
         }
     }
@@ -237,6 +245,7 @@ final class RoomMenuArt {
         private static final long serialVersionUID = 1L;
         private final boolean primary;
         private Button art;
+        private boolean mousePress;
 
         MenuButton(String text, String name, boolean primary, Button art) {
             super(text);
@@ -249,21 +258,70 @@ final class RoomMenuArt {
             setRolloverEnabled(true);
             setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
             setPreferredSize(new Dimension(110, 38));
+            addHierarchyListener(event -> {
+                if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) != 0 && !isShowing()) {
+                    cancelMousePress();
+                }
+            });
         }
 
         void setArt(Button value) {
             if (art != value) { art = value; repaint(); }
         }
 
+        @Override protected void processMouseEvent(MouseEvent event) {
+            switch (event.getID()) {
+                case MouseEvent.MOUSE_PRESSED -> {
+                    if (isEnabled() && SwingUtilities.isLeftMouseButton(event) && contains(event.getPoint())) { mousePress = true; }
+                }
+                case MouseEvent.MOUSE_EXITED -> {
+                    if (mousePress) { cancelMousePress(); }
+                }
+                case MouseEvent.MOUSE_RELEASED -> {
+                    if (SwingUtilities.isLeftMouseButton(event)) {
+                        if (mousePress && !contains(event.getPoint())) { cancelMousePress(); }
+                        mousePress = false;
+                    }
+                }
+                default -> { }
+            }
+            super.processMouseEvent(event);
+        }
+
+        @Override protected void processMouseMotionEvent(MouseEvent event) {
+            if (mousePress && event.getID() == MouseEvent.MOUSE_DRAGGED && !contains(event.getPoint())) {
+                cancelMousePress();
+            }
+            super.processMouseMotionEvent(event);
+        }
+
+        @Override protected void processFocusEvent(FocusEvent event) {
+            if (event.getID() == FocusEvent.FOCUS_LOST) { cancelMousePress(); }
+            super.processFocusEvent(event);
+        }
+
+        private void cancelMousePress() {
+            if (mousePress) {
+                mousePress = false;
+                getModel().setArmed(false);
+                getModel().setPressed(false);
+            }
+            getModel().setRollover(false);
+        }
+
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = pixelGraphics(graphics);
             try {
-                int state = getModel().isPressed() && getModel().isArmed() ? 2 : isFocusOwner() || getModel().isRollover() ? 1 : 0;
+                int state = getModel().isPressed() && getModel().isArmed() ? 2 : getModel().isRollover() ? 1 : 0;
                 if (!isEnabled()) { g.setComposite(AlphaComposite.SrcOver.derive(0.55f)); }
-                if (art == null || !paintButton(g, state)) { paintTextButton(g, state); }
-                if (isSelected()) {
-                    g.setColor(WINE);
-                    g.drawRect(2, 2, getWidth() - 5, getHeight() - 5);
+                if (art == null) {
+                    if (!paintLabeledButton(g, state)) { paintTextButton(g, state); }
+                } else if (!paintButton(g, state)) {
+                    paintTextButton(g, state);
+                }
+                if (state == 0 && (isFocusOwner() || isSelected())) {
+                    g.setColor(primary ? CREAM : WINE);
+                    g.drawRect(4, 4, getWidth() - 9, getHeight() - 9);
                 }
             } finally { g.dispose(); }
         }
@@ -291,17 +349,35 @@ final class RoomMenuArt {
             return true;
         }
 
+        private boolean paintLabeledButton(Graphics2D g, int state) {
+            if (POPUPS == null || getWidth() < 3 || getHeight() < 3) { return false; }
+            Button frame = primary ? Button.READY : Button.BACK;
+            int sx = 2 + state * 144;
+            int sy = 2 + frame.row * 70;
+            int edge = Math.min((getWidth() - 1) / 2, Math.max(1, 4 * getHeight() / frame.height));
+            // The outer four columns and an interior column avoid the atlas label and focus marker.
+            tile(g, POPUPS, sx, sy, 4, frame.height, 0, 0, edge, getHeight());
+            tile(g, POPUPS, sx + 5, sy, 1, frame.height, edge, 0, getWidth() - 2 * edge, getHeight());
+            tile(g, POPUPS, sx + frame.width - 4, sy, 4, frame.height, getWidth() - edge, 0, edge, getHeight());
+            paintCaption(g, primary || state != 0 ? CREAM : INK, state == 2 ? Math.max(1, getHeight() / frame.height) : 0);
+            return true;
+        }
+
         private void paintTextButton(Graphics2D g, int state) {
             boolean dark = primary || state != 0;
             g.setColor(dark ? (state == 2 ? WINE.darker() : WINE) : PAPER);
             g.fillRect(1, 1, getWidth() - 2, getHeight() - 2);
             g.setColor(dark ? CREAM : MUTED);
             g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
-            g.setColor(dark ? CREAM : INK);
+            paintCaption(g, dark ? CREAM : INK, 0);
+        }
+
+        private void paintCaption(Graphics2D g, Color color, int offset) {
+            g.setColor(color);
             g.setFont(getFont());
             var metrics = g.getFontMetrics();
             g.drawString(getText(), (getWidth() - metrics.stringWidth(getText())) / 2,
-                    (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent());
+                    (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent() + offset);
         }
     }
 
@@ -312,12 +388,12 @@ final class RoomMenuArt {
         }
     }
 
-    static void playerSlot(Graphics2D g, int state, int width, int height) {
+    static void playerSlot(Graphics2D g, int state, int width, int height, boolean showPortrait) {
         if (!tile(g, POPUPS, 2 + state * 144, 72, 67, 66, 0, 0, width, height)) {
             g.setColor(state == 1 ? new Color(0xC8C7A7) : PAPER);
             g.fillRect(0, 0, width, height);
         }
-        if (state != 2) {
+        if (showPortrait && state != 2) {
             tile(g, POPUPS, 2, 492, 41, 35, 13 * width / 67, 16 * height / 66,
                     41 * width / 67, 35 * height / 66);
         }
@@ -331,10 +407,11 @@ final class RoomMenuArt {
 
     /** 암전 에셋의 순서대로 배경, 조명, 그림자, 부기, 전등을 합성한다. */
     static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze, true);
+        paintDungeon(g, lamp, gaze, true, null);
     }
 
-    private static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze, boolean showBoogi) {
+    private static void paintDungeon(Graphics2D g, Lamp lamp, BoogiMenuArt.Gaze gaze, boolean showBoogi,
+            Predicate<Graphics2D> characterPainter) {
         if (BACKDROP != null) { g.drawImage(BACKDROP, 0, 0, null); }
         else {
             g.setColor(BACKGROUND);
@@ -343,13 +420,14 @@ final class RoomMenuArt {
         LAMP_GLOW.paint(g, lamp.glowOpacity);
         if (showBoogi) {
             BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
-            if (BOOGI != null) { BOOGI.paint(g, gaze); }
+            if ((characterPainter == null || !characterPainter.test(g)) && BOOGI != null) { BOOGI.paint(g, gaze); }
         }
         lamp.sprite.paint(g);
     }
 
-    private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE);
+    private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze,
+            Predicate<Graphics2D> characterPainter) {
+        paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE, characterPainter);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);
