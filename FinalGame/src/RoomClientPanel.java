@@ -249,6 +249,7 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage mainPage() {
         var page = paperPage(RoomMenuArt.Decorations.MAIN);
         page.setCharacterPainter(this::paintMenuOutfit);
+        placeVersion(page, "mainVersion");
         page.place(startCreate, 79, 122, 134, 23);
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
@@ -429,9 +430,7 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage lobbyPage() {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
         page.setCharacterPainter(this::paintMenuOutfit);
-        var version = label("V" + GameClient.APP_VERSION, 9, Color.WHITE, SwingConstants.LEFT);
-        version.setName("lobbyVersion");
-        page.place(version, 9, 7, 76, 13);
+        placeVersion(page, "lobbyVersion");
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
         page.place(selfSlot, 76, 149, 67, 66);
@@ -440,6 +439,12 @@ public final class RoomClientPanel extends JPanel {
         page.place(leaveButton, 76, 227, 52, 20);
         page.place(readyButton, 134, 227, 82, 20);
         return page;
+    }
+
+    private static void placeVersion(RoomMenuArt.PaperPage page, String name) {
+        var version = label("V" + GameClient.APP_VERSION, 9, Color.WHITE, SwingConstants.LEFT);
+        version.setName(name);
+        page.place(version, 9, 7, 76, 13);
     }
 
     private JPanel gamePage(GameScreen screen) {

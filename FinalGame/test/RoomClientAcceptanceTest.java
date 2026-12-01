@@ -229,7 +229,8 @@ public final class RoomClientAcceptanceTest {
                     JLabel label = (JLabel) find(client.panel, "dungeonLabel");
                     client.checkVisible(label, "dungeonLabel");
                     check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
-                    check(!find(client.panel, "lobbyVersion").getParent().isVisible(), "gameplay hides the lobby version");
+                    check(!find(client.panel, "mainVersion").getParent().isVisible()
+                            && !find(client.panel, "lobbyVersion").getParent().isVisible(), "gameplay hides the lobby versions");
                     return null;
                 });
             }
@@ -393,7 +394,8 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static void flow(UiClient a, UiClient b, UiClient c, Path output) throws Exception {
-        check(edt(() -> !find(a.panel, "lobbyVersion").getParent().isVisible()), "login hides the lobby version");
+        check(edt(() -> !find(a.panel, "mainVersion").getParent().isVisible()
+                && !find(a.panel, "lobbyVersion").getParent().isVisible()), "login hides the lobby versions");
         capture(a, output.resolve("login.png"));
         a.authenticate(true, "first_user", "short");
         b.click("authSettings"); c.click("authSettings");
@@ -416,6 +418,7 @@ public final class RoomClientAcceptanceTest {
         a.authenticate(false, "first_user", "test-password-123");
         await("first login", () -> browser(a));
         await("the lamp is on after login", () -> lampPixel(a, "startCreate") == 0xfffff2d6);
+        checkTopLeftVersion(a, "mainVersion");
         capture(a, output.resolve("main.png"));
         b.authenticate(false, "first_user", "test-password-123");
         await("duplicate login", () -> !b.view().busy() && b.view().error());
@@ -474,13 +477,7 @@ public final class RoomClientAcceptanceTest {
 
         a.click("ready");
         await("ready propagated to both clients", () -> ready(a, a.view().selfPlayerId()) && ready(b, a.view().selfPlayerId()) && !a.view().busy());
-        edt(() -> {
-            var version = (JLabel) find(b.panel, "lobbyVersion");
-            b.checkVisible(version, "lobbyVersion");
-            check(version.getText().equals("V" + GameClient.APP_VERSION) && java.awt.Color.WHITE.equals(version.getForeground())
-                    && version.getX() < 40 && version.getY() < 32, "the white client version is at the lobby's top left");
-            return null;
-        });
+        checkTopLeftVersion(b, "lobbyVersion");
         capture(b, output.resolve("lobby.png"));
         a.click("ready");
         await("ready cancellation", () -> !ready(a, a.view().selfPlayerId()) && !ready(b, a.view().selfPlayerId()) && !a.view().busy());
@@ -734,6 +731,16 @@ public final class RoomClientAcceptanceTest {
     private static void rejects(Runnable action) {
         try { action.run(); } catch (IllegalArgumentException expected) { return; }
         throw new AssertionError("Malformed room data accepted");
+    }
+
+    private static void checkTopLeftVersion(UiClient client, String name) throws Exception {
+        edt(() -> {
+            var version = (JLabel) find(client.panel, name);
+            client.checkVisible(version, name);
+            check(version.getText().equals("V" + GameClient.APP_VERSION) && java.awt.Color.WHITE.equals(version.getForeground())
+                    && version.getX() < 40 && version.getY() < 32, "the white client version is at the lobby's top left");
+            return null;
+        });
     }
     private static void check(boolean valid, String label) { if (!valid) { throw new AssertionError(label); } }
 
