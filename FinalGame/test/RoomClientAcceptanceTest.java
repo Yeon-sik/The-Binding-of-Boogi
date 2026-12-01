@@ -99,31 +99,43 @@ public final class RoomClientAcceptanceTest {
                 client.authenticate(false, account, "test-password-123");
                 await("v8 login", () -> browser(client));
                 if (client == b) {
+                    check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
                     b.click("shop");
                     await("new account wardrobe loads", () -> !b.view().busy());
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
+                    check(edt(() -> ((JLabel) find(b.panel, "hoodieOption")).getText().equals("기본")
+                            && ((JLabel) find(b.panel, "shellOption")).getText().equals("기본")
+                            && find(b.panel, "crownPreview") == null && find(b.panel, "hoodieMint") == null),
+                            "the wardrobe has two selectors and no direct item or crown buttons");
                     b.click("achievementsTab");
                     check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10회")
                             && ((JLabel) find(b.panel, "goal-TEAM_ROOMS")).getText().equals("0 / 15회")), "team achievement rows are visible");
                     check(edt(() -> !button(b, "reward-GOLDEN_PAPER").isEnabled() && !button(b, "reward-VIOLET_AURA").isEnabled()
                             && !button(b, "reward-STAR_STEPS").isEnabled()), "unearned rewards are locked");
+                    var undecorated = componentImage(b, "rewardPreview");
+                    b.click("preview-CROWN");
+                    var withCrown = componentImage(b, "rewardPreview");
+                    check(!hasColour(undecorated, 0xffffd96e) && hasColour(withCrown, 0xffffd96e),
+                            "preview paints even a locked crown");
+                    check(!b.view().costumes().equipped().crown(), "preview does not equip the crown");
+                    capture(b, output.resolve("achievement-preview.png"));
                     b.click("wardrobeTab");
                     edt(() -> { costumeKey(b, KeyEvent.VK_LEFT); return null; });
                     await("left wraps from basic to yellow", () -> previewDescription(b).startsWith("노란색"));
-                    b.click("hoodieMint");
+                    b.click("hoodiePrevious");
                     await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
                     check(b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC,
                             "preview does not change the server outfit");
                     b.click("applyStyle");
                     await("mint applies for a new account", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
-                    b.click("hoodieBasic");
+                    b.click("hoodiePrevious");
                     b.click("applyStyle");
                     await("base colour can be restored", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC);
-                    b.click("hoodieYellow");
-                    b.click("shellWooden");
+                    b.click("hoodiePrevious");
+                    edt(() -> { costumeKey(b, KeyEvent.VK_DOWN); costumeKey(b, KeyEvent.VK_LEFT); return null; });
                     await("locked wooden shell can be previewed", () -> previewDescription(b).contains("나무 등딱지"));
                     check(edt(() -> !button(b, "applyStyle").isEnabled()), "locked wooden shell cannot be applied");
-                    b.click("shellGreen");
+                    b.click("shellPrevious");
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
                     check(!b.view().costumes().equipped().greenShell(), "shell preview does not equip it");
@@ -140,10 +152,9 @@ public final class RoomClientAcceptanceTest {
                 if (client == a) {
                     a.click("shop");
                     await("wardrobe loads", () -> !a.view().busy());
-                    a.click("buyCrown");
-                    await("achievement unlock equips crown", () -> !a.view().busy() && a.view().costumes().equipped().crown());
                     a.click("achievementsTab");
-                    for (var item : List.of(MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA, MatchStore.Item.STAR_STEPS)) {
+                    for (var item : List.of(MatchStore.Item.CROWN, MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA,
+                            MatchStore.Item.STAR_STEPS)) {
                         a.click("reward-" + item.name());
                         await("achievement item equips " + item, () -> !a.view().busy() && a.view().costumes().wears(item));
                     }
@@ -255,6 +266,17 @@ public final class RoomClientAcceptanceTest {
             }
         }
         return false;
+    }
+
+    private static BufferedImage componentImage(UiClient client, String name) throws Exception {
+        return edt(() -> {
+            Component component = find(client.panel, name);
+            client.checkVisible(component, name);
+            var image = new BufferedImage(component.getWidth(), component.getHeight(), BufferedImage.TYPE_INT_RGB);
+            Graphics2D graphics = image.createGraphics();
+            try { component.printAll(graphics); } finally { graphics.dispose(); }
+            return image;
+        });
     }
 
     private static void gameKey(UiClient client, int key, boolean released) {

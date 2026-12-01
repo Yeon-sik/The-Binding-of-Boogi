@@ -9,6 +9,7 @@ final class CostumePreview extends JPanel {
     private final transient GameScreen screen;
     private transient PlayerOutfit requested;
     private transient PlayerOutfit shown;
+    private String caption = "미리보기";
 
     CostumePreview(GameScreen screen) {
         this.screen = screen;
@@ -17,6 +18,13 @@ final class CostumePreview extends JPanel {
         setVisible(screen != null);
         setFont(RoomMenuArt.FONT.deriveFont(10f));
         getAccessibleContext().setAccessibleName("치장 미리보기");
+    }
+
+    void setCaption(String caption) {
+        if (this.caption.equals(caption)) { return; }
+        this.caption = caption;
+        getAccessibleContext().setAccessibleName(caption);
+        repaint();
     }
 
     void showOutfit(PlayerOutfit outfit) {
@@ -47,7 +55,7 @@ final class CostumePreview extends JPanel {
             screen.paintOutfitPreview(g, shown, false, front, feet, scale * 1.12);
             screen.paintOutfitPreview(g, shown, true, back, feet, scale * 1.12);
             g.setFont(getFont());
-            caption(g, "미리보기", getWidth() / 2, (int) Math.round(12 * scale));
+            caption(g, caption, getWidth() / 2, (int) Math.round(12 * scale));
             caption(g, "앞면", front, (int) Math.round(102 * scale));
             caption(g, "뒷면", back, (int) Math.round(102 * scale));
         } finally { g.dispose(); }
