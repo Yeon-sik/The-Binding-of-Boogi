@@ -27,9 +27,41 @@ public final class MvpDungeonScreenTest {
             roomBoundary();
             explore(artifacts);
             authoredRoom(artifacts);
+            potionShop(artifacts);
         });
-        System.out.println("ALL MVP DUNGEON SCREEN TESTS PASSED: 3 groups (headless local exploration and room practice)");
+        System.out.println("ALL MVP DUNGEON SCREEN TESTS PASSED: room boundaries, local exploration, room practice and shop controls");
         System.out.println("DUNGEON_SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
+    }
+
+    private static void potionShop(Path artifacts) {
+        var screen = new MvpGameScreen(() -> 100_000_000L, false);
+        List<GameInput> inputs = new ArrayList<>();
+        screen.enterRoom("P1", input -> { inputs.add(input); return true; });
+        screen.showLobby(new LobbySnapshot("R1", LobbySnapshot.Phase.PLAYING, List.of(new LobbySnapshot.Member("P1", true))));
+        var dungeon = new GameSnapshot.Dungeon(new GameSnapshot.RoomVisit("SHOP", 2), java.util.Set.of("START", "SHOP"),
+                java.util.Set.of("START", "SHOP"), MvpDungeonMap.generate(1, 1L));
+        var envelope = envelope(1, 100);
+        for (int tick = 1; tick <= 4; tick++) {
+            int count = tick == 4 ? GameSnapshot.Player.NO_INVENTORY : tick == 1 ? 0 : 1;
+            int hp = tick == 3 ? 70 : 100;
+            var player = new GameSnapshot.Player("P1", 110, 130, hp, 100, tick == 1 ? 10 : 0, count);
+            var game = new GameSnapshot(tick, GameSnapshot.Phase.RUNNING, 1, List.of(player), List.of(), List.of(), dungeon);
+            screen.showGame(new VerifiedSnapshot(1, "R1", envelope.matchId(), envelope.rulesVersion(), 3, envelope.headHash(), game));
+            if (tick == 1) {
+                screen.showMatchGold(10);
+                key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, true);
+                check(inputs.equals(List.of(new GameInput.BuyPotion())), "holding E buys once even at full health");
+                save(screen, artifacts.resolve("shop-potion.png"));
+            } else if (tick == 4) {
+                key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, true);
+                check(inputs.getLast() instanceof GameInput.BuyHeal, "old server retains instant healing");
+            } else {
+                key(screen, KeyEvent.VK_Q, false); key(screen, KeyEvent.VK_Q, false); key(screen, KeyEvent.VK_Q, true);
+                check(inputs.size() == (tick == 2 ? 1 : 2), "full HP avoids waste and one Q press consumes one dose");
+                if (tick == 3) { check(inputs.getLast() instanceof GameInput.UsePotion, "uses the potion"); }
+            }
+        }
+        screen.leaveRoom();
     }
 
     private static void authoredRoom(Path artifacts) {

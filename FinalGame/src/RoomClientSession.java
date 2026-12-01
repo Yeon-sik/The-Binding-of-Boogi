@@ -15,7 +15,7 @@ import javax.swing.Timer;
 /** 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
 final class RoomClientSession {
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST,
+    private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
@@ -254,7 +254,7 @@ final class RoomClientSession {
             case JOIN_ROOM -> "방에 입장하는 중입니다…";
             case LEAVE_ROOM -> "방에서 나가는 중입니다…";
             case SET_READY -> "준비 상태를 변경하는 중입니다…";
-            case SYNC_REQUEST -> "대기실 상태를 확인하는 중입니다…";
+            case SYNC_REQUEST, SYNC_ITEMS -> "대기실 상태를 확인하는 중입니다…";
             case SUBSCRIBE_CHAT -> "채팅을 연결하는 중입니다…";
         };
         if (!client.send(action + "|" + pending.id() + suffix)) {
@@ -353,6 +353,10 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.SYNC_ITEMS) {
+            begin(Action.SYNC_REQUEST, "", "|" + roomId);
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.ACHIEVEMENTS_V2) {
             begin(Action.ACHIEVEMENTS, pending.argument(), "");
             return;
@@ -448,14 +452,14 @@ final class RoomClientSession {
                 replica = new RoomMatchReplica(roomId);
                 stage = Stage.LOBBY;
                 if (joiningLobby != null) { acceptLobby(joiningLobby); joiningLobby = null; }
-                begin(Action.SYNC_REQUEST, "", "|" + roomId);
+                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
             }
             case LEAVE_ROOM -> {
                 clearRoom();
                 stage = Stage.ROOMS;
                 begin(teamStats ? Action.ACHIEVEMENTS_V2 : Action.ACHIEVEMENTS, "", "");
             }
-            case SYNC_REQUEST -> {
+            case SYNC_REQUEST, SYNC_ITEMS -> {
                 if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
                 else { message = "대기실 상태가 갱신되었습니다."; }
             }

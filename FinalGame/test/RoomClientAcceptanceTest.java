@@ -244,6 +244,10 @@ public final class RoomClientAcceptanceTest {
                 });
             }
             DungeonLayout layout = a.view().game().game().dungeon().layout();
+            for (UiClient client : List.of(a, b)) {
+                check(client.view().game().game().players().stream().allMatch(p -> p.potions() == 0),
+                        "both TLS clients receive the new match inventory after room sync");
+            }
             check(layout != null && layout.equals(b.view().game().game().dungeon().layout())
                     && (layout.cells().size() == 6 || layout.cells().size() == 7), "both Swing clients receive the same layout");
             String first = a.view().selfPlayerId(), second = b.view().selfPlayerId();
@@ -675,6 +679,18 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static void codec() {
+        var player = new GameSnapshot.Player("P1", 100, 120, 70, 100, 10, 2);
+        var game = new GameSnapshot(4, GameSnapshot.Phase.RUNNING, 1, List.of(player), List.of(), List.of());
+        var snap = new VerifiedSnapshot(1, "R1", "1".repeat(32), "mvp", 1, "0".repeat(64), game);
+        String modern = RoomCodec.snapshot(snap, true);
+        check(RoomCodec.snapshot(modern).game().players().getFirst().potions() == 2, "inventory snapshot round trip");
+        check(RoomCodec.snapshot(RoomCodec.snapshot(snap)).game().players().getFirst().potions() == -1, "legacy snapshot shape");
+        rejects(() -> RoomCodec.snapshot(modern.replace("70,100,2", "70,100,-1")));
+        for (GameInput input : List.of(new GameInput.BuyPotion(), new GameInput.UsePotion())) {
+            check(((RoomCodec.Input) RoomCodec.request(RoomCodec.input(1, snap, input))).input().equals(input), "potion input round trip");
+        }
+        check(((RoomCodec.Sync) RoomCodec.request("SYNC_ITEMS|1|R1")).inventory()
+                && !((RoomCodec.Sync) RoomCodec.request("SYNC_REQUEST|1|R1")).inventory(), "optional item sync");
         String title = "<html>한글|,; 방</html>";
         var room = new RoomCodec.RoomInfo("R3", title, 1, LobbySnapshot.Phase.WAITING);
         check(RoomCodec.roomList(RoomCodec.roomList(List.of(room))).equals(List.of(room)), "delimiter-safe room names");

@@ -71,6 +71,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private MvpWalkVelocity velocity = MvpWalkVelocity.STOP;
         private int hp = MvpGameRules.PLAYER_HP;
         private long gold;
+        private int potions;
         private long nextShotTick;
         private long nextHurtTick;
         private GameInput.Attack pendingShot;
@@ -195,11 +196,22 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         if (fighter.hp == 0) { return StepResult.rejected(state, GameError.PLAYER_DOWN); }
         switch (input) {
             case GameInput.BuyHeal ignored -> {
-                if (state.dungeon == null || MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).kind()
-                        != DungeonLayout.Kind.SHOP || fighter.gold < HEAL_PRICE || fighter.hp == MvpGameRules.PLAYER_HP) {
+                if (!canBuyPotion(state, fighter) || fighter.hp == MvpGameRules.PLAYER_HP) {
                     return StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
                 }
                 fighter.gold -= HEAL_PRICE;
+                fighter.hp = Math.min(MvpGameRules.PLAYER_HP, fighter.hp + SHOP_HEAL);
+            }
+            case GameInput.BuyPotion ignored -> {
+                if (!canBuyPotion(state, fighter)) { return StepResult.rejected(state, GameError.SHOP_UNAVAILABLE); }
+                fighter.gold -= HEAL_PRICE;
+                fighter.potions++;
+            }
+            case GameInput.UsePotion ignored -> {
+                if (fighter.potions == 0 || fighter.hp == MvpGameRules.PLAYER_HP) {
+                    return StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
+                }
+                fighter.potions--;
                 fighter.hp = Math.min(MvpGameRules.PLAYER_HP, fighter.hp + SHOP_HEAL);
             }
             case GameInput.Move move -> fighter.movement.update(move, state.tick);
@@ -267,7 +279,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     @Override
     public GameSnapshot snapshot(State state) {
         List<GameSnapshot.Player> players = state.fighters.values().stream().map(f ->
-                new GameSnapshot.Player(f.id, f.x, f.y, f.hp, MvpGameRules.PLAYER_HP, f.gold)).toList();
+                new GameSnapshot.Player(f.id, f.x, f.y, f.hp, MvpGameRules.PLAYER_HP, f.gold,
+                        state.mode == Mode.RANDOM ? f.potions : GameSnapshot.Player.NO_INVENTORY)).toList();
         List<GameSnapshot.Monster> monsters = state.monsters.values().stream().map(m ->
                 new GameSnapshot.Monster(m.id, m.kind, (int) Math.round(m.x), (int) Math.round(m.y), m.hp,
                         m.maxHp, state.phase != GameSnapshot.Phase.RUNNING ? null
@@ -678,6 +691,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             fighter.stopMovement();
             events.add(new GameDomainEvent.PlayerDown(state.stageId, fighter.id, reason));
         }
+    }
+
+    private static boolean canBuyPotion(State state, Fighter fighter) {
+        return fighter.gold >= HEAL_PRICE && state.dungeon != null
+                && MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).kind() == DungeonLayout.Kind.SHOP;
     }
 
     private static double centerX(Fighter fighter) { return fighter.x + MvpGameRules.PLAYER_SIZE / 2.0; }
