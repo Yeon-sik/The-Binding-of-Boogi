@@ -447,9 +447,10 @@ public final class RoomClientPanel extends JPanel {
         JPanel page = new JPanel(new BorderLayout());
         page.setBackground(RoomMenuArt.BACKGROUND);
         page.add(screen.component(), BorderLayout.CENTER);
+        leaveGameButton.setFont(RoomMenuArt.FONT.deriveFont(15f));
+        if (screen.placeRoomAction(leaveGameButton)) { return page; }
         JPanel footer = new JPanel(new FlowLayout(FlowLayout.RIGHT, 12, 4));
         footer.setOpaque(false);
-        leaveGameButton.setFont(RoomMenuArt.FONT.deriveFont(15f));
         footer.add(leaveGameButton);
         page.add(footer, BorderLayout.SOUTH);
         return page;

@@ -39,12 +39,18 @@ public final class MvpGameScreen implements GameScreen {
     private static final int ARENA_HEADROOM = 74;
     private static final int CHAT_HEADROOM = 69;
     private static final int ARENA_FOOTROOM = 18;
+    private static final double ROOM_ZOOM = 1.30;
+    private static final double MAP_ZOOM = 2.0;
     private static final int CHAT_HISTORY_SIZE = 7;
     private static final int CHAT_VISIBLE_LINES = 2;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
-    private final JPanel root = new JPanel(new BorderLayout(0, 12));
+    private static final Color HUD_PANEL = new Color(31, 49, 53);
+    private static final Color HUD_LINE = new Color(76, 99, 100);
+    private static final Color MUTED = new Color(190, 202, 187);
+    private final JPanel root = new JPanel(new BorderLayout(0, 4));
+    private final JPanel roomActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final Arena canvas = new Arena();
     private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
     private final JLabel stageLabel = label("stageLabel", "STAGE —");
@@ -54,7 +60,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel lobbyLabel = label("lobbyLabel", "");
     private final JLabel inputLabel = label("inputLabel", "");
     private final JLabel dungeonLabel = label("dungeonLabel", "");
-    private final JLabel controls = label("controls", CONTROL_HINT);
+    private final JLabel controls = label("controls", "");
     private final JTextField chatInput = new JTextField();
     private final Footer footer = new Footer();
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
@@ -88,38 +94,59 @@ public final class MvpGameScreen implements GameScreen {
         renderer = new MvpArenaRenderer(sprites);
         root.setName("mvpGameScreen");
         root.setBackground(BACKGROUND);
-        root.setBorder(BorderFactory.createEmptyBorder(18, 20, 12, 20));
+        root.setBorder(BorderFactory.createEmptyBorder(4, 12, 3, 12));
         root.setPreferredSize(new Dimension(1040, 826));
         root.setMinimumSize(new Dimension(760, 560));
         root.setFocusable(true);
         root.setFocusTraversalKeysEnabled(false);
-        JPanel header = new JPanel(new BorderLayout(0, 14));
-        header.setOpaque(false);
         JLabel title = label("gameTitle", "The Binding of Boogi");
-        title.setFont(sprites.font(22));
+        title.setFont(sprites.font(18));
         selfLabel.setFont(sprites.font(12));
         selfLabel.setForeground(new Color(72, 222, 190));
-        header.add(title, BorderLayout.WEST);
-        header.add(selfLabel, BorderLayout.EAST);
-        JPanel status = new JPanel(new FlowLayout(FlowLayout.LEFT, 20, 0));
+        roomActions.setOpaque(false);
+        roomActions.add(selfLabel);
+        JPanel status = new JPanel(new java.awt.GridBagLayout());
         status.setOpaque(false);
         for (JLabel item : new JLabel[] {stageLabel, healthLabel, matchGoldLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
-            item.setFont(sprites.font(12)); status.add(item);
+            item.setFont(sprites.font(12));
+            item.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, HUD_LINE),
+                    BorderFactory.createEmptyBorder(0, 7, 0, 7)));
+            status.add(item);
         }
-        header.add(status, BorderLayout.SOUTH);
+        JPanel header = new HudHeader(title, status);
+        styleSection(header, "gameStatusBar");
         root.add(header, BorderLayout.NORTH);
         canvas.setName("gameArena");
         canvas.setFocusable(true);
         canvas.setFocusTraversalKeysEnabled(false);
         root.add(canvas, BorderLayout.CENTER);
-        footer.setOpaque(false);
+        JPanel dock = new JPanel(new BorderLayout(8, 0));
+        dock.setOpaque(false);
+        JPanel keys = new JPanel(new java.awt.GridLayout(2, 1, 0, 2));
+        styleSection(keys, "gameControlPanel");
+        JLabel movementKeys = label("movementKeys", CONTROL_HINT);
+        movementKeys.setFont(sprites.font(14));
+        controls.setForeground(MUTED);
+        keys.add(movementKeys);
+        keys.add(controls);
+        dock.add(keys, BorderLayout.WEST);
+        styleSection(footer, "gameChatPanel");
         footer.setFont(sprites.font(13));
         controls.setFont(sprites.font(12));
         inputLabel.setFont(sprites.font(11));
         inputLabel.setForeground(new Color(247, 188, 81));
-        footer.add(controls, BorderLayout.WEST); footer.add(inputLabel, BorderLayout.EAST);
+        JLabel chatKey = label("chatKey", "Enter  채팅");
+        chatKey.setFont(sprites.font(12));
+        footer.add(chatKey, BorderLayout.WEST);
+        inputLabel.setVisible(false);
+        dock.add(inputLabel, BorderLayout.EAST);
         chatInput.setName("gameChatInput");
         chatInput.setFont(footer.getFont());
+        chatInput.setBackground(BACKGROUND);
+        chatInput.setForeground(LIGHT);
+        chatInput.setCaretColor(LIGHT);
+        chatInput.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
+                BorderFactory.createEmptyBorder(2, 6, 2, 6)));
         chatInput.getAccessibleContext().setAccessibleName("게임 채팅");
         chatInput.setToolTipText("Enter로 채팅 입력 및 전송");
         chatInput.setVisible(false);
@@ -130,7 +157,9 @@ public final class MvpGameScreen implements GameScreen {
             @Override public void actionPerformed(ActionEvent event) { root.requestFocusInWindow(); }
         });
         footer.add(chatInput, BorderLayout.CENTER);
-        root.add(footer, BorderLayout.SOUTH);
+        footer.setVisible(false);
+        dock.add(footer, BorderLayout.CENTER);
+        root.add(dock, BorderLayout.SOUTH);
         bindKeys();
         FocusAdapter focus = new FocusAdapter() {
             @Override public void focusLost(FocusEvent event) { clearInput(true); closeMap(); }
@@ -145,6 +174,19 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     @Override public JComponent component() { return root; }
+
+    @Override public boolean placeRoomAction(JComponent action) {
+        action.setPreferredSize(new Dimension(action.getPreferredSize().width, 30));
+        roomActions.add(action);
+        return true;
+    }
+
+    private static void styleSection(JPanel section, String name) {
+        section.setName(name);
+        section.setBackground(HUD_PANEL);
+        section.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
+                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+    }
 
     @Override
     public void enterRoom(String selfPlayerId, GameInputSink sink) {
@@ -236,7 +278,9 @@ public final class MvpGameScreen implements GameScreen {
         requireEdt();
         chatSender = Objects.requireNonNull(send);
         chatInput.setVisible(true);
-        footer.setBorder(BorderFactory.createEmptyBorder(CHAT_VISIBLE_LINES * footer.lineHeight() + 4, 0, 0, 0));
+        footer.setVisible(true);
+        footer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
+                BorderFactory.createEmptyBorder(CHAT_VISIBLE_LINES * footer.lineHeight() + 4, 8, 4, 8)));
         footer.setToolTipText("");
         updateControls();
         root.revalidate();
@@ -284,9 +328,8 @@ public final class MvpGameScreen implements GameScreen {
 
     private void updateControls() {
         boolean exitOpen = dungeon != null && latest != null && dungeon.stageExitOpen(latest.game().phase());
-        controls.setText(CONTROL_HINT + (dungeon == null ? "" : (exitOpen ? "     문으로 돌아가기 · 계단으로 내려가기" : "     열린 문으로 이동") + "     Tab 지도")
-                + (chatSender == null ? "" : "     Enter 채팅")
-                + (inShop() ? "     E 체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)" : ""));
+        controls.setText((dungeon == null ? "" : "Tab  지도    " + (exitOpen ? "문으로 돌아가기 · 계단으로 내려가기" : "열린 문으로 이동"))
+                + (inShop() ? "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)" : ""));
     }
 
     @Override
@@ -301,6 +344,7 @@ public final class MvpGameScreen implements GameScreen {
         renderer.setOutfits(java.util.Map.of());
         chatInput.setText("");
         chatInput.setVisible(false);
+        footer.setVisible(false);
         footer.setBorder(null);
         footer.setToolTipText(null);
         clearGame();
@@ -430,9 +474,10 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private boolean send(GameInput message) {
-        if (input != null && input.send(message)) { inputLabel.setText(""); return true; }
+        if (input != null && input.send(message)) { inputLabel.setVisible(false); return true; }
         clearInput(false);
         inputLabel.setText("입력을 전달할 수 없습니다");
+        inputLabel.setVisible(true);
         return false;
     }
 
@@ -442,7 +487,7 @@ public final class MvpGameScreen implements GameScreen {
         held.clear();
         updateInputPose();
         if (sendStop && wasMoving && input != null) { input.send(new GameInput.Move(0, 0)); }
-        inputLabel.setText("");
+        inputLabel.setVisible(false);
     }
 
     private boolean canPlay() {
@@ -500,6 +545,8 @@ public final class MvpGameScreen implements GameScreen {
             case FAILED -> "전원 쓰러짐";
             case ABORTED -> "경기 취소";
         });
+        dungeonLabel.setVisible(room != null);
+        lobbyLabel.setVisible(!lobbyLabel.getText().isEmpty());
     }
 
     GameSnapshot displayedGame() { return presentation.frame(clock.getAsLong()); }
@@ -518,6 +565,40 @@ public final class MvpGameScreen implements GameScreen {
         if (!SwingUtilities.isEventDispatchThread()) { throw new IllegalStateException("Use MvpGameScreen on the EDT"); }
     }
 
+    private final class HudHeader extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private final JLabel title;
+        private final JPanel status;
+
+        HudHeader(JLabel title, JPanel status) {
+            super(null);
+            this.title = title;
+            this.status = status;
+            add(title); add(status); add(roomActions);
+        }
+
+        private boolean twoRows(int width) {
+            return width < title.getPreferredSize().width + status.getPreferredSize().width + roomActions.getPreferredSize().width + 42;
+        }
+
+        @Override public Dimension getPreferredSize() {
+            int top = Math.max(30, roomActions.getPreferredSize().height);
+            return new Dimension(0, top + 8 + (twoRows(root.getWidth() - 24) ? status.getPreferredSize().height + 4 : 0));
+        }
+
+        @Override public void doLayout() {
+            int right = roomActions.getPreferredSize().width;
+            int titleWidth = title.getPreferredSize().width;
+            int height = Math.max(30, roomActions.getPreferredSize().height);
+            title.setBounds(9, 4, titleWidth, height);
+            roomActions.setBounds(getWidth() - right - 2, 4, right, height);
+            boolean wrap = twoRows(getWidth());
+            int left = wrap ? 9 : titleWidth + 21;
+            status.setBounds(left, wrap ? height + 6 : 4, status.getPreferredSize().width,
+                    wrap ? status.getPreferredSize().height : height);
+        }
+    }
+
     private final class Footer extends JPanel {
         private static final long serialVersionUID = 1L;
 
@@ -533,10 +614,10 @@ public final class MvpGameScreen implements GameScreen {
             FontMetrics metrics = g.getFontMetrics();
             int visible = Math.min(CHAT_VISIBLE_LINES, chatHistory.size());
             int hidden = chatHistory.size() - visible;
-            int y = (CHAT_VISIBLE_LINES - visible) * lineHeight() + metrics.getAscent();
+            int y = (CHAT_VISIBLE_LINES - visible) * lineHeight() + metrics.getAscent() + 2;
             for (String line : chatHistory) {
                 if (hidden > 0) { hidden--; continue; }
-                g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth()), 0, y);
+                g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth() - 18), 9, y);
                 y += lineHeight();
             }
         }
@@ -561,13 +642,24 @@ public final class MvpGameScreen implements GameScreen {
                 MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
                 int margin = dungeon == null ? ARENA_SIDE_MARGIN : MvpDoorArt.VIEW_MARGIN;
                 int displayWidth = room.width() + margin * 2;
-                int headroom = dungeon == null ? ARENA_HEADROOM : MvpDoorArt.VIEW_MARGIN + 4;
-                if (chatSender != null) { headroom = Math.max(headroom, ARENA_HEADROOM + CHAT_HEADROOM); }
+                int headroom = dungeon == null ? ARENA_HEADROOM + (chatSender == null ? 0 : CHAT_HEADROOM) : MvpDoorArt.VIEW_MARGIN;
                 int displayHeight = room.height() + headroom + (dungeon == null ? ARENA_FOOTROOM : MvpDoorArt.VIEW_MARGIN);
-                double scale = Math.min((double) getWidth() / displayWidth, (double) getHeight() / displayHeight);
-                // 창의 남은 공간을 활용하고, nearest-neighbor로 도트의 경계를 유지한다.
-                g.translate((getWidth() - room.width() * scale) / 2,
-                        (getHeight() - displayHeight * scale) / 2 + headroom * scale);
+                double mapColumn = dungeon == null ? 0 : MvpMapArt.COMPACT_WIDTH * MAP_ZOOM + 16;
+                double fullWidth = displayWidth * ROOM_ZOOM + mapColumn;
+                double fit = Math.min((getWidth() - 4.0) / fullWidth, (getHeight() - 4.0) / (displayHeight * ROOM_ZOOM));
+                if (fit <= 0) { return; }
+                double left = (getWidth() - fullWidth * fit) / 2;
+                double scale = fit * ROOM_ZOOM;
+                double top = (getHeight() - displayHeight * scale) / 2;
+                if (dungeon != null) {
+                    Graphics2D map = (Graphics2D) g.create();
+                    try {
+                        map.translate(left, top);
+                        map.scale(fit * MAP_ZOOM, fit * MAP_ZOOM);
+                        renderer.paintCompactMap(map, dungeon, world.stageId(), now);
+                    } finally { map.dispose(); }
+                }
+                g.translate(left + mapColumn * fit + margin * scale, top + headroom * scale);
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
             } finally { g.dispose(); }

@@ -12,6 +12,9 @@ public interface GameScreen {
     /** A의 창에 붙일 B의 게임 화면. 같은 인스턴스를 계속 반환한다. */
     JComponent component();
 
+    /** 게임 HUD에 방 나가기 버튼을 둘 공간이 있으면 배치한다. */
+    default boolean placeRoomAction(JComponent action) { return false; }
+
     /** 방 참가 직후 한 번. selfPlayerId로 자기 캐릭터를 구분한다. */
     void enterRoom(String selfPlayerId, GameInputSink input);
 

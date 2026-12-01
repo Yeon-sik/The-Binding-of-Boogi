@@ -30,6 +30,7 @@ public final class MvpViewportScreenTest {
                     fillsAvailableSpace(size, output);
                 }
                 recentChatKeepsTheArenaSize();
+                roomAndMapSize(output);
             } catch (IOException failure) { throw new AssertionError(failure); }
         });
         System.out.println("ALL VIEWPORT TESTS PASSED: fitted room, visible doors, recent chat and stable arena size");
@@ -53,6 +54,37 @@ public final class MvpViewportScreenTest {
         check(occupied >= 0.90, "The room and doors must fill an available axis instead of leaving an integer-scale gap");
         check(bounds.x > 0 && bounds.y > 0 && bounds.getMaxX() < painted.getWidth() - 1
                 && bounds.getMaxY() < painted.getHeight() - 1, "The four outside doors and walls must remain unclipped");
+    }
+
+    private static void roomAndMapSize(Path output) throws IOException {
+        MvpGameScreen screen = screen();
+        JComponent root = screen.component();
+        var leave = new javax.swing.JButton("방 나가기");
+        leave.setPreferredSize(new Dimension(110, 38));
+        check(screen.placeRoomAction(leave), "The room action fits in the game HUD");
+        root.setSize(1120, 672); layout(root);
+        var arena = (JComponent) find(root, "gameArena");
+        BufferedImage image = render(arena);
+        // 같은 크기의 V0.1.2 경기 캡처에서 좌우 외벽은 552 px, 미니맵 종이는 88 px였다.
+        Rectangle room = paintedBounds(image.getSubimage(0, image.getHeight() * 2 / 3, image.getWidth(), 1));
+        Rectangle map = paintedBounds(image.getSubimage(0, 0, image.getWidth() / 4, image.getHeight() / 3));
+        System.out.printf("DEFAULT VIEW room=%dpx map=%dpx%n", room.width, map.width);
+        check(Math.abs(room.width - 552 * 1.30) < 8, "The room grows 30 percent at the default window size");
+        check(Math.abs(map.width - 88 * 2) < 4 && map.getMaxX() < room.getX(),
+                "The double-size minimap is entirely to the left of the room");
+        var controls = (JComponent) find(root, "gameControlPanel");
+        var chat = (JComponent) find(root, "gameChatPanel");
+        var status = (JComponent) find(root, "gameStatusBar");
+        check(controls.getBorder() != null && chat.getBorder() != null && status.getBorder() != null
+                && controls.getX() + controls.getWidth() < chat.getX(), "Chat, controls and status have distinct panels");
+        ImageIO.write(render(root), "png", output.resolve("default-game-hud.png").toFile());
+        root.setSize(760, 560); layout(root);
+        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "gameChatInput", "movementKeys")) {
+            Component item = find(root, name);
+            Rectangle box = SwingUtilities.convertRectangle(item.getParent(), item.getBounds(), root);
+            check(root.getVisibleRect().contains(box), "Narrow game HUD keeps " + name + " visible");
+        }
+        screen.leaveRoom();
     }
 
     private static void recentChatKeepsTheArenaSize() {
