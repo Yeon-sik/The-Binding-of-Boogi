@@ -11,7 +11,7 @@ final class MvpDamageFeedback {
     private static final long NUMBER_NS = 720_000_000L, VIGNETTE_NS = 420_000_000L;
     private static final Color RED = new Color(255, 89, 83), OUTLINE = new Color(65, 13, 23);
     private static final BufferedImage CORNER = cornerTexture();
-    private record Hit(String amount, int x, int y, int side, long time) { }
+    private record Hit(String amount, int x, int y, int side, int gap, long time) { }
     private final ArrayList<Hit> hits = new ArrayList<>();
     private final BooleanSupplier right;
     private long vignetteEnd;
@@ -25,7 +25,7 @@ final class MvpDamageFeedback {
         for (var player : after.players()) {
             var prior = before.players().stream().filter(p -> p.playerId().equals(player.playerId())).findFirst().orElse(null);
             if (prior == null || prior.hp() <= player.hp()) { continue; }
-            hit(prior.hp() - player.hp(), player.x() + MvpGameRules.PLAYER_SIZE / 2, player.y(), now);
+            hit(prior.hp() - player.hp(), player.x() + MvpGameRules.PLAYER_SIZE / 2, player.y(), 34, now);
             if (player.playerId().equals(self)) { vignetteEnd = now + VIGNETTE_NS; }
         }
         for (var prior : before.monsters()) {
@@ -33,18 +33,19 @@ final class MvpDamageFeedback {
             int lost = prior.hp() - (target == null ? 0 : target.hp());
             if (lost <= 0) { continue; }
             int x = target == null ? prior.x() : target.x(), y = target == null ? prior.y() : target.y();
+            int gap = MvpVscodeBossAttack.KIND_ID.equals(prior.kindId()) ? 54 : 34;
             // 여러 발이 같은 틱에 맞아도 한 발의 피해량과 마지막 타격의 남은 체력을 표시한다.
             int count = Math.min(GameSnapshot.MAX_BULLETS, 1 + (lost - 1) / MvpGameRules.SHOT_DAMAGE);
             for (int i = 0; i < count; i++) {
                 int amount = i == count - 1 ? lost : MvpGameRules.SHOT_DAMAGE;
-                hit(amount, x, y - 10 * i, now);
+                hit(amount, x, y - 10 * i, gap, now);
                 lost -= amount;
             }
         }
     }
 
-    private void hit(int damage, int x, int y, long now) {
-        hits.add(new Hit(Integer.toString(damage), x, y, right.getAsBoolean() ? 1 : -1, now));
+    private void hit(int damage, int x, int y, int gap, long now) {
+        hits.add(new Hit(Integer.toString(damage), x, y, right.getAsBoolean() ? 1 : -1, gap, now));
     }
 
     void paintNumbers(Graphics2D graphics, Font font, MvpRoomGrid.Size room, long now) {
@@ -57,7 +58,10 @@ final class MvpDamageFeedback {
             for (var hit : hits) {
                 double age = Math.clamp((double) (now - hit.time()) / NUMBER_NS, 0, 1);
                 int width = metrics.stringWidth(hit.amount());
-                int x = Math.clamp(hit.x() + hit.side() * (20 + (int) (8 * age)) - width / 2, 2, room.width() - width - 2);
+                int gap = hit.gap() + (int) (8 * age);
+                int left = hit.x() - gap - width, rightEdge = hit.x() + gap;
+                boolean useRight = left < 2 || hit.side() > 0 && rightEdge + width <= room.width() - 2;
+                int x = Math.clamp(useRight ? rightEdge : left, 2, room.width() - width - 2);
                 int y = Math.clamp(hit.y() - 8 - (int) (28 * age), metrics.getAscent() + 2, room.height() - 2);
                 g.setComposite(AlphaComposite.SrcOver.derive((float) Math.min(1, (1 - age) / 0.4)));
                 g.setColor(OUTLINE);
