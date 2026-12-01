@@ -867,6 +867,7 @@ public final class RoomClientAcceptanceTest {
         private final CompletableFuture<Void> teammateReady = new CompletableFuture<>();
 
         @Override public JComponent component() { return screen.component(); }
+        @Override public boolean placeRoomAction(JComponent action) { return screen.placeRoomAction(action); }
         @Override public void enterRoom(String id, GameInputSink input) { screen.enterRoom(id, input); }
         @Override public void showLobby(LobbySnapshot lobby) { screen.showLobby(lobby); }
         @Override public void showGame(VerifiedSnapshot game) { screen.showGame(game); }

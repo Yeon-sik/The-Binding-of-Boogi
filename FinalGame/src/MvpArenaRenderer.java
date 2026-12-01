@@ -242,7 +242,6 @@ final class MvpArenaRenderer {
             health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
         paintBossHealth(g, world, room);
-        if (dungeon != null) { paintMap(g, dungeon, room.width(), world.stageId(), now); }
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
             switch (world.phase()) {
                 case TRANSITION -> overlay(g, room, "스테이지 완료", "잠시 후 다음 스테이지로 이동합니다.");
@@ -335,7 +334,7 @@ final class MvpArenaRenderer {
         int feet = player.y() + MvpGameRules.PLAYER_SIZE;
         int left = Math.clamp(center - width / 2, 4, roomWidth - width - 4);
         int bottom = nameBaseline(feet, outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT)) - 16;
-        return new ChatBubbleLayout(lines, center, new Rectangle(left, bottom - height, width, height));
+        return new ChatBubbleLayout(lines, center, new Rectangle(left, Math.max(3 - MvpDoorArt.VIEW_MARGIN, bottom - height), width, height));
     }
 
     private static void separateChatBubbles(ChatBubbleLayout first, ChatBubbleLayout second, int roomWidth) {
@@ -643,10 +642,9 @@ final class MvpArenaRenderer {
         }
     }
 
-    private void paintMap(Graphics2D g, MvpDungeonView dungeon, int roomWidth, int stage, long now) {
+    void paintCompactMap(Graphics2D g, MvpDungeonView dungeon, int stage, long now) {
         if (sprites.mapArt() != null) {
-            sprites.mapArt().paint(g, dungeon, stage, now, roomWidth + MvpDoorArt.WALL_THICKNESS - MvpMapArt.COMPACT_WIDTH,
-                    4 - MvpDoorArt.VIEW_MARGIN, false);
+            sprites.mapArt().paint(g, dungeon, stage, now, 0, 0, false);
             return;
         }
         int minX = dungeon.rooms().stream().mapToInt(MvpDungeonView.Room::mapX).min().orElseThrow();
@@ -656,8 +654,8 @@ final class MvpArenaRenderer {
         int cellWidth = 21, cellHeight = 16, stepX = 28, stepY = 23;
         int mapWidth = (maxX - minX) * stepX + cellWidth;
         int mapHeight = (maxY - minY) * stepY + cellHeight;
-        int left = roomWidth - 24 - mapWidth;
-        int top = 48;
+        int left = (MvpMapArt.COMPACT_WIDTH - mapWidth) / 2;
+        int top = (MvpMapArt.COMPACT_HEIGHT - mapHeight + 20) / 2;
         g.setColor(new Color(29, 42, 39, 215));
         g.fillRoundRect(left - 8, top - 26, mapWidth + 16, mapHeight + 34, 5, 5);
         g.setFont(sprites.font(9)); g.setColor(new Color(237, 229, 197));
