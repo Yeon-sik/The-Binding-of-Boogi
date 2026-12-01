@@ -32,13 +32,14 @@ public final class MvpGameScreenTest {
             focusAndQueueFailure();
             boundariesAndResults();
             interpolationAndStaleFrames();
+            movementBetweenSnapshots();
             localPreview();
             localInertia();
             chatTracking(artifacts);
             render(artifacts);
         });
         expect(IllegalStateException.class, MvpGameScreen::new);
-        System.out.println("ALL MVP SCREEN TESTS PASSED: 9 groups (headless Swing; no server)");
+        System.out.println("ALL MVP SCREEN TESTS PASSED: 10 groups (headless Swing; no server)");
         System.out.println("SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -169,6 +170,63 @@ public final class MvpGameScreenTest {
         check(player(h.screen.displayedGame(), "P1").x() == 300, "New match clears old interpolation");
         h.screen.leaveRoom();
         pass("display interpolation, stale frames and same-tick terminal events");
+    }
+
+    private static void movementBetweenSnapshots() {
+        Harness h = active();
+        key(h.screen, KeyEvent.VK_D, false);
+        var positions = new ArrayList<Integer>();
+        for (int ms = 16; ms <= 96; ms += 16) {
+            h.time.set(ms * 1_000_000L);
+            positions.add(player(h.screen.displayedGame(), "P1").x());
+            check(player(h.screen.displayedGame(), "P2").x() == 180, "Local keys cannot predict a teammate");
+        }
+        System.out.println("Local X before the next snapshot (16 ms intervals): " + positions);
+        int previous = 100;
+        for (int x : positions) {
+            check(x > previous && x - previous <= 6, "The next frame moves smoothly on an accepted keypress");
+            previous = x;
+        }
+        h.screen.showGame(verified(12, 3, 1, GameSnapshot.Phase.RUNNING, match(1), 124, 80));
+        check(player(h.screen.displayedGame(), "P1").x() == previous, "A late authority update does not jump on arrival");
+        h.time.set(400_000_000L);
+        int stalled = player(h.screen.displayedGame(), "P1").x();
+        h.time.set(800_000_000L);
+        check(stalled <= 124 + 3 * MvpGameRules.MOVE_SPEED && player(h.screen.displayedGame(), "P1").x() == stalled,
+                "A stalled connection cannot run the player away from the verified position");
+        key(h.screen, KeyEvent.VK_D, true);
+        h.screen.showGame(verified(13, 3, 1, GameSnapshot.Phase.RUNNING, match(1), 144, 80));
+        h.time.set(1_400_000_000L);
+        check(player(h.screen.displayedGame(), "P1").x() == 144, "Released movement resolves to the server position");
+        h.screen.leaveRoom();
+        var start = new GameSnapshot.Player("P1", 178, 100, 100, 100);
+        var wall = new MvpLocalMotion(178, 100, start, MvpRoomGrid.DUNGEON, MvpRoomTemplate.TWO_PILLARS, 0, 0);
+        wall.input(1, 1, 0);
+        wall.advance(50_000_000L);
+        check(wall.x() == 178 && wall.y() == 111, "Diagonal prediction slides along the same pillar as the server");
+        wall.input(0, 0, 50_000_000L);
+        wall.advance(66_000_000L);
+        check(wall.y() == 111, "Key release does not reverse a move still in flight");
+        wall.input(-1, 0, 66_000_000L);
+        wall.advance(82_000_000L);
+        check(wall.x() < 178, "The next frame reflects a change of direction");
+        Harness jitter = active();
+        jitter.time.set(48_000_000L);
+        key(jitter.screen, KeyEvent.VK_D, false);
+        int priorX = 100, updates = 0;
+        for (int ms = 64; ms <= 352; ms += 16) {
+            jitter.time.set(ms * 1_000_000L);
+            if (List.of(128, 160, 240, 256, 336).contains(ms)) {
+                updates++;
+                jitter.screen.showGame(verified(10 + updates, 3, 1, GameSnapshot.Phase.RUNNING,
+                        match(1), 100 + updates * 16, 80));
+            }
+            int x = player(jitter.screen.displayedGame(), "P1").x();
+            check(x > priorX && x - priorX <= 8, "Holding D through irregular packets keeps advancing each frame");
+            priorX = x;
+        }
+        jitter.screen.leaveRoom();
+        pass("immediate local motion, delayed snapshots, bounded prediction and stop");
     }
 
     private static void localPreview() {

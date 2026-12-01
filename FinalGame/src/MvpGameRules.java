@@ -15,6 +15,7 @@ public final class MvpGameRules {
     static final int MONSTER_FEET_OFFSET = 14;
     static final int MONSTER_SPRITE_FOOT_Y = 58;
     public static final int MOVE_SPEED = 16;
+    static final long TICK_NANOS = 50_000_000L;
     static final double MOVE_ACCELERATION_FACTOR = 0.75;
     static final double MOVE_BRAKING_FACTOR = 0.6;
     static final double MOVE_MAX_TURN_DELTA = 10;
