@@ -6,7 +6,7 @@ import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.io.IOException;
-import java.util.EnumSet;
+import java.util.EnumMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import javax.swing.JFrame;
@@ -20,15 +20,16 @@ import javax.swing.Timer;
 final class LauncherScreen extends JPanel {
     private static final long serialVersionUID = 1L;
     private static final Color MUTED = new Color(162, 162, 162);
+    private static final Color COMPLETE = new Color(181, 227, 131);
+    private static final Color SKIPPED = new Color(94, 94, 94);
     private static final Color ERROR = new Color(255, 107, 107);
     private static final Font FONT = loadFont();
     private final JLabel status = new JLabel("", SwingConstants.CENTER);
     private final JTextArea error = new JTextArea();
     private final JLabel[] labels = new JLabel[DevClientLauncher.Step.values().length];
-    private final EnumSet<DevClientLauncher.Step> visited = EnumSet.noneOf(DevClientLauncher.Step.class);
-    private final EnumSet<DevClientLauncher.Step> failedSteps = EnumSet.noneOf(DevClientLauncher.Step.class);
+    private final EnumMap<DevClientLauncher.Step, DevClientLauncher.TaskState> states =
+            new EnumMap<>(DevClientLauncher.Step.class);
     private final Timer animation = new Timer(65, event -> repaint());
-    private DevClientLauncher.Step active;
     private JFrame frame;
     private boolean stopped;
 
@@ -41,6 +42,8 @@ final class LauncherScreen extends JPanel {
         for (var step : DevClientLauncher.Step.values()) {
             var label = new JLabel(step.label, SwingConstants.CENTER);
             labels[step.ordinal()] = label;
+            states.put(step, DevClientLauncher.TaskState.PENDING);
+            label.setForeground(MUTED);
             add(label);
         }
         error.setEditable(false);
@@ -51,7 +54,7 @@ final class LauncherScreen extends JPanel {
         error.setWrapStyleWord(true);
         error.getAccessibleContext().setAccessibleName("오류 현상");
         add(error);
-        showStep(DevClientLauncher.Step.CHECK, null);
+        showStep(new DevClientLauncher.Update(DevClientLauncher.Step.CHECK, DevClientLauncher.TaskState.ACTIVE, null));
     }
 
     JFrame open() {
@@ -74,23 +77,31 @@ final class LauncherScreen extends JPanel {
 
     void close() { frame.dispose(); }
 
-    void showStep(DevClientLauncher.Step step, String problem) {
-        active = step;
-        visited.add(step);
-        status.setText(step.label + " 중");
-        if (problem == null) { failedSteps.remove(step); }
-        else {
-            failedSteps.add(step);
-            error.setText("오류 현상 · " + step.label + "\n" + problem);
-        }
-        for (var item : DevClientLauncher.Step.values()) {
-            labels[item.ordinal()].setForeground(visited.contains(item) ? Color.WHITE : MUTED);
-        }
+    void showStep(DevClientLauncher.Update update) {
+        var step = update.step();
+        var state = update.state();
+        states.put(step, state);
+        JLabel label = labels[step.ordinal()];
+        label.setForeground(switch (state) {
+            case ACTIVE -> Color.WHITE;
+            case PENDING -> MUTED;
+            case SKIPPED -> SKIPPED;
+            case COMPLETE -> COMPLETE;
+            case FAILED -> ERROR;
+        });
+        String description = switch (state) {
+            case ACTIVE -> "진행 중"; case PENDING -> "대기"; case SKIPPED -> "생략";
+            case COMPLETE -> "완료"; case FAILED -> "오류";
+        };
+        label.getAccessibleContext().setAccessibleDescription(description);
+        label.setToolTipText(description);
+        if (state == DevClientLauncher.TaskState.ACTIVE) { status.setText(step.label + " 중"); }
+        if (update.problem() != null) { error.setText("오류 현상 · " + step.label + "\n" + update.problem()); }
         repaint();
     }
 
     void failed(DevClientLauncher.Step step, String reason) {
-        showStep(step, reason);
+        showStep(new DevClientLauncher.Update(step, DevClientLauncher.TaskState.FAILED, reason));
         status.setText("게임을 시작할 수 없습니다");
         stopped = true;
         animation.stop();
@@ -125,10 +136,10 @@ final class LauncherScreen extends JPanel {
             JLabel label = labels[step.ordinal()];
             int x = label.getX() + gap / 2, width = label.getWidth() - gap;
             if (width < 4) { continue; }
-            g.setColor(visited.contains(step) ? Color.WHITE : MUTED);
+            g.setColor(label.getForeground());
             g.drawRect(x, y, width - 1, height - 1);
-            if (step != active && visited.contains(step) && !failedSteps.contains(step)) { g.fillRect(x, y, width, height); }
-            if (step == active && !stopped && !failedSteps.contains(step)) {
+            if (states.get(step) == DevClientLauncher.TaskState.COMPLETE) { g.fillRect(x, y, width, height); }
+            if (states.get(step) == DevClientLauncher.TaskState.ACTIVE && !stopped) {
                 int block = Math.max(2, width / 4), travel = width - block;
                 double position = (1 - Math.cos(System.nanoTime() / 220_000_000.0)) / 2;
                 g.fillRect(x + (int) Math.round(position * travel), y, block, height);

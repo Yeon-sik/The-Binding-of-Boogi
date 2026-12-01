@@ -28,8 +28,11 @@ public final class DevClientLauncherTest {
         var source = new FakeGitHub(bundled);
         var stages = new ArrayList<DevClientLauncher.Step>();
         var issues = new ArrayList<String>();
-        var progress = new DevClientLauncher.Progress((step, error) -> {
-            if (error == null) { stages.add(step); } else { issues.add(step.label + " " + error); }
+        var updates = new ArrayList<DevClientLauncher.Update>();
+        var progress = new DevClientLauncher.Progress(update -> {
+            updates.add(update);
+            if (update.state() == DevClientLauncher.TaskState.ACTIVE) { stages.add(update.step()); }
+            if (update.problem() != null) { issues.add(update.step().label + " " + update.problem()); }
         });
         source.offline = true;
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(bundled), "first launch offline uses bundled client");
@@ -42,9 +45,13 @@ public final class DevClientLauncherTest {
         check(stages.equals(List.of(DevClientLauncher.Step.CHECK, DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.Step.VERIFY)),
                 "download and verification follow the actual update");
         stages.clear();
+        updates.clear();
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && source.downloads == 1,
                 "same commit reuses local client");
         check(stages.equals(List.of(DevClientLauncher.Step.CHECK, DevClientLauncher.Step.VERIFY)), "cache skips the download step");
+        check(updates.contains(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.SKIPPED, null))
+                && updates.contains(new DevClientLauncher.Update(DevClientLauncher.Step.VERIFY, DevClientLauncher.TaskState.COMPLETE, null)),
+                "a cached build distinguishes skipped download from completed verification");
 
         source.commit = SECOND;
         source.downloadFails = true;
@@ -76,7 +83,15 @@ public final class DevClientLauncherTest {
         var screen = new LauncherScreen();
         screen.setSize(screen.getPreferredSize());
         screen.doLayout();
-        screen.showStep(DevClientLauncher.Step.DOWNLOAD, null);
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.CHECK, DevClientLauncher.TaskState.COMPLETE, null));
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.SKIPPED, null));
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.VERIFY, DevClientLauncher.TaskState.ACTIVE, null));
+        var labels = java.util.Arrays.stream(screen.getComponents()).filter(javax.swing.JLabel.class::isInstance)
+                .map(javax.swing.JLabel.class::cast).toList();
+        check(labels.stream().anyMatch(l -> l.getText().equals("최신 버전 확인") && l.getForeground().equals(new Color(181, 227, 131)))
+                && labels.stream().anyMatch(l -> l.getText().equals("다운로드") && l.getForeground().equals(new Color(94, 94, 94)))
+                && labels.stream().anyMatch(l -> l.getText().equals("파일 검증") && l.getForeground().equals(Color.WHITE)),
+                "completed, skipped, active labels have distinct colours");
         saveScreen(screen, output.resolve("download.png"));
         screen.failed(DevClientLauncher.Step.START, "게임 파일이 없습니다.");
         var error = java.util.Arrays.stream(screen.getComponents()).filter(JTextArea.class::isInstance)
