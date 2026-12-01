@@ -49,7 +49,7 @@ public final class MvpGameScreen implements GameScreen {
     private static final Color HUD_PANEL = new Color(31, 49, 53);
     private static final Color HUD_LINE = new Color(76, 99, 100);
     private static final Color MUTED = new Color(190, 202, 187);
-    private final JPanel root = new JPanel(new BorderLayout(0, 4));
+    private final JPanel root = new GamePanel();
     private final JPanel roomActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final Arena canvas = new Arena();
     private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
@@ -65,7 +65,10 @@ public final class MvpGameScreen implements GameScreen {
     private final Footer footer = new Footer();
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
+    private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
+    private boolean paintedVignette;
     private final MvpSprites sprites;
+    private final java.awt.Font damageFont;
     private final MvpArenaRenderer renderer;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
     private final LongSupplier clock;
@@ -91,6 +94,7 @@ public final class MvpGameScreen implements GameScreen {
         this.clock = Objects.requireNonNull(clock);
         this.animate = animate;
         sprites = new MvpSprites();
+        damageFont = sprites.font(16);
         renderer = new MvpArenaRenderer(sprites);
         root.setName("mvpGameScreen");
         root.setBackground(BACKGROUND);
@@ -256,6 +260,8 @@ public final class MvpGameScreen implements GameScreen {
                 renderer.resetForBossClear(now);
             } else if (roomChanged || renderer.bossDefeatMillisRemaining(now) == 0) { renderer.reset(); }
         } else if (bossDefeated) { renderer.resetForBossClear(now); }
+        if (roomChanged) { damage.reset(); }
+        else { damage.accept(latest.game(), next.game(), self, now); }
         latest = next;
         dungeon = nextDungeon;
         updateControls();
@@ -264,13 +270,14 @@ public final class MvpGameScreen implements GameScreen {
         presentation.accept(next.game(), now);
         renderer.accept(next.game(), self, now);
         updateLabels();
-        if (!timer.isRunning()) { canvas.repaint(); }
+        if (!timer.isRunning()) { root.repaint(); }
     }
 
     @Override
     public int resultAnimationMillisRemaining() {
         requireEdt();
-        return renderer.bossDefeatMillisRemaining(clock.getAsLong());
+        long now = clock.getAsLong();
+        return Math.max(renderer.bossDefeatMillisRemaining(now), damage.vignetteMillis(now));
     }
 
     @Override
@@ -358,7 +365,7 @@ public final class MvpGameScreen implements GameScreen {
     private void clearGame() {
         clearInput(false);
         closeMap();
-        latest = null; dungeon = null; presentation.reset(); renderer.reset();
+        latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset();
     }
 
     private void bindKeys() {
@@ -470,7 +477,9 @@ public final class MvpGameScreen implements GameScreen {
                 lastAttack = now;
             }
         }
-        canvas.repaint();
+        boolean vignette = damage.vignetteMillis(clock.getAsLong()) > 0;
+        if (vignette || paintedVignette) { root.repaint(); } else { canvas.repaint(); }
+        paintedVignette = vignette;
     }
 
     private boolean send(GameInput message) {
@@ -629,6 +638,15 @@ public final class MvpGameScreen implements GameScreen {
         }
     }
 
+    private final class GamePanel extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private GamePanel() { super(new BorderLayout(0, 4)); }
+        @Override protected void paintChildren(Graphics g) {
+            super.paintChildren(g);
+            damage.paintCorners((Graphics2D) g, getWidth(), getHeight(), clock.getAsLong());
+        }
+    }
+
     private final class Arena extends JComponent {
         private static final long serialVersionUID = 1L;
 
@@ -662,6 +680,7 @@ public final class MvpGameScreen implements GameScreen {
                 g.translate(left + mapColumn * fit + margin * scale, top + headroom * scale);
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
+                if (!expandedMap && world != null) { damage.paintNumbers(g, damageFont, room, now); }
             } finally { g.dispose(); }
         }
     }
