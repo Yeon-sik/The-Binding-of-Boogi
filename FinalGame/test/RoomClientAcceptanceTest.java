@@ -4,6 +4,7 @@ import java.awt.Graphics2D;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
@@ -38,6 +39,7 @@ public final class RoomClientAcceptanceTest {
         codec();
         menuLayers();
         lampFlicker();
+        cancelledButtonPress();
         try (Fixture fixture = new Fixture(output);
                 UiClient a = new UiClient(fixture, "A", true);
                 UiClient b = new UiClient(fixture, "B", false);
@@ -103,6 +105,7 @@ public final class RoomClientAcceptanceTest {
                 await("v8 login", () -> browser(client));
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
+                    checkButtonHighlight(componentImage(b, "shop"), 0xffeed2ac);
                     b.click("shop");
                     await("new account wardrobe loads", () -> !b.view().busy());
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
@@ -142,6 +145,9 @@ public final class RoomClientAcceptanceTest {
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
                     check(!b.view().costumes().equipped().greenShell(), "shell preview does not equip it");
+                    checkButtonHighlight(componentImage(b, "achievementsTab"), 0xffeed2ac);
+                    checkButtonHighlight(componentImage(b, "shellNext"), 0xffeed2ac);
+                    checkButtonHighlight(componentImage(b, "applyStyle"), 0xffb36970);
                     Path preview = output.resolve("costume-shop.png");
                     capture(b, preview);
                     BufferedImage styled = ImageIO.read(preview.toFile());
@@ -293,6 +299,35 @@ public final class RoomClientAcceptanceTest {
             }
         }
         return false;
+    }
+
+    private static void cancelledButtonPress() throws Exception {
+        edt(() -> {
+            var first = new RoomMenuArt.MenuButton("첫째", "first", false, null);
+            var second = new RoomMenuArt.MenuButton("둘째", "second", false, null);
+            first.setSize(64, 24);
+            second.setSize(64, 24);
+            var clicked = new ArrayList<String>();
+            first.addActionListener(event -> clicked.add("first"));
+            second.addActionListener(event -> clicked.add("second"));
+            first.dispatchEvent(new MouseEvent(first, MouseEvent.MOUSE_PRESSED, 0,
+                    InputEvent.BUTTON1_DOWN_MASK, 20, 12, 1, false, MouseEvent.BUTTON1));
+            check(first.getModel().isPressed() && first.getModel().isArmed(), "mouse-down arms the first button");
+            first.dispatchEvent(new MouseEvent(first, MouseEvent.MOUSE_EXITED, 0,
+                    InputEvent.BUTTON1_DOWN_MASK, 70, 12, 0, false, MouseEvent.NOBUTTON));
+            check(!first.getModel().isPressed() && !first.getModel().isArmed() && !first.getModel().isRollover(),
+                    "dragging off clears pressed and highlighted state before release");
+            first.dispatchEvent(new MouseEvent(first, MouseEvent.MOUSE_RELEASED, 0,
+                    0, 70, 12, 1, false, MouseEvent.BUTTON1));
+            second.doClick(0);
+            check(clicked.equals(List.of("second")), "the next click does not activate or latch the cancelled button");
+            return null;
+        });
+    }
+
+    private static void checkButtonHighlight(BufferedImage button, int normalHighlight) {
+        check(hasColour(button, normalHighlight) || hasColour(button, 0xffdc9a83),
+                "dynamic buttons use the original atlas highlight");
     }
 
     private static BufferedImage componentImage(UiClient client, String name) throws Exception {
