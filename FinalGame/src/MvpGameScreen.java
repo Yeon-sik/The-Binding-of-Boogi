@@ -31,7 +31,7 @@ import javax.swing.text.JTextComponent;
 
 /** A가 검증한 상태를 표시하고 GameInputSink로만 입력을 전달하는 B의 게임 화면. */
 public final class MvpGameScreen implements GameScreen {
-    private static final long MOVE_INTERVAL = 50_000_000L;
+    private static final long MOVE_INTERVAL = MvpGameRules.TICK_NANOS;
     private static final long ATTACK_INTERVAL = 150_000_000L;
     private static final int ARENA_SIDE_MARGIN = 32;
     private static final int ARENA_HEADROOM = 74;
@@ -438,7 +438,7 @@ public final class MvpGameScreen implements GameScreen {
         GameInput.Move move = movement();
         boolean wasMoving = move.dx() != 0 || move.dy() != 0;
         held.clear();
-        renderer.localInput(self, 0, 0, null, clock.getAsLong());
+        updateInputPose();
         if (sendStop && wasMoving && input != null) { input.send(new GameInput.Move(0, 0)); }
         inputLabel.setText("");
     }
@@ -452,8 +452,10 @@ public final class MvpGameScreen implements GameScreen {
     private void updateInputPose() {
         GameInput.Move move = movement();
         GameInput.Attack aim = attack();
+        long now = clock.getAsLong();
+        presentation.movement(self, move.dx(), move.dy(), dungeon == null ? MvpRoomTemplate.OPEN : dungeon.currentRoom().template(), now);
         renderer.localInput(self, move.dx(), move.dy(), aim == null ? null
-                : MvpPlayerAnimation.Facing.of(aim.dx(), aim.dy()), clock.getAsLong());
+                : MvpPlayerAnimation.Facing.of(aim.dx(), aim.dy()), now);
     }
 
     private GameInput.Move movement() {
