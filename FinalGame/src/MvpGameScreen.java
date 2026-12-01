@@ -55,6 +55,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
     private final JLabel stageLabel = label("stageLabel", "STAGE —");
     private final JLabel matchGoldLabel = label("matchGoldLabel", "경기 골드 0");
+    private final JLabel potionLabel = label("potionLabel", "포션 0");
     private final JLabel healthLabel = label("healthLabel", "체력 —");
     private final JLabel phaseLabel = label("phaseLabel", "게임 대기 중");
     private final JLabel lobbyLabel = label("lobbyLabel", "");
@@ -85,6 +86,8 @@ public final class MvpGameScreen implements GameScreen {
     private boolean mapKeyHeld;
     private long lastMove;
     private long lastAttack;
+    private long matchGold;
+    private long itemHintUntil;
 
     public MvpGameScreen() { this(System::nanoTime, true); }
 
@@ -111,7 +114,9 @@ public final class MvpGameScreen implements GameScreen {
         roomActions.add(selfLabel);
         JPanel status = new JPanel(new java.awt.GridBagLayout());
         status.setOpaque(false);
-        for (JLabel item : new JLabel[] {stageLabel, healthLabel, matchGoldLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
+        potionLabel.setVisible(false);
+        potionLabel.setToolTipText("Q · 회복 포션 사용 (체력 +" + MvpGameModule.SHOP_HEAL + ")");
+        for (JLabel item : new JLabel[] {stageLabel, healthLabel, matchGoldLabel, potionLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
             item.setFont(sprites.font(12));
             item.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createMatteBorder(0, 1, 0, 0, HUD_LINE),
                     BorderFactory.createEmptyBorder(0, 7, 0, 7)));
@@ -320,6 +325,7 @@ public final class MvpGameScreen implements GameScreen {
 
     @Override public void showMatchGold(long gold) {
         requireEdt();
+        matchGold = gold;
         matchGoldLabel.setText("경기 골드 " + gold);
     }
 
@@ -333,10 +339,20 @@ public final class MvpGameScreen implements GameScreen {
 
     private boolean inShop() { return dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP; }
 
+    private GameSnapshot.Player localPlayer() {
+        return latest == null ? null : latest.game().players().stream().filter(p -> p.playerId().equals(self)).findFirst().orElse(null);
+    }
+
     private void updateControls() {
         boolean exitOpen = dungeon != null && latest != null && dungeon.stageExitOpen(latest.game().phase());
-        controls.setText((dungeon == null ? "" : "Tab  지도    " + (exitOpen ? "문으로 돌아가기 · 계단으로 내려가기" : "열린 문으로 이동"))
-                + (inShop() ? "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)" : ""));
+        var player = localPlayer();
+        boolean inventory = player != null && player.potions() >= 0;
+        String hints = dungeon == null ? "" : "Tab  지도    " + (exitOpen ? "문으로 돌아가기 · 계단으로 내려가기" : "열린 문으로 이동");
+        if (inventory) { hints += "    Q  포션 사용"; }
+        if (inShop()) {
+            hints += inventory ? "    E  포션 구매" : "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)";
+        }
+        controls.setText(hints);
     }
 
     @Override
@@ -344,6 +360,7 @@ public final class MvpGameScreen implements GameScreen {
         requireEdt();
         clearInput(true);
         timer.stop();
+        showMatchGold(0);
         self = null; roomId = null; input = null; lobby = null;
         chatSender = null;
         chatHistory.clear();
@@ -409,17 +426,8 @@ public final class MvpGameScreen implements GameScreen {
                 chatInput.requestFocusInWindow();
             }
         });
-        KeyStroke buy = KeyStroke.getKeyStroke(KeyEvent.VK_E, 0);
-        root.getInputMap(JComponent.WHEN_FOCUSED).put(buy, "buy-heal");
-        root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(buy, "buy-heal");
-        root.getActionMap().put("buy-heal", new AbstractAction() {
-            private static final long serialVersionUID = 1L;
-            @Override public void actionPerformed(ActionEvent event) {
-                if (canPlay() && !textEntryFocused() && inShop()) { send(new GameInput.BuyHeal()); }
-            }
-        });
         for (int key : new int[] {KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D,
-                KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT}) {
+                KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_E, KeyEvent.VK_Q}) {
             for (boolean release : new boolean[] {false, true}) {
                 String name = "mvp-" + key + (release ? "-release" : "-press");
                 KeyStroke stroke = KeyStroke.getKeyStroke(key, 0, release);
@@ -447,6 +455,10 @@ public final class MvpGameScreen implements GameScreen {
         boolean changed = release ? held.remove(key) : held.add(key);
         if (!changed) { return; } // OS의 키 반복 속도로 입력이 늘지 않는다.
         long now = clock.getAsLong();
+        if (key == KeyEvent.VK_E || key == KeyEvent.VK_Q) {
+            if (!release) { itemKey(key, now); }
+            return;
+        }
         if (movementKey(key)) {
             send(movement());
             lastMove = now;
@@ -460,9 +472,30 @@ public final class MvpGameScreen implements GameScreen {
         updateInputPose();
     }
 
+    private void itemKey(int key, long now) {
+        var player = localPlayer();
+        if (player == null || player.hp() == 0) { return; }
+        String hint;
+        if (key == KeyEvent.VK_E) {
+            if (!inShop()) { return; }
+            if (player.potions() < 0) { send(new GameInput.BuyHeal()); return; }
+            if (Math.max(matchGold, player.gold()) >= MvpGameModule.HEAL_PRICE) { send(new GameInput.BuyPotion()); return; }
+            hint = "골드 부족 · " + MvpGameModule.HEAL_PRICE + " G 필요";
+        } else {
+            if (player.potions() < 0) { return; }
+            if (player.potions() == 0) { hint = "포션이 없습니다"; }
+            else if (player.hp() == player.maxHp()) { hint = "체력이 가득 찼습니다"; }
+            else { send(new GameInput.UsePotion()); return; }
+        }
+        itemHintUntil = now + 1_600_000_000L;
+        inputLabel.setText(hint);
+        inputLabel.setVisible(true);
+    }
+
     /** 표시 타이머와 별개로 이동과 공격 요청의 최대 갱신 빈도를 제한한다. */
     void pulse() {
         requireEdt();
+        if (itemHintUntil != 0 && clock.getAsLong() >= itemHintUntil) { itemHintUntil = 0; inputLabel.setVisible(false); }
         if (!canPlay() || textEntryFocused()) { clearInput(true); }
         else {
             long now = clock.getAsLong();
@@ -483,7 +516,10 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private boolean send(GameInput message) {
-        if (input != null && input.send(message)) { inputLabel.setVisible(false); return true; }
+        if (input != null && input.send(message)) {
+            if (itemHintUntil == 0) { inputLabel.setVisible(false); }
+            return true;
+        }
         clearInput(false);
         inputLabel.setText("입력을 전달할 수 없습니다");
         inputLabel.setVisible(true);
@@ -494,6 +530,7 @@ public final class MvpGameScreen implements GameScreen {
         GameInput.Move move = movement();
         boolean wasMoving = move.dx() != 0 || move.dy() != 0;
         held.clear();
+        itemHintUntil = 0;
         updateInputPose();
         if (sendStop && wasMoving && input != null) { input.send(new GameInput.Move(0, 0)); }
         inputLabel.setVisible(false);
@@ -521,7 +558,9 @@ public final class MvpGameScreen implements GameScreen {
 
     private GameInput.Attack attack() {
         int key = 0;
-        for (int pressed : held) { if (!movementKey(pressed)) { key = pressed; } }
+        for (int pressed : held) {
+            if (pressed == KeyEvent.VK_UP || pressed == KeyEvent.VK_DOWN || pressed == KeyEvent.VK_LEFT || pressed == KeyEvent.VK_RIGHT) { key = pressed; }
+        }
         return switch (key) {
             case KeyEvent.VK_UP -> new GameInput.Attack(0, -1);
             case KeyEvent.VK_DOWN -> new GameInput.Attack(0, 1);
@@ -545,8 +584,10 @@ public final class MvpGameScreen implements GameScreen {
         MvpDungeonView.Room room = dungeon == null ? null : dungeon.currentRoom();
         dungeonLabel.setText(room == null ? "" : room.label()
                 + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김"));
-        healthLabel.setText(game == null ? "체력 —" : game.players().stream().filter(p -> p.playerId().equals(self))
-                .map(p -> "체력 " + p.hp() + " / " + p.maxHp()).findFirst().orElse("체력 —"));
+        var player = localPlayer();
+        healthLabel.setText(player == null ? "체력 —" : "체력 " + player.hp() + " / " + player.maxHp());
+        potionLabel.setVisible(player != null && player.potions() >= 0);
+        if (potionLabel.isVisible()) { potionLabel.setText("포션 " + player.potions()); }
         phaseLabel.setText(game == null ? "게임 대기 중" : switch (game.phase()) {
             case RUNNING -> "플레이 중";
             case TRANSITION -> "다음 스테이지 준비 중";

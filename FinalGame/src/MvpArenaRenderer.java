@@ -193,6 +193,10 @@ final class MvpArenaRenderer {
         centered(g, world == null ? "과제 탈출" : dungeon == null ? "STAGE " + world.stageId()
                 : world.stageId() + " · " + dungeon.currentRoom().label(), room.centerX(), roomLabelTop + 20);
         if (world == null) { overlay(g, room, "게임 대기 중", "두 플레이어가 준비하면 시작합니다."); return; }
+        if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP
+                && world.players().stream().anyMatch(p -> p.potions() >= 0)) {
+            paintPotionStand(g, room.centerX(), room.centerY());
+        }
         if (dungeon != null && dungeon.stageExitOpen(world.phase())) { paintStageExit(g, room, world.stageId()); }
         for (var monster : world.monsters()) {
             if (monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)) { paintBossGround(g, monster, room); }
@@ -390,6 +394,20 @@ final class MvpArenaRenderer {
     private static int roomLabelTop(MvpDungeonView dungeon) {
         boolean upperDoor = dungeon != null && dungeon.currentRoom().exits().containsKey(MvpDungeonMap.Direction.UP);
         return upperDoor ? DOOR_DEPTH + 8 : 14;
+    }
+
+    private void paintPotionStand(Graphics2D g, int x, int y) {
+        g.setColor(new Color(36, 34, 49)); g.fillRect(x - 62, y - 42, 124, 80);
+        g.setColor(new Color(127, 110, 132)); g.drawRect(x - 62, y - 42, 124, 80);
+        g.setColor(new Color(204, 151, 101)); g.fillRect(x - 5, y - 36, 10, 5);
+        g.setColor(new Color(226, 219, 209));
+        g.fillRect(x - 6, y - 31, 12, 8); g.fillRoundRect(x - 12, y - 25, 24, 21, 8, 8);
+        g.setColor(new Color(193, 53, 74)); g.fillRoundRect(x - 10, y - 20, 20, 14, 6, 6);
+        g.setColor(new Color(255, 222, 214)); g.fillRect(x - 6, y - 22, 3, 7);
+        g.setFont(sprites.font(14)); g.setColor(LABEL_LIGHT);
+        centered(g, "회복 포션", x, y + 13);
+        g.setFont(sprites.font(12)); g.setColor(new Color(250, 206, 110));
+        centered(g, MvpGameModule.HEAL_PRICE + " G  ·  체력 +" + MvpGameModule.SHOP_HEAL, x, y + 30);
     }
 
     private static void paintFloor(Graphics2D g, MvpRoomGrid.Size room) {

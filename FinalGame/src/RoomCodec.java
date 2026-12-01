@@ -28,7 +28,7 @@ final class RoomCodec {
     record Create(long id, String name) implements Request { }
     record Join(long id, String roomId) implements Request { }
     record Leave(long id, String roomId) implements Request { }
-    record Sync(long id, String roomId) implements Request { }
+    record Sync(long id, String roomId, boolean inventory) implements Request { }
     record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
@@ -98,7 +98,10 @@ final class RoomCodec {
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
             case "JOIN_ROOM" -> { requireLength(f, 3); yield new Join(id, ContractIds.room(f[2])); }
             case "LEAVE_ROOM" -> { requireLength(f, 3); yield new Leave(id, ContractIds.room(f[2])); }
-            case "SYNC_REQUEST" -> { requireLength(f, 3); yield new Sync(id, ContractIds.room(f[2])); }
+            case "SYNC_REQUEST", "SYNC_ITEMS" -> {
+                requireLength(f, 3);
+                yield new Sync(id, ContractIds.room(f[2]), f[0].equals("SYNC_ITEMS"));
+            }
             case "SUBSCRIBE_CHAT" -> { requireLength(f, 3); yield new SubscribeChat(id, ContractIds.room(f[2])); }
             case "ROOM_CHAT" -> {
                 requireLength(f, 4);
@@ -108,15 +111,19 @@ final class RoomCodec {
                 if (f.length != 4 && f.length != 5) { throw badFormat(); }
                 yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), f.length == 5 ? ContractIds.player(f[4]) : null);
             }
-            case "MOVE_INPUT", "ATTACK", "BUY_HEAL" -> {
+            case "MOVE_INPUT", "ATTACK", "BUY_HEAL", "BUY_POTION", "USE_POTION" -> {
                 if (f.length != 7 && f.length != 9) { throw badFormat(); }
                 int dx = integer(f[5]);
                 int dy = integer(f[6]);
                 GameInput input = switch (f[0]) {
                     case "ATTACK" -> new GameInput.Attack(dx, dy);
-                    case "BUY_HEAL" -> {
+                    case "BUY_HEAL", "BUY_POTION", "USE_POTION" -> {
                         if (dx != 0 || dy != 0) { throw badFormat(); }
-                        yield new GameInput.BuyHeal();
+                        yield switch (f[0]) {
+                            case "BUY_POTION" -> new GameInput.BuyPotion();
+                            case "USE_POTION" -> new GameInput.UsePotion();
+                            default -> new GameInput.BuyHeal();
+                        };
                     }
                     default -> new GameInput.Move(dx, dy);
                 };
@@ -213,6 +220,8 @@ final class RoomCodec {
         int dy;
         switch (input) {
             case GameInput.BuyHeal ignored -> { command = "BUY_HEAL"; dx = 0; dy = 0; }
+            case GameInput.BuyPotion ignored -> { command = "BUY_POTION"; dx = 0; dy = 0; }
+            case GameInput.UsePotion ignored -> { command = "USE_POTION"; dx = 0; dy = 0; }
             case GameInput.Move move -> { command = "MOVE_INPUT"; dx = move.dx(); dy = move.dy(); }
             case GameInput.Attack attack -> { command = "ATTACK"; dx = attack.dx(); dy = attack.dy(); }
         }
@@ -287,10 +296,15 @@ final class RoomCodec {
     }
 
     static String snapshot(VerifiedSnapshot view) {
+        return snapshot(view, false);
+    }
+
+    static String snapshot(VerifiedSnapshot view, boolean inventory) {
         GameSnapshot s = view.game();
         checkCounts(s);
         String players = s.players().stream().map(p -> id(p.playerId()) + "," + p.x() + "," + p.y()
-                + "," + p.hp() + "," + p.maxHp()).collect(Collectors.joining(";"));
+                + "," + p.hp() + "," + p.maxHp() + (inventory && p.potions() >= 0 ? "," + p.potions() : ""))
+                .collect(Collectors.joining(";"));
         String monsters = s.monsters().stream().map(m -> {
             String row = id(m.entityId()) + "," + m.kindId() + "," + m.x() + "," + m.y() + "," + m.hp() + "," + m.maxHp();
             GameSnapshot.MonsterAttack attack = m.attack();
@@ -314,8 +328,11 @@ final class RoomCodec {
         if (f.length < 13 || f.length > 15) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
-            String[] p = columns(row, 5);
-            return new GameSnapshot.Player(id(p[0]), integer(p[1]), integer(p[2]), integer(p[3]), integer(p[4]));
+            String[] p = row.split(",", -1);
+            if (p.length != 5 && p.length != 6) { throw badFormat(); }
+            int count = p.length == 5 ? GameSnapshot.Player.NO_INVENTORY : integer(p[5]);
+            if (p.length == 6 && count < 0) { throw badFormat(); }
+            return new GameSnapshot.Player(id(p[0]), integer(p[1]), integer(p[2]), integer(p[3]), integer(p[4]), 0, count);
         }).toList();
         List<GameSnapshot.Monster> monsters = Arrays.stream(rows(f[11], MAX_MONSTERS)).map(row -> {
             String[] m = row.split(",", -1);

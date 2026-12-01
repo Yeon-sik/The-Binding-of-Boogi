@@ -22,7 +22,9 @@ public final class MvpDungeonTest {
         roomTemplateCollision();
         nyangCombat();
         chickenWandering();
-        spendMatchGold();
+        spendMatchGold(false);
+        spendMatchGold(true);
+        stockAtFullHealth();
         chickenTurnsAtBlockers();
         sangchiMovement();
         sangchiRoom();
@@ -398,7 +400,28 @@ public final class MvpDungeonTest {
         return driver;
     }
 
-    private static void spendMatchGold() {
+    private static void stockAtFullHealth() {
+        var module = MvpGameModule.randomRooms();
+        long seed = LongStream.range(1, 512).filter(n -> MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n)).stream()
+                .anyMatch(r -> r.id().equals("FIGHT_1") && r.template() == MvpRoomTemplate.OPEN && r.exits().containsValue("SHOP")))
+                .findFirst().orElseThrow();
+        var setup = MvpGameModule.RANDOM_PLAN.setup("R1", "0".repeat(16) + HexFormat.of().toHexDigits(seed), List.of("P1", "P2"), 0);
+        var driver = new GameModuleDriver<>(module, setup);
+        driver.setReady("P1", true); driver.setReady("P2", true);
+        for (int i = 0; i < 15 && player(game(driver), "P1").gold() == 0; i++) { move(driver, "P1", 1, 0); }
+        travelTo(module, driver, "FIGHT_1"); fight(driver); travelTo(module, driver, "SHOP");
+        var before = player(game(driver), "P1");
+        check(before.hp() == before.maxHp(), "collector arrives at full HP");
+        driver.submit("P1", new GameInput.BuyPotion()); driver.step();
+        driver.submit("P1", new GameInput.UsePotion()); driver.step();
+        var stocked = player(game(driver), "P1");
+        check(stocked.gold() == 0 && stocked.potions() == 1 && stocked.hp() == stocked.maxHp(), "full HP stock without waste");
+        var fresh = new GameModuleDriver<>(module, setup);
+        fresh.setReady("P1", true); fresh.setReady("P2", true);
+        check(player(game(fresh), "P1").potions() == 0, "new match receives a fresh inventory");
+    }
+
+    private static void spendMatchGold(boolean inventory) {
         var module = MvpGameModule.randomRooms();
         long seed = LongStream.range(1, 512).filter(n -> {
             var rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n));
@@ -422,14 +445,27 @@ public final class MvpDungeonTest {
         fight(driver);
         var injured = player(game(driver), "P1");
         check(injured.hp() > 0 && injured.hp() < injured.maxHp(), "actual chicken combat injures collector");
-        driver.submit("P1", new GameInput.BuyHeal());
+        GameInput buy = inventory ? new GameInput.BuyPotion() : new GameInput.BuyHeal();
+        driver.submit("P1", buy);
         driver.step();
         check(player(game(driver), "P1").gold() == injured.gold()
                 && player(game(driver), "P1").hp() == injured.hp(), "outside shop no gold is spent");
         travelTo(module, driver, "SHOP");
-        driver.submit("P1", new GameInput.BuyHeal());
-        driver.submit("P1", new GameInput.BuyHeal());
+        driver.submit("P1", buy);
+        driver.submit("P1", buy);
         driver.step();
+        if (inventory) {
+            var bought = player(game(driver), "P1");
+            check(bought.gold() == 0 && bought.hp() == injured.hp() && bought.potions() == 1, "one paid dose saved");
+            driver.submit("P2", new GameInput.UsePotion());
+            driver.step();
+            check(player(game(driver), "P2").potions() == 0 && player(game(driver), "P1").potions() == 1, "personal inventory");
+            travelTo(module, driver, "FIGHT_2");
+            driver.submit("P1", new GameInput.UsePotion());
+            driver.submit("P1", new GameInput.UsePotion());
+            driver.step();
+            check(player(game(driver), "P1").potions() == 0, "one dose consumed outside the shop");
+        }
         var healed = player(game(driver), "P1");
         check(healed.gold() == 0 && healed.hp() == Math.min(injured.maxHp(), injured.hp() + MvpGameModule.SHOP_HEAL),
                 "shop heals once, spending the player's gold");

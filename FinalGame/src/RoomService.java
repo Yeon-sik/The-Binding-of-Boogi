@@ -213,7 +213,8 @@ public final class RoomService<S> {
                 if (room != null) {
                     if (session.synced) { session.result(sync.id(), "ALREADY_SYNCED"); return; }
                     session.synced = true;
-                    room.replay(session.connection);
+                    session.inventory = sync.inventory() && version.equals(RoomCodec.DUNGEON_VERSION);
+                    room.replay(session);
                     session.result(sync.id(), "OK", RoomCodec.CHAT_CAPABILITY);
                 }
             }
@@ -298,7 +299,7 @@ public final class RoomService<S> {
         private LobbySnapshot lobby;
         private MatchLedger ledger;
         private Map<String, String> accountsByPlayer;
-        private String latestSnapshot;
+        private VerifiedSnapshot latestSnapshot;
         private boolean failed;
 
         private HostedRoom(String id, String name, boolean permanent) {
@@ -350,11 +351,14 @@ public final class RoomService<S> {
                     }
                     List<String> events = ledger.append(match.snapshot().tick(), match.events()).stream()
                             .map(MatchLedger.Entry::frame).toList();
-                    latestSnapshot = RoomCodec.snapshot(ledger.checkpoint(match.snapshot()));
+                    latestSnapshot = ledger.checkpoint(match.snapshot());
+                    String classic = RoomCodec.snapshot(latestSnapshot);
+                    boolean includeItems = sessions.values().stream().anyMatch(peer -> peer.room == this && peer.inventory);
+                    String withItems = includeItems ? RoomCodec.snapshot(latestSnapshot, true) : classic;
                     // 저장 실패는 게임 루프의 종료 경로로 전파한다. 커밋된 획득만 재시작 후 복구한다.
-                    matchStore.save(ledger.checkpoint(match.snapshot()), ledger.entries(), accountsByPlayer, match.rewards());
+                    matchStore.save(latestSnapshot, ledger.entries(), accountsByPlayer, match.rewards());
                     for (String event : events) { send(update, event); }
-                    send(update, latestSnapshot);
+                    send(update, classic, withItems);
                     publishMatchGold(match.snapshot());
                 }
                 if (lobbyChanged) { send(update, RoomCodec.lobby(lobby)); }
@@ -365,8 +369,12 @@ public final class RoomService<S> {
         }
 
         private void send(RoomRuntime.Update update, String frame) {
-            sessions.values().stream().filter(session -> update.sessionIds().contains(session.id))
-                    .forEach(session -> session.connection.send(frame));
+            send(update, frame, frame);
+        }
+
+        private void send(RoomRuntime.Update update, String classic, String withItems) {
+            sessions.values().stream().filter(peer -> update.sessionIds().contains(peer.id))
+                    .forEach(peer -> peer.connection.send(peer.inventory ? withItems : classic));
         }
 
         private void publishMatchGold(GameSnapshot snapshot) {
@@ -392,11 +400,12 @@ public final class RoomService<S> {
             }
         }
 
-        private void replay(ServerReceiver connection) {
+        private void replay(Session peer) {
+            var connection = peer.connection;
             connection.send(RoomCodec.lobby(lobby));
             if (latestSnapshot != null && !failed) {
                 for (MatchLedger.Entry entry : ledger.entries()) { connection.send(entry.frame()); }
-                connection.send(latestSnapshot);
+                connection.send(RoomCodec.snapshot(latestSnapshot, peer.inventory));
             }
         }
     }
@@ -412,6 +421,7 @@ public final class RoomService<S> {
         private String playerId;
         private HostedRoom room;
         private boolean synced;
+        private boolean inventory;
         private boolean chatEnabled;
         private boolean shopAware;
         private boolean wardrobeAware;
@@ -425,6 +435,7 @@ public final class RoomService<S> {
             room = joined;
             playerId = joinedPlayerId;
             synced = false;
+            inventory = false;
             chatEnabled = false;
             matchGold = 0;
         }
