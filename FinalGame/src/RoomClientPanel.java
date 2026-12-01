@@ -430,6 +430,9 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage lobbyPage() {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
+        var version = label("V" + GameClient.APP_VERSION, 9, Color.WHITE, SwingConstants.LEFT);
+        version.setName("lobbyVersion");
+        page.place(version, 9, 7, 76, 13);
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
         page.place(selfSlot, 76, 149, 67, 66);

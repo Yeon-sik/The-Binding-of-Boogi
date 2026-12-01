@@ -185,6 +185,7 @@ public final class RoomClientAcceptanceTest {
                     JLabel label = (JLabel) find(client.panel, "dungeonLabel");
                     client.checkVisible(label, "dungeonLabel");
                     check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
+                    check(!find(client.panel, "lobbyVersion").getParent().isVisible(), "gameplay hides the lobby version");
                     return null;
                 });
             }
@@ -308,6 +309,7 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static void flow(UiClient a, UiClient b, UiClient c, Path output) throws Exception {
+        check(edt(() -> !find(a.panel, "lobbyVersion").getParent().isVisible()), "login hides the lobby version");
         capture(a, output.resolve("login.png"));
         a.authenticate(true, "first_user", "short");
         b.click("authSettings"); c.click("authSettings");
@@ -388,6 +390,13 @@ public final class RoomClientAcceptanceTest {
 
         a.click("ready");
         await("ready propagated to both clients", () -> ready(a, a.view().selfPlayerId()) && ready(b, a.view().selfPlayerId()) && !a.view().busy());
+        edt(() -> {
+            var version = (JLabel) find(b.panel, "lobbyVersion");
+            b.checkVisible(version, "lobbyVersion");
+            check(version.getText().equals("V" + GameClient.APP_VERSION) && java.awt.Color.WHITE.equals(version.getForeground())
+                    && version.getX() < 40 && version.getY() < 32, "the white client version is at the lobby's top left");
+            return null;
+        });
         capture(b, output.resolve("lobby.png"));
         a.click("ready");
         await("ready cancellation", () -> !ready(a, a.view().selfPlayerId()) && !ready(b, a.view().selfPlayerId()) && !a.view().busy());

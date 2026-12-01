@@ -19,6 +19,8 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 public class GameClient implements AutoCloseable { // 서버 연결과 송수신을 관리하는 클라이언트
+    static final String APP_VERSION = "0.1.0";
+
     private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호
 
     private volatile Socket transport; // TLS 내부 잠금을 기다리지 않고 닫을 원본 TCP 연결
