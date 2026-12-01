@@ -1,0 +1,54 @@
+import java.awt.Font;
+import java.awt.image.BufferedImage;
+import java.util.List;
+import java.util.concurrent.atomic.AtomicInteger;
+
+public final class MvpDamageFeedbackScreenTest {
+    private static final long MS = 1_000_000;
+    private static GameSnapshot world(int me, int partner, int monster) {
+        return new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1,
+                List.of(new GameSnapshot.Player("P1", 100, 120, me, 100), new GameSnapshot.Player("P2", 250, 120, partner, 100)),
+                monster == 0 ? List.of() : List.of(new GameSnapshot.Monster("M1", "chaser", 430, 120, monster, 40)), List.of());
+    }
+    private static BufferedImage paint(MvpDamageFeedback damage, long time, boolean corners) {
+        var image = new BufferedImage(600, 300, BufferedImage.TYPE_INT_ARGB);
+        var g = image.createGraphics();
+        if (corners) { damage.paintCorners(g, 600, 300, time); }
+        else { damage.paintNumbers(g, new Font(Font.DIALOG, Font.BOLD, 16), MvpRoomGrid.CLASSIC, time); }
+        g.dispose(); return image;
+    }
+    private static int ink(BufferedImage image, int left, int top, int right, int bottom) {
+        int count = 0;
+        for (int y=top; y<bottom; y++) { for (int x=left; x<right; x++) { if ((image.getRGB(x,y) >>> 24) > 0) { count++; } } }
+        return count;
+    }
+    private static void check(boolean ok, String message) { if (!ok) { throw new AssertionError(message); } }
+    public static void main(String[] args) {
+        var events = new AtomicInteger();
+        var damage = new MvpDamageFeedback(() -> events.incrementAndGet() % 2 == 0);
+        var full = world(100, 100, 40);
+        var other = world(100, 90, 20);
+        damage.accept(null, full, "P1", 0);
+        damage.accept(full, other, "P1", MS);
+        var numbers = paint(damage, MS, false);
+        check(events.get()==2 && ink(numbers, 229, 90, 263, 114)>0 && ink(numbers, 436, 90, 467, 114)>0,
+                "teammate and monster damage appear on selected opposite sides");
+        check(damage.vignetteMillis(MS)==0, "other damage never flashes my screen");
+        damage.accept(other, other, "P1", 3*MS);
+        var hit = world(60, 100, 0);
+        damage.accept(other, hit, "P1", 5*MS);
+        check(events.get()==4, "local hit and lethal monster hit counted, no healing/duplicate events");
+        var corners = paint(damage, 5*MS, true);
+        for(int x:new int[]{0,599}) { for(int y:new int[]{0,299}) {
+            int color = corners.getRGB(x,y); check((color>>>24)>150 && ((color>>16)&255)>180, "red corner");
+        } }
+        check(corners.getRGB(300,150)==0 && corners.getRGB(300,0)==0, "center stays clear");
+        check((paint(damage, 205*MS, true).getRGB(0,0)>>>24)<(corners.getRGB(0,0)>>>24), "vignette fades");
+        check(ink(paint(damage, 500*MS, false), 65, 73, 140, 96)>0, "numbers rise and outlive vignette");
+        check(damage.vignetteMillis(430*MS)==0 && ink(paint(damage, 730*MS, false),0,0,600,300)==0, "effects expire");
+        damage.accept(full, hit, "P1", 900*MS); damage.reset();
+        check(events.get()==7, "two simultaneous lethal shots keep separate numbers");
+        check(damage.vignetteMillis(900*MS)==0 && ink(paint(damage,900*MS,false),0,0,600,300)==0, "room reset");
+        System.out.println("PASS: four-corner damage flash, both sides, lethal damage, healing, duplicate frames, fade and reset");
+    }
+}
