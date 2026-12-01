@@ -94,7 +94,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 .\FinalGame\package.ps1 -DevClient -Railway -Zip
 ```
 
-각 PC에 GitHub CLI를 설치하고 저장소 읽기 권한이 있는 계정으로 `gh auth login`을 한 번 실행한다. 이후에는 압축을 푼 폴더의 `GameClient.exe`를 더블클릭한다.
+각 PC에 GitHub CLI를 설치하고 저장소 읽기 권한이 있는 계정으로 `gh auth login`을 한 번 실행한다. 이후에는 압축을 푼 폴더의 `GameClient.exe`를 더블클릭한다. 준비 화면은 최신 버전 확인, 다운로드, 파일 검증, 게임 시작 단계를 표시한다. 저장된 버전이 최신이면 다운로드를 건너뛴다. 오류가 발생하면 해당 단계와 원인이 빨간색으로 표시된다. 준비 화면을 닫으면 실행을 취소할 수 있다.
 
 - `main`의 `Development client` 워크플로가 검사에 통과한 `game-client` JAR을 비공개 결과물로 올린다. 개발용 런처는 실행할 때 최신 성공 빌드를 확인한다. 같은 커밋이면 기존 파일을 사용한다.
 - 런처는 다운로드한 JAR의 커밋과 SHA-256을 확인한 뒤 새 버전으로 전환한다. GitHub 인증이나 다운로드에 문제가 있으면 마지막으로 검증한 버전 또는 최초 동봉 버전으로 시작한다. `%LOCALAPPDATA%\NetworkGame\dev-client\last-update.txt`에서 업데이트 상태를 확인한다.
