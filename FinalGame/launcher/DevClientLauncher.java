@@ -22,7 +22,7 @@ import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import java.util.jar.JarFile;
 import java.util.zip.ZipException;
-import java.util.function.BiConsumer;
+import java.util.function.Consumer;
 
 /** Windows test launcher. The bundled client can start even when GitHub is unavailable. */
 public final class DevClientLauncher {
@@ -39,20 +39,25 @@ public final class DevClientLauncher {
         Step(String label) { this.label = label; }
     }
 
+    enum TaskState { PENDING, ACTIVE, COMPLETE, SKIPPED, FAILED }
+    record Update(Step step, TaskState state, String problem) { }
+
     static final class Progress {
-        private final BiConsumer<Step, String> display;
+        private final Consumer<Update> display;
         private Step step = Step.CHECK;
         private long lastErrorAt;
 
-        Progress(BiConsumer<Step, String> display) { this.display = display; }
+        Progress(Consumer<Update> display) { this.display = display; }
 
         void begin(Step next) {
             step = next;
-            display.accept(step, null);
+            mark(step, TaskState.ACTIVE);
         }
 
+        void mark(Step target, TaskState state) { display.accept(new Update(target, state, null)); }
+
         void problem(String reason) {
-            display.accept(step, reason);
+            display.accept(new Update(step, TaskState.FAILED, reason));
             lastErrorAt = System.nanoTime();
         }
     }
@@ -84,8 +89,8 @@ public final class DevClientLauncher {
     }
 
     private static void run(String[] args, LauncherScreen screen) {
-        var progress = new Progress((step, error) -> {
-            if (screen != null) { EventQueue.invokeLater(() -> screen.showStep(step, error)); }
+        var progress = new Progress(update -> {
+            if (screen != null) { EventQueue.invokeLater(() -> screen.showStep(update)); }
         });
         Path cache = null;
         try {
@@ -100,6 +105,7 @@ public final class DevClientLauncher {
                 TimeUnit.NANOSECONDS.sleep(TimeUnit.SECONDS.toNanos(3) - (System.nanoTime() - progress.lastErrorAt));
             }
             GameLaunch.start(launcher, client, args, screen == null ? null : screen.windowBounds());
+            progress.mark(Step.START, TaskState.COMPLETE);
             if (screen != null) { EventQueue.invokeLater(screen::close); }
         } catch (InterruptedException cancelled) {
             Thread.currentThread().interrupt();
@@ -119,15 +125,18 @@ public final class DevClientLauncher {
             try (var channel = FileChannel.open(cache.resolve("update.lock"), StandardOpenOption.CREATE, StandardOpenOption.WRITE);
                  var lock = channel.tryLock()) {
                 if (lock == null) {
-                    progress.begin(Step.VERIFY);
+                    progress.mark(Step.CHECK, TaskState.SKIPPED);
                     return localClient(cache, bundled, progress, null);
                 }
                 Build latest = source.latest();
+                progress.mark(Step.CHECK, TaskState.COMPLETE);
                 Path installed = currentVersion(cache);
                 if (installed != null && installed.getFileName().toString().startsWith(latest.commit() + "-")) {
+                    progress.mark(Step.DOWNLOAD, TaskState.SKIPPED);
                     progress.begin(Step.VERIFY);
                     try {
                         Path jar = verifiedJar(installed, latest.commit());
+                        progress.mark(Step.VERIFY, TaskState.COMPLETE);
                         writeStatus(cache, "Running GitHub Actions build " + latest.commit());
                         return jar;
                     } catch (IOException | IllegalArgumentException damage) {
@@ -158,11 +167,24 @@ public final class DevClientLauncher {
     private static Path localClient(Path cache, Path bundled, Progress progress, String problem) {
         Path version = currentVersion(cache);
         Path client = bundled;
+        Step failedAt = progress.step;
+        if (failedAt == Step.CHECK) { progress.mark(Step.DOWNLOAD, TaskState.SKIPPED); }
+        String verificationProblem = null;
         if (version != null) {
+            if (failedAt != Step.VERIFY) { progress.mark(Step.VERIFY, TaskState.ACTIVE); }
             try { client = verifiedJar(version, version.getFileName().toString().substring(0, 40)); }
             catch (IOException | IllegalArgumentException damage) {
-                problem = (problem == null ? "" : problem + " ") + "저장된 버전 검증 실패. " + reason(damage);
+                verificationProblem = "저장된 버전 검증 실패. " + reason(damage);
             }
+            if (failedAt != Step.VERIFY) {
+                progress.mark(Step.VERIFY, verificationProblem == null ? TaskState.COMPLETE : TaskState.FAILED);
+            }
+        } else if (failedAt != Step.VERIFY) {
+            progress.mark(Step.VERIFY, TaskState.SKIPPED);
+        }
+        if (verificationProblem != null) {
+            if (problem == null) { progress.step = Step.VERIFY; }
+            problem = problem == null ? verificationProblem : problem + " " + verificationProblem;
         }
         if (problem != null) {
             String message = problem + (client.equals(bundled) ? " 동봉 버전으로 시작합니다." : " 저장된 버전으로 시작합니다.");
@@ -178,6 +200,7 @@ public final class DevClientLauncher {
         Path download = Files.createTempDirectory(cache, "download-");
         try {
             source.download(build, download);
+            progress.mark(Step.DOWNLOAD, TaskState.COMPLETE);
             progress.begin(Step.VERIFY);
             verifiedJar(download, build.commit());
             String folder = build.commit() + "-" + UUID.randomUUID();
@@ -193,6 +216,7 @@ public final class DevClientLauncher {
             } finally {
                 Files.deleteIfExists(pointer);
             }
+            progress.mark(Step.VERIFY, TaskState.COMPLETE);
             return version.resolve(JAR);
         } finally {
             Files.deleteIfExists(download.resolve(MANIFEST));
