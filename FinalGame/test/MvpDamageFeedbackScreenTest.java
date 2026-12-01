@@ -31,8 +31,9 @@ public final class MvpDamageFeedbackScreenTest {
         damage.accept(null, full, "P1", 0);
         damage.accept(full, other, "P1", MS);
         var numbers = paint(damage, MS, false);
-        check(events.get()==2 && ink(numbers, 229, 90, 263, 114)>0 && ink(numbers, 436, 90, 467, 114)>0,
+        check(events.get()==2 && ink(numbers, 202, 90, 231, 114)>0 && ink(numbers, 463, 90, 489, 114)>0,
                 "teammate and monster damage appear on selected opposite sides");
+        check(ink(numbers, 238, 90, 290, 114)==0 && ink(numbers, 405, 90, 456, 114)==0, "numbers clear character silhouettes");
         check(damage.vignetteMillis(MS)==0, "other damage never flashes my screen");
         damage.accept(other, other, "P1", 3*MS);
         var hit = world(60, 100, 0);
@@ -44,7 +45,7 @@ public final class MvpDamageFeedbackScreenTest {
         } }
         check(corners.getRGB(300,150)==0 && corners.getRGB(300,0)==0, "center stays clear");
         check((paint(damage, 205*MS, true).getRGB(0,0)>>>24)<(corners.getRGB(0,0)>>>24), "vignette fades");
-        check(ink(paint(damage, 500*MS, false), 65, 73, 140, 96)>0, "numbers rise and outlive vignette");
+        check(ink(paint(damage, 500*MS, false), 45, 73, 86, 96)>0, "numbers rise and outlive vignette");
         check(damage.vignetteMillis(430*MS)==0 && ink(paint(damage, 730*MS, false),0,0,600,300)==0, "effects expire");
         damage.accept(full, hit, "P1", 900*MS); damage.reset();
         check(events.get()==7, "two simultaneous lethal shots keep separate numbers");
