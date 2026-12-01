@@ -82,7 +82,11 @@ public final class PlayerAnimationAcceptanceTest {
         animation.aim(PlayerAnimation.Facing.DOWN);
         check(animation.pose(ms(650)).facing() == PlayerAnimation.Facing.DOWN, "Held aim persists between shots");
         animation.aim(null);
-        check(animation.pose(ms(660)).facing() == PlayerAnimation.Facing.UP, "Release aim restores movement facing");
+        animation.movement(0, -1, ms(660));
+        check(animation.pose(ms(660)).facing() == PlayerAnimation.Facing.DOWN, "Release keeps the attack direction during unchanged movement");
+        animation.movement(0, 0, ms(670));
+        animation.movement(0, -1, ms(680));
+        check(animation.pose(ms(680)).facing() == PlayerAnimation.Facing.UP, "Starting to move again turns the player");
         System.out.println("[PASS] independent clocks, repeated attacks, stop/start mid-attack and held aim");
     }
 
@@ -103,12 +107,15 @@ public final class PlayerAnimationAcceptanceTest {
         check(renderer.pose(other, "P1", "RUNNING", ms(20)).attackFrame() == 0, "Remote shot starts animation");
         renderer.accept(shot, "P1", ms(70));
         check(renderer.pose(other, "P1", "RUNNING", ms(90)).attackFrame() == 1, "Repeated WORLD cannot restart the same shot");
-        renderer.accept(world("b".repeat(32), shot.bullets()), "P1", ms(100));
-        check(renderer.pose(other, "P1", "RUNNING", ms(100)).attackFrame() == -1, "New round discards old attack state");
-        renderer.direction(1, 0); renderer.attack("P1", PlayerAnimation.Facing.UP, ms(110));
-        check(renderer.pose(initial.players().getFirst(), "P1", "RUNNING", ms(120)).walkFrame() == 0, "Local movement and attack render together");
+        var recovered = renderer.pose(other, "P1", "RUNNING", ms(300));
+        check(recovered.attackFrame() == -1 && recovered.facing() == PlayerAnimation.Facing.RIGHT,
+                "The teammate keeps facing the last shot after the animation ends");
+        renderer.accept(world("b".repeat(32), shot.bullets()), "P1", ms(310));
+        check(renderer.pose(other, "P1", "RUNNING", ms(310)).attackFrame() == -1, "New round discards old attack state");
+        renderer.direction(1, 0); renderer.attack("P1", PlayerAnimation.Facing.UP, ms(320));
+        check(renderer.pose(initial.players().getFirst(), "P1", "RUNNING", ms(330)).walkFrame() == 0, "Local movement and attack render together");
         renderer.reset();
-        check(renderer.pose(initial.players().getFirst(), "P1", "RUNNING", ms(150)).attackFrame() == -1, "Disconnect resets animation");
+        check(renderer.pose(initial.players().getFirst(), "P1", "RUNNING", ms(340)).attackFrame() == -1, "Disconnect resets animation");
         System.out.println("[PASS] remote shot deduplication, round/disconnect resets and local composition");
     }
 

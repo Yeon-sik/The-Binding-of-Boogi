@@ -59,8 +59,11 @@ public final class MvpAssetsScreenTest {
         animation.aim(MvpPlayerAnimation.Facing.RIGHT);
         check(animation.pose(ms(600)).facing() == MvpPlayerAnimation.Facing.RIGHT, "Aim persists between shots");
         animation.aim(null);
-        check(animation.pose(ms(610)).facing() == MvpPlayerAnimation.Facing.UP, "Release restores movement facing");
-        pass("independent walking and attack clocks, stop/start and held aim");
+        animation.movement(0, -1, ms(610));
+        check(animation.pose(ms(610)).facing() == MvpPlayerAnimation.Facing.RIGHT, "Release keeps the attack direction during unchanged movement");
+        animation.movement(-1, 0, ms(620));
+        check(animation.pose(ms(620)).facing() == MvpPlayerAnimation.Facing.LEFT, "Changing movement direction turns the player again");
+        pass("independent walking and attack clocks, stop/start and persistent facing");
     }
 
     private static void compositions(MvpSprites sprites, Path artifacts) throws java.io.IOException {
@@ -293,6 +296,10 @@ public final class MvpAssetsScreenTest {
                 new GameSnapshot.Bullet("B2", "P2", 420, 260))), "P1", ms(90));
         check(renderer.projectile("B2", ms(90)) == sprites.paper(0) && renderer.projectile("B1", ms(90)) == sprites.paper(ms(80)),
                 "Each projectile has its own birth time");
+        var teammate = firing.players().get(1);
+        var recovered = renderer.playerPose(teammate, "P1", firing.phase(), ms(400));
+        check(recovered.attackFrame() == -1 && recovered.facing() == MvpPlayerAnimation.Facing.RIGHT,
+                "The teammate keeps facing the last shot after the animation ends");
         renderer.reset(); renderer.accept(firing, "P1", ms(1000));
         check(renderer.playerPose(firing.players().getFirst(), "P1", firing.phase(), ms(1000)).attackFrame() == -1,
                 "Initial synchronization does not replay an old projectile as a fresh attack");
@@ -337,7 +344,16 @@ public final class MvpAssetsScreenTest {
         check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.RIGHT
                 && screen.displayedPose("P1").walkFrame() == 1, "Arrow aiming does not reset walking");
         key(screen, KeyEvent.VK_RIGHT, true);
-        check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.UP, "Releasing aim restores W direction");
+        check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.RIGHT, "Releasing aim preserves the turn");
+        key(screen, KeyEvent.VK_W, true);
+        key(screen, KeyEvent.VK_A, false);
+        key(screen, KeyEvent.VK_A, true);
+        check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.LEFT, "The player stops while facing left");
+        key(screen, KeyEvent.VK_RIGHT, false);
+        key(screen, KeyEvent.VK_RIGHT, true);
+        clock.set(ms(450));
+        check(screen.displayedPose("P1").facing() == MvpPlayerAnimation.Facing.RIGHT,
+                "Tapping attack right while stationary leaves the player facing right");
         screen.leaveRoom();
         check(screen.displayedPose("P1") == null, "Room exit clears visual state");
         pass("B key bindings drive animation facing and gait through the actual screen");
