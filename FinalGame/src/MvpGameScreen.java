@@ -31,6 +31,8 @@ import javax.swing.text.JTextComponent;
 
 /** A가 검증한 상태를 표시하고 GameInputSink로만 입력을 전달하는 B의 게임 화면. */
 public final class MvpGameScreen implements GameScreen {
+    // 동봉한 Windows Java 21에서는 16 ms 대기가 약 31 ms로 반올림된다. 한 타이머 주기 안에 깨운다.
+    private static final int FRAME_DELAY_MS = System.getProperty("os.name", "").startsWith("Windows") ? 14 : 16;
     private static final long MOVE_INTERVAL = MvpGameRules.TICK_NANOS;
     private static final long ATTACK_INTERVAL = 150_000_000L;
     private static final int ARENA_SIDE_MARGIN = 32;
@@ -134,7 +136,7 @@ public final class MvpGameScreen implements GameScreen {
             @Override public void focusLost(FocusEvent event) { clearInput(true); closeMap(); }
         };
         canvas.addFocusListener(focus); root.addFocusListener(focus);
-        timer = new Timer(16, ignored -> pulse());
+        timer = new Timer(FRAME_DELAY_MS, ignored -> pulse());
         root.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) { return; }
             if (root.isShowing() && self != null && animate) { timer.start(); }
