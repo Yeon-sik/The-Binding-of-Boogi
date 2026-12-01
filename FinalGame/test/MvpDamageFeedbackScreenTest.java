@@ -27,7 +27,7 @@ public final class MvpDamageFeedbackScreenTest {
         var events = new AtomicInteger();
         var damage = new MvpDamageFeedback(() -> events.incrementAndGet() % 2 == 0);
         var full = world(100, 100, 40);
-        var other = world(100, 90, 30);
+        var other = world(100, 90, 20);
         damage.accept(null, full, "P1", 0);
         damage.accept(full, other, "P1", MS);
         var numbers = paint(damage, MS, false);
@@ -47,6 +47,7 @@ public final class MvpDamageFeedbackScreenTest {
         check(ink(paint(damage, 500*MS, false), 65, 73, 140, 96)>0, "numbers rise and outlive vignette");
         check(damage.vignetteMillis(430*MS)==0 && ink(paint(damage, 730*MS, false),0,0,600,300)==0, "effects expire");
         damage.accept(full, hit, "P1", 900*MS); damage.reset();
+        check(events.get()==7, "two simultaneous lethal shots keep separate numbers");
         check(damage.vignetteMillis(900*MS)==0 && ink(paint(damage,900*MS,false),0,0,600,300)==0, "room reset");
         System.out.println("PASS: four-corner damage flash, both sides, lethal damage, healing, duplicate frames, fade and reset");
     }

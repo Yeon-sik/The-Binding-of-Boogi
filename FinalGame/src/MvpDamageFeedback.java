@@ -31,7 +31,15 @@ final class MvpDamageFeedback {
         for (var prior : before.monsters()) {
             var target = after.monsters().stream().filter(m -> m.entityId().equals(prior.entityId())).findFirst().orElse(null);
             int lost = prior.hp() - (target == null ? 0 : target.hp());
-            if (lost > 0) { hit(lost, target == null ? prior.x() : target.x(), target == null ? prior.y() : target.y(), now); }
+            if (lost <= 0) { continue; }
+            int x = target == null ? prior.x() : target.x(), y = target == null ? prior.y() : target.y();
+            // 여러 발이 같은 틱에 맞아도 한 발의 피해량과 마지막 타격의 남은 체력을 표시한다.
+            int count = Math.min(GameSnapshot.MAX_BULLETS, 1 + (lost - 1) / MvpGameRules.SHOT_DAMAGE);
+            for (int i = 0; i < count; i++) {
+                int amount = i == count - 1 ? lost : MvpGameRules.SHOT_DAMAGE;
+                hit(amount, x, y - 10 * i, now);
+                lost -= amount;
+            }
         }
     }
 
