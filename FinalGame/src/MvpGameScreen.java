@@ -38,6 +38,7 @@ public final class MvpGameScreen implements GameScreen {
     private static final int CHAT_HEADROOM = 69;
     private static final int ARENA_FOOTROOM = 18;
     private static final int CHAT_HISTORY_SIZE = 7;
+    private static final int CHAT_VISIBLE_LINES = 2;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
@@ -233,7 +234,7 @@ public final class MvpGameScreen implements GameScreen {
         requireEdt();
         chatSender = Objects.requireNonNull(send);
         chatInput.setVisible(true);
-        footer.setBorder(BorderFactory.createEmptyBorder(CHAT_HISTORY_SIZE * footer.lineHeight() + 4, 0, 0, 0));
+        footer.setBorder(BorderFactory.createEmptyBorder(CHAT_VISIBLE_LINES * footer.lineHeight() + 4, 0, 0, 0));
         footer.setToolTipText("");
         updateControls();
         root.revalidate();
@@ -252,6 +253,10 @@ public final class MvpGameScreen implements GameScreen {
 
     @Override public java.util.concurrent.CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {
         return sprites.prepare(outfit);
+    }
+
+    @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
+        renderer.paintOutfitPreview(g, outfit, rear, x, feet, scale);
     }
 
     @Override public void showOutfits(java.util.Map<String, PlayerOutfit> players) {
@@ -522,17 +527,20 @@ public final class MvpGameScreen implements GameScreen {
             g.setFont(getFont());
             g.setColor(LIGHT);
             FontMetrics metrics = g.getFontMetrics();
-            int y = (CHAT_HISTORY_SIZE - chatHistory.size()) * lineHeight() + metrics.getAscent();
+            int visible = Math.min(CHAT_VISIBLE_LINES, chatHistory.size());
+            int hidden = chatHistory.size() - visible;
+            int y = (CHAT_VISIBLE_LINES - visible) * lineHeight() + metrics.getAscent();
             for (String line : chatHistory) {
+                if (hidden > 0) { hidden--; continue; }
                 g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth()), 0, y);
                 y += lineHeight();
             }
         }
 
         @Override public String getToolTipText(MouseEvent event) {
-            int row = event.getY() / lineHeight() - (CHAT_HISTORY_SIZE - chatHistory.size());
-            if (row < 0 || row >= chatHistory.size()) { return null; }
-            return chatHistory.stream().skip(row).findFirst().orElse(null);
+            if (chatHistory.isEmpty() || event.getY() < 0 || event.getY() >= CHAT_VISIBLE_LINES * lineHeight()) { return null; }
+            return chatHistory.stream().map(line -> line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+                    .collect(Collectors.joining("<br>", "<html>", "</html>"));
         }
     }
 
@@ -549,11 +557,11 @@ public final class MvpGameScreen implements GameScreen {
                 MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
                 int margin = dungeon == null ? ARENA_SIDE_MARGIN : MvpDoorArt.VIEW_MARGIN;
                 int displayWidth = room.width() + margin * 2;
-                int headroom = (dungeon == null ? ARENA_HEADROOM : MvpDoorArt.VIEW_MARGIN + 4) + (chatSender == null ? 0 : CHAT_HEADROOM);
+                int headroom = dungeon == null ? ARENA_HEADROOM : MvpDoorArt.VIEW_MARGIN + 4;
+                if (chatSender != null) { headroom = Math.max(headroom, ARENA_HEADROOM + CHAT_HEADROOM); }
                 int displayHeight = room.height() + headroom + (dungeon == null ? ARENA_FOOTROOM : MvpDoorArt.VIEW_MARGIN);
                 double scale = Math.min((double) getWidth() / displayWidth, (double) getHeight() / displayHeight);
-                if (scale >= 1) { scale = Math.floor(scale); }
-                // 위쪽 문에 서도 머리와 이름이 화면 안에 들어오도록 바닥 위 공간을 둔다.
+                // 창의 남은 공간을 활용하고, nearest-neighbor로 도트의 경계를 유지한다.
                 g.translate((getWidth() - room.width() * scale) / 2,
                         (getHeight() - displayHeight * scale) / 2 + headroom * scale);
                 g.scale(scale, scale);

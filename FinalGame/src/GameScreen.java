@@ -32,6 +32,8 @@ public interface GameScreen {
         return java.util.concurrent.CompletableFuture.completedFuture(null);
     }
 
+    default void paintOutfitPreview(java.awt.Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) { }
+
     default void showOutfits(java.util.Map<String, PlayerOutfit> players) { }
 
     default void showMatchGold(long gold) { }

@@ -64,7 +64,7 @@ final class RoomMenuArt {
 
     private RoomMenuArt() { }
 
-    enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY, SHOP }
+    enum Decorations { NONE, MAIN, LOGIN, SETTINGS, ROOMS, LOBBY, WARDROBE }
 
     enum Lamp {
         OFF("off", 0, 58), DIM("dim", 88, 144), ON("on", 255, 255);
@@ -258,10 +258,13 @@ final class RoomMenuArt {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = pixelGraphics(graphics);
             try {
-                int state = getModel().isPressed() && getModel().isArmed() ? 2
-                        : isSelected() || isFocusOwner() || getModel().isRollover() ? 1 : 0;
+                int state = getModel().isPressed() && getModel().isArmed() ? 2 : isFocusOwner() || getModel().isRollover() ? 1 : 0;
                 if (!isEnabled()) { g.setComposite(AlphaComposite.SrcOver.derive(0.55f)); }
                 if (art == null || !paintButton(g, state)) { paintTextButton(g, state); }
+                if (isSelected()) {
+                    g.setColor(WINE);
+                    g.drawRect(2, 2, getWidth() - 5, getHeight() - 5);
+                }
             } finally { g.dispose(); }
         }
 
@@ -338,13 +341,15 @@ final class RoomMenuArt {
             g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
         }
         LAMP_GLOW.paint(g, lamp.glowOpacity);
-        BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
-        if (showBoogi && BOOGI != null) { BOOGI.paint(g, gaze); }
+        if (showBoogi) {
+            BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
+            if (BOOGI != null) { BOOGI.paint(g, gaze); }
+        }
         lamp.sprite.paint(g);
     }
 
     private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze) {
-        paintDungeon(g, lamp, gaze, decorations != Decorations.SHOP);
+        paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
             g.setColor(PAPER);

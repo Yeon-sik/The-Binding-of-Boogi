@@ -33,6 +33,7 @@ public final class SettlementTest {
         if (args.length == 2) { crash(work, args[1]); return; }
         persistence(work.resolve("store.db"));
         legacyRecovery(work.resolve("legacy.db"));
+        achievementMigration(work.resolve("achievement-migration.db"));
         ownership(work);
         recovery(work);
         startupRecovery(work.resolve("main-recovery"));
@@ -83,6 +84,23 @@ public final class SettlementTest {
                     "historical account balance is untouched during recovery");
         }
         System.out.println("[PASS] v6 durable checkpoint migrates and recovers on v7 exactly once");
+    }
+
+    private static void achievementMigration(Path database) throws Exception {
+        seed(database);
+        sql(database, """
+                CREATE TABLE account_achievements (
+                    account_id TEXT PRIMARY KEY NOT NULL REFERENCES accounts(account_id),
+                    stage_entries INTEGER NOT NULL, monster_kills INTEGER NOT NULL, final_clears INTEGER NOT NULL
+                ) STRICT
+                """);
+        sql(database, "INSERT INTO account_achievements VALUES ('" + ACCOUNT_A + "',4,7,2)");
+        try (var store = new SqliteMatchStore(database); var reopened = new SqliteMatchStore(database)) {
+            var expected = new MatchStore.Achievements(4, 7, 2, 0, 0);
+            check(store.achievements(ACCOUNT_A).equals(expected) && reopened.achievements(ACCOUNT_A).equals(expected),
+                    "legacy achievements preserve personal counts when team fields are added");
+        }
+        System.out.println("[PASS] achievement migration preserves legacy counters");
     }
 
     private static void seed(Path database) throws Exception {
@@ -243,7 +261,8 @@ public final class SettlementTest {
                 try (Client a = new Client(server); Client b = new Client(server)) {
                     a.login("network_one"); b.login("network_two");
                     check(a.request("BUY_CROWN", "").equals("0,0"), "crown requires a final clear");
-                    check(b.request("ACHIEVEMENTS", "").equals("0,0,0"), "new account starts without achievements");
+                    check(b.request("ACHIEVEMENTS", "").equals("0,0,0"), "legacy account query keeps its format");
+                    check(b.request("ACHIEVEMENTS_V2", "").equals("0,0,0,0,0"), "new account starts without achievements");
                     check(b.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,01,01"), "new account can select mint for free");
                     check(b.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,01,00"), "new account can switch to base colour");
                     a.request("JOIN_ROOM", "|R1"); b.request("JOIN_ROOM", "|R1");
@@ -260,7 +279,7 @@ public final class SettlementTest {
                     check(a.request("BUY_CROWN", "").equals("0,0"), "legacy command still requires an achievement");
                     sql(database, "INSERT INTO account_items VALUES ('" + accountA + "','costume_crown',1)");
                     check(a.request("SHOP_VIEW", "").equals("0,1"), "legacy crown refreshes as equipped");
-                    check(!store.wardrobe(accountB).owned().crown(), "crown ownership is account scoped");
+                    check(!store.wardrobe(accountB).crownOwned(), "crown ownership is account scoped");
                     a.login("network_two", "ALREADY_LOGGED_IN");
                     String crownPlayer = a.request("JOIN_ROOM", "|R1");
                     a.request("SET_READY", "|R1|1"); b.request("SET_READY", "|R1|1");
@@ -282,13 +301,34 @@ public final class SettlementTest {
                         check(again.request("SET_COSTUME", "|CROWN|REMOVE").equals("0,11,01"), "remove retains ownership");
                         check(again.request("SET_COSTUME", "|HOODIE|REMOVE").equals("0,11,00"), "restore base colour");
                         check(again.request("SET_COSTUME", "|HOODIE|EQUIP").equals("0,11,01"), "choose mint again");
-                        check(again.request("WARDROBE_EXT", "").equals("0,110,010"), "extended wardrobe adds the shell slot");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|BUY").equals("0,110,010"), "reject a locked wooden shell");
+                        check(again.request("WARDROBE_V2", "").equals("0,11000,010000"), "existing mint maps to the new format");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11000,021000"), "yellow and green apply together");
+                        check(again.request("SET_STYLE", "|YELLOW|0").equals("0,11000,020000"), "shell change keeps yellow");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11000,021000"), "green shell can be reapplied");
+                        for (String reward : List.of("GOLDEN_PAPER", "VIOLET_AURA", "STAR_STEPS")) {
+                            check(again.request("SET_COSTUME", "|" + reward + "|BUY").equals("0,11000,021000"),
+                                    "each reward stays locked before its own goal");
+                        }
+                        sql(database, "UPDATE account_achievements SET stage_entries=5,team_kills=10,team_room_moves=15"
+                                + " WHERE account_id='" + accountA + "'");
+                        check(again.request("SET_COSTUME", "|GOLDEN_PAPER|BUY").equals("0,11100,021100"), "stage progress unlocks golden paper");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|BUY").equals("0,11110,021110"), "team kills unlock the aura");
+                        check(again.request("SET_COSTUME", "|STAR_STEPS|BUY").equals("0,11111,021111"), "team travel unlocks the stars");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|REMOVE").equals("0,11111,021101"), "one effect can be removed");
+                        check(again.request("SET_COSTUME", "|VIOLET_AURA|EQUIP").equals("0,11111,021111"), "owned effects can be equipped again");
+                        check(again.request("SET_STYLE", "|BASIC|0").equals("0,11111,000111"), "changing colours preserves equipped rewards");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11111,021111"), "restore the selected colours");
+                        check(again.request("WARDROBE_V3", "").equals("0,111110,021111"), "V3 appends wooden shell ownership");
+                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111110,021111"), "locked wood leaves the whole outfit unchanged");
                         sql(database, "UPDATE account_achievements SET monster_kills=25 WHERE account_id='" + accountA + "'");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|BUY").equals("0,111,011"), "25 kills unlock and equip the shell");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|REMOVE").equals("0,111,010"), "restore the basic shell");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111,011"), "equip the owned wooden shell");
+                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111111,012111"), "25 personal kills unlock wood and apply mint");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,111111,021111"), "green replaces equipped wood");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "wood replaces green");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|REMOVE").equals("0,111111,020111"), "removing wood restores the basic shell");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "owned wood can be equipped again");
                         again.request("JOIN_ROOM", "|R2");
+                        again.send("SET_STYLE|" + ++again.request + "|BASIC|0");
+                        again.result("SHOP_IN_ROOM");
                         again.send("SET_COSTUME|" + ++again.request + "|CROWN|EQUIP");
                         again.result("SHOP_IN_ROOM");
                     }
@@ -298,10 +338,15 @@ public final class SettlementTest {
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            check(reopened.wardrobe(account).equals(new MatchStore.Wardrobe(new PlayerOutfit(true, true, true),
-                    new PlayerOutfit(false, true, true))), "reopen preserves ownership and selected outfit");
+            var expected = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, PlayerOutfit.Shell.WOODEN),
+                    new PlayerOutfit.Rewards(true, true, true));
+            check(reopened.wardrobe(account).equipped().equals(expected)
+                    && reopened.wardrobe(account).owned().containsAll(List.of(MatchStore.Item.values())),
+                    "reopen preserves ownership, colours and all rewards");
+            check(RoomCodec.wardrobe(reopened.wardrobe(account), RoomCodec.WardrobeFormat.STYLES).equals("0,11111,020111"),
+                    "V2 represents wood as a basic shell");
             String second = users.find("network_two").orElseThrow().accountId();
-            check(reopened.wardrobe(second).owned().mintHoodie() && !reopened.wardrobe(second).equipped().mintHoodie(),
+            check(reopened.wardrobe(second).mintOwned() && !reopened.wardrobe(second).equipped().mintHoodie(),
                     "reopen preserves the restored base colour");
         }
         System.out.println("[PASS] account shop, purchase restrictions, relogin and database reopen");

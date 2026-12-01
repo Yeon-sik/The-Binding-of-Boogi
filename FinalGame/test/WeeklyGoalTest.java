@@ -175,7 +175,13 @@ public final class WeeklyGoalTest {
                     "both accounts settle with zero earned account gold");
             check(one.request("ACHIEVEMENTS", "", "OK").equals("2," + one.killsBy(one.player) + ",1")
                     && two.request("ACHIEVEMENTS", "", "OK").equals("2," + one.killsBy(two.player) + ",1"),
-                    "both players receive stage entries and clear, only the killer receives each kill");
+                    "both players receive stage entries and clear, only the killer receives each personal kill");
+            long teamKills = one.count(GameDomainEvent.MonsterKilled.class);
+            long roomMoves = one.view.game().roomVisit().number() - 2;
+            check(roomMoves > clearedRooms - 2, "returning to explored rooms counts as moving again");
+            check(one.request("ACHIEVEMENTS_V2", "", "OK").equals("2," + one.killsBy(one.player) + ",1," + teamKills + "," + roomMoves)
+                    && two.request("ACHIEVEMENTS_V2", "", "OK").equals("2," + one.killsBy(two.player) + ",1," + teamKills + "," + roomMoves),
+                    "both accounts get all team kills and actual room moves");
             other.request("LIST_ROOMS", "", "OK");
             check(other.view == null && other.events.isEmpty(), "other room receives no match or ledger");
             System.out.println("[PASS] two clients share the random map, room templates, revisits and both boss clears over TLS");

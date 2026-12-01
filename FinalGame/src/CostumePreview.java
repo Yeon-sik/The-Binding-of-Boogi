@@ -1,79 +1,63 @@
 import java.awt.Graphics;
 import java.awt.Graphics2D;
-import java.awt.image.BufferedImage;
-import java.io.IOException;
-import java.util.HashMap;
-import java.util.Map;
 import javax.swing.JPanel;
+import javax.swing.SwingUtilities;
 
-/** Displays the same front or rear idle art used by the selected in-game outfit. */
+/** 치장 화면에서 실제 경기와 같은 앞·뒷면 스프라이트를 표시한다. */
 final class CostumePreview extends JPanel {
     private static final long serialVersionUID = 1L;
-    private record Views(BufferedImage front, BufferedImage back) { }
-    private static final Map<PlayerOutfit, Views> BODIES = bodyImages();
-    private static final BufferedImage CROWN = crownImage();
-    private transient PlayerOutfit outfit = PlayerOutfit.DEFAULT;
-    private boolean rear;
+    private final transient GameScreen screen;
+    private transient PlayerOutfit requested;
+    private transient PlayerOutfit shown;
 
-    CostumePreview() {
+    CostumePreview(GameScreen screen) {
+        this.screen = screen;
         setName("costumePreview");
         setOpaque(false);
-        getAccessibleContext().setAccessibleName("코스튬 미리보기");
-        updateDescription();
+        setVisible(screen != null);
+        setFont(RoomMenuArt.FONT.deriveFont(10f));
+        getAccessibleContext().setAccessibleName("치장 미리보기");
     }
 
-    void setOutfit(PlayerOutfit outfit, boolean rear) {
-        if (this.outfit.equals(outfit) && this.rear == rear) { return; }
-        this.outfit = outfit;
-        this.rear = rear;
-        updateDescription();
+    void showOutfit(PlayerOutfit outfit) {
+        if (screen == null || outfit.equals(requested)) { return; }
+        requested = outfit;
+        var preparation = screen.prepareOutfit(outfit);
+        if (preparation.isDone()) { showPrepared(outfit); }
+        else { preparation.thenRun(() -> SwingUtilities.invokeLater(() -> showPrepared(outfit))); }
+    }
+
+    private void showPrepared(PlayerOutfit outfit) {
+        if (!outfit.equals(requested)) { return; }
+        shown = outfit;
+        getAccessibleContext().setAccessibleDescription(outfit.hoodie().label + " 상의 · " + outfit.body().shell().label
+                + " · 앞면과 뒷면");
         repaint();
     }
 
     @Override protected void paintComponent(Graphics graphics) {
         super.paintComponent(graphics);
+        if (shown == null) { return; }
         Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
         try {
-            int size = Math.min(getWidth(), getHeight());
-            double scale = size / 64.0;
-            int left = (getWidth() - size) / 2;
-            int top = getHeight() - size;
-            Views views = BODIES.getOrDefault(new PlayerOutfit(false, outfit.mintHoodie(), outfit.woodenShell()),
-                    BODIES.get(PlayerOutfit.DEFAULT));
-            if (views != null) { g.drawImage(rear ? views.back() : views.front(), left, top, size, size, null); }
-            if (outfit.crown() && !rear && CROWN != null) {
-                int width = (int) Math.round(CROWN.getWidth() * scale);
-                int height = (int) Math.round(CROWN.getHeight() * scale);
-                g.drawImage(CROWN, left + (size - width) / 2, top - (int) Math.round(scale), width, height, null);
-            }
+            double scale = Math.min(getWidth() / 184.0, getHeight() / 106.0);
+            int feet = (int) Math.round(scale * 87);
+            int front = getWidth() / 4;
+            int back = getWidth() * 3 / 4;
+            screen.paintOutfitPreview(g, shown, false, front, feet, scale * 1.12);
+            screen.paintOutfitPreview(g, shown, true, back, feet, scale * 1.12);
+            g.setFont(getFont());
+            caption(g, "미리보기", getWidth() / 2, (int) Math.round(12 * scale));
+            caption(g, "앞면", front, (int) Math.round(102 * scale));
+            caption(g, "뒷면", back, (int) Math.round(102 * scale));
         } finally { g.dispose(); }
     }
 
-    private void updateDescription() {
-        getAccessibleContext().setAccessibleDescription(MvpBoogiSprites.HoodieColor.from(outfit).label() + " 상의"
-                + (outfit.crown() ? "와 황금 왕관" : "") + (outfit.woodenShell() ? "와 나무 등딱지" : "")
-                + (rear ? " 뒷면" : ""));
-    }
-
-    private static Map<PlayerOutfit, Views> bodyImages() {
-        var images = new HashMap<PlayerOutfit, Views>();
-        for (var color : MvpBoogiSprites.HoodieColor.values()) {
-            for (boolean wood : new boolean[] {false, true}) {
-                try {
-                    images.put(new PlayerOutfit(false, color == MvpBoogiSprites.HoodieColor.MINT, wood),
-                            new Views(color.preview(wood, MvpPlayerAnimation.Facing.DOWN), color.preview(wood, MvpPlayerAnimation.Facing.UP)));
-                } catch (IOException error) { logMissingImage(error); }
-            }
-        }
-        return images;
-    }
-
-    private static BufferedImage crownImage() {
-        try { return MvpBoogiSprites.read("costumes/crown.png", 60, 9).getSubimage(0, 0, 15, 9); }
-        catch (IOException error) { logMissingImage(error); return null; }
-    }
-
-    private static void logMissingImage(IOException error) {
-        System.getLogger(CostumePreview.class.getName()).log(System.Logger.Level.WARNING, "Costume preview asset unavailable", error);
+    private static void caption(Graphics2D g, String text, int center, int baseline) {
+        int left = center - g.getFontMetrics().stringWidth(text) / 2;
+        g.setColor(RoomMenuArt.BACKGROUND);
+        g.drawString(text, left + 1, baseline + 1);
+        g.setColor(RoomMenuArt.CREAM);
+        g.drawString(text, left, baseline);
     }
 }
