@@ -11,10 +11,13 @@ public final class MvpDamageFeedbackScreenTest {
                 monster == 0 ? List.of() : List.of(new GameSnapshot.Monster("M1", "chaser", 430, 120, monster, 40)), List.of());
     }
     private static BufferedImage paint(MvpDamageFeedback damage, long time, boolean corners) {
+        return paint(damage, time, corners, world(100, 100, 40));
+    }
+    private static BufferedImage paint(MvpDamageFeedback damage, long time, boolean corners, GameSnapshot frame) {
         var image = new BufferedImage(600, 300, BufferedImage.TYPE_INT_ARGB);
         var g = image.createGraphics();
         if (corners) { damage.paintCorners(g, 600, 300, time); }
-        else { damage.paintNumbers(g, new Font(Font.DIALOG, Font.BOLD, 16), MvpRoomGrid.CLASSIC, time); }
+        else { damage.paintNumbers(g, new Font(Font.DIALOG, Font.BOLD, 16), frame, time); }
         g.dispose(); return image;
     }
     private static int ink(BufferedImage image, int left, int top, int right, int bottom) {
@@ -34,6 +37,12 @@ public final class MvpDamageFeedbackScreenTest {
         check(events.get()==2 && ink(numbers, 202, 90, 231, 114)>0 && ink(numbers, 463, 90, 489, 114)>0,
                 "teammate and monster damage appear on selected opposite sides");
         check(ink(numbers, 238, 90, 290, 114)==0 && ink(numbers, 405, 90, 456, 114)==0, "numbers clear character silhouettes");
+        var moved = new GameSnapshot(2, GameSnapshot.Phase.RUNNING, 1,
+                List.of(new GameSnapshot.Player("P2", 320, 155, 90, 100)),
+                List.of(new GameSnapshot.Monster("M1", "chaser", 360, 145, 20, 40)), List.of());
+        var movingNumbers = paint(damage, MS, false, moved);
+        check(ink(movingNumbers, 275, 122, 301, 150)>0 && ink(movingNumbers, 393, 118, 423, 140)>0
+                && ink(movingNumbers, 202, 90, 231, 114)==0, "number anchors follow the positions actually rendered");
         check(damage.vignetteMillis(MS)==0, "other damage never flashes my screen");
         damage.accept(other, other, "P1", 3*MS);
         var hit = world(60, 100, 0);
