@@ -68,8 +68,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private final Movement movement = new Movement();
         private int x;
         private int y;
-        private double velocityX;
-        private double velocityY;
+        private MvpWalkVelocity velocity = MvpWalkVelocity.STOP;
         private int hp = MvpGameRules.PLAYER_HP;
         private long gold;
         private long nextShotTick;
@@ -79,39 +78,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
 
         private Fighter(String id) { this.id = id; }
 
-        private void updateVelocity(GameInput.Move move, boolean inertia) {
-            int targetX = 0;
-            int targetY = 0;
-            if (move != null) {
-                double length = Math.hypot(move.dx(), move.dy());
-                targetX = (int) (move.dx() * MvpGameRules.MOVE_SPEED / length);
-                targetY = (int) (move.dy() * MvpGameRules.MOVE_SPEED / length);
-            }
-            if (inertia) {
-                double changeX = targetX - velocityX;
-                double changeY = targetY - velocityY;
-                double factor = move == null ? MvpGameRules.MOVE_BRAKING_FACTOR : MvpGameRules.MOVE_ACCELERATION_FACTOR;
-                // A component smaller than one pixel per tick cannot carry visible momentum into a turn.
-                double movingX = (int) velocityX;
-                double movingY = (int) velocityY;
-                boolean turning = movingX * targetY != movingY * targetX
-                        || movingX * targetX + movingY * targetY < 0;
-                if (turning) {
-                    factor = Math.min(factor, MvpGameRules.MOVE_MAX_TURN_DELTA / Math.hypot(changeX, changeY));
-                }
-                velocityX += changeX * factor;
-                velocityY += changeY * factor;
-                if (Math.hypot(targetX - velocityX, targetY - velocityY) >= 1) { return; }
-            }
-            velocityX = targetX;
-            velocityY = targetY;
-        }
-
         private void stopMovement() {
             movement.clear();
             lastMove = null;
-            velocityX = 0;
-            velocityY = 0;
+            velocity = MvpWalkVelocity.STOP;
         }
     }
 
@@ -482,15 +452,14 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             int oldY = fighter.y;
             // 문 진입은 남은 속도와 별도로 현재 이동 입력을 확인한다.
             fighter.lastMove = move;
-            fighter.updateVelocity(move, inertia);
-            int targetX = fighter.x + (int) fighter.velocityX;
-            int targetY = fighter.y + (int) fighter.velocityY;
+            fighter.velocity = fighter.velocity.next(move == null ? 0 : move.dx(), move == null ? 0 : move.dy(), inertia);
+            int targetX = fighter.x + (int) fighter.velocity.x();
+            int targetY = fighter.y + (int) fighter.velocity.y();
             int x = Math.clamp(targetX, 0, state.roomSize.width() - size);
             int y = Math.clamp(targetY, 0, state.roomSize.height() - size);
             if (!template.blocksMovement(x, fighter.y, size)) { fighter.x = x; }
             if (!template.blocksMovement(fighter.x, y, size)) { fighter.y = y; }
-            if (fighter.x != targetX) { fighter.velocityX = 0; }
-            if (fighter.y != targetY) { fighter.velocityY = 0; }
+            fighter.velocity = fighter.velocity.hitWall(fighter.x != targetX, fighter.y != targetY);
             // 처치한 틱, 계단 위에 서 있기, 입력을 놓은 뒤의 관성은 진입으로 처리하지 않는다.
             if (exitOpen && move != null && (move.dx() != 0 || move.dy() != 0)
                     && MvpStageExit.entered(state.roomSize, oldX, oldY, fighter.x, fighter.y)) {

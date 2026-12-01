@@ -1,14 +1,15 @@
-/** 서버 좌표 주변에서 내 캐릭터의 표시 위치만 키 입력에 따라 움직인다. */
+/** EDT 전용. 키를 누른 동안에는 독립적인 물리 시계를 사용하고, 서버와 의미 있게 어긋난 거리만 보정한다. */
 final class MvpLocalMotion {
-    private static final int LEAD_TICKS = 3;
+    private static final long TICK = MvpGameRules.TICK_NANOS;
+    private static final long HORIZON = MvpGameRules.INPUT_TTL * TICK;
+    private static final double WIRE_MARGIN = 2 * MvpGameRules.MOVE_SPEED;
     private final MvpRoomGrid.Size room;
     private final MvpRoomTemplate template;
-    private double x, y;
-    private int serverX, serverY;
-    private int dx, dy;
-    private long receivedAt, sampledAt;
-    private long inputChangedAt;
-    private int releaseDx, releaseDy;
+    private MvpWalkVelocity velocity = MvpWalkVelocity.STOP;
+    private double x, y, stepX, stepY, errorX, errorY;
+    private int serverX, serverY, dx, dy;
+    private long receivedAt, sampledAt, inputChangedAt, lastServerMoveAt, remaining;
+    private boolean serverStopped;
 
     MvpLocalMotion(double x, double y, GameSnapshot.Player player, MvpRoomGrid.Size room,
             MvpRoomTemplate template, long receivedAt, long now) {
@@ -16,8 +17,8 @@ final class MvpLocalMotion {
         this.y = y;
         this.room = room;
         this.template = template;
-        this.serverX = player.x();
-        this.serverY = player.y();
+        serverX = player.x();
+        serverY = player.y();
         this.receivedAt = receivedAt;
         sampledAt = now;
     }
@@ -25,54 +26,73 @@ final class MvpLocalMotion {
     void input(int nextX, int nextY, long now) {
         if (dx == nextX && dy == nextY) { return; }
         advance(now);
-        inputChangedAt = now;
-        if (nextX == 0 && nextY == 0) {
-            releaseDx = dx;
-            releaseDy = dy;
-        }
         dx = nextX;
         dy = nextY;
+        inputChangedAt = now;
+        serverStopped = false;
+        remaining = 0;
+        errorX = errorY = 0;
     }
 
     void confirm(GameSnapshot.Player player, long now) {
         advance(now);
+        if (serverX != player.x() || serverY != player.y()) { lastServerMoveAt = now; }
+        serverStopped = (dx != 0 || dy != 0) && now - Math.max(lastServerMoveAt, inputChangedAt) >= HORIZON;
         serverX = player.x();
         serverY = player.y();
         receivedAt = now;
+        // 수신 시각은 서버의 이동 시각이 아니다. 정상적인 전송 지연으로 매 틱 감속하지 않는다.
+        double gapX = serverX - x, gapY = serverY - y;
+        double distance = Math.hypot(gapX, gapY);
+        double excess = distance > WIRE_MARGIN ? 1 - WIRE_MARGIN / distance : 0;
+        errorX = gapX * excess;
+        errorY = gapY * excess;
     }
 
     void advance(long now) {
         if (now <= sampledAt) { return; }
-        long tick = MvpGameRules.TICK_NANOS;
-        long deadline = receivedAt + LEAD_TICKS * tick;
-        boolean moving = dx != 0 || dy != 0;
-        long end = moving ? Math.min(now, deadline) : now;
-        double ticks = Math.max(0, end - sampledAt) / (double) tick;
+        long elapsed = now - sampledAt;
+        long time = Math.max(0, Math.min(now, receivedAt + HORIZON) - sampledAt);
         sampledAt = now;
-        if (ticks == 0) { return; }
-        double length = Math.max(1, Math.hypot(dx, dy));
-        double vx = (int) (dx * MvpGameRules.MOVE_SPEED / length);
-        double vy = (int) (dy * MvpGameRules.MOVE_SPEED / length);
-        double age = Math.clamp((double) (end - Math.max(receivedAt, inputChangedAt)) / tick, 0, LEAD_TICKS);
-        double nextX = x + vx * ticks, nextY = y + vy * ticks;
-        // 지연된 서버 위치는 한 프레임에 덮어쓰지 않고 몇 틱에 걸쳐 따라간다.
-        double correction = 1 - Math.exp(-ticks / 1.5);
-        nextX += (serverX + vx * age - nextX) * correction;
-        nextY += (serverY + vy * age - nextY) * correction;
-        // 키를 놓은 직후에는 아직 도착하지 않은 이동 결과 때문에 뒤로 미끄러지지 않게 한다.
-        if (!moving && now - inputChangedAt < 2 * tick) {
-            if ((nextX - x) * releaseDx < 0) { nextX = x; }
-            if ((nextY - y) * releaseDy < 0) { nextY = y; }
+        while (time > 0 && !serverStopped) {
+            if (remaining == 0) { beginStep(); }
+            long part = Math.min(time, remaining);
+            double fraction = (double) part / TICK;
+            move(stepX * fraction, stepY * fraction);
+            remaining -= part;
+            time -= part;
         }
-        double maxLead = Math.max(LEAD_TICKS * MvpGameRules.MOVE_SPEED, Math.hypot(x - serverX, y - serverY));
-        double distance = Math.hypot(nextX - serverX, nextY - serverY);
-        if (distance > maxLead) {
-            nextX = serverX + (nextX - serverX) * maxLead / distance;
-            nextY = serverY + (nextY - serverY) * maxLead / distance;
+        boolean settling = serverStopped || dx == 0 && dy == 0 && now - inputChangedAt >= 2 * TICK;
+        if (settling) {
+            errorX = serverX - x;
+            errorY = serverY - y;
         }
+        if (settling || now <= receivedAt + HORIZON) {
+            double blend = -Math.expm1(-elapsed / (double) (2 * TICK));
+            move(errorX * blend, errorY * blend);
+            errorX *= 1 - blend;
+            errorY *= 1 - blend;
+        }
+    }
+
+    private void beginStep() {
+        velocity = velocity.next(dx, dy, room.equals(MvpRoomGrid.DUNGEON));
         int size = MvpGameRules.PLAYER_SIZE;
-        nextX = Math.clamp(nextX, 0, room.width() - size);
-        nextY = Math.clamp(nextY, 0, room.height() - size);
+        int vx = (int) velocity.x(), vy = (int) velocity.y();
+        double nextX = Math.clamp(x + vx, 0, room.width() - size);
+        double nextY = Math.clamp(y + vy, 0, room.height() - size);
+        if (template.blocksMovement(nextX, y, size)) { nextX = x; }
+        if (template.blocksMovement(nextX, nextY, size)) { nextY = y; }
+        stepX = nextX - x;
+        stepY = nextY - y;
+        velocity = velocity.hitWall(Math.abs(stepX - vx) > 0.001, Math.abs(stepY - vy) > 0.001);
+        remaining = TICK;
+    }
+
+    private void move(double deltaX, double deltaY) {
+        int size = MvpGameRules.PLAYER_SIZE;
+        double nextX = Math.clamp(x + deltaX, 0, room.width() - size);
+        double nextY = Math.clamp(y + deltaY, 0, room.height() - size);
         if (!template.blocksMovement(nextX, y, size)) { x = nextX; }
         if (!template.blocksMovement(x, nextY, size)) { y = nextY; }
     }
