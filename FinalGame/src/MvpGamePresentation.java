@@ -6,12 +6,13 @@ import java.util.stream.Collectors;
 /** 표시 좌표만 보간한다. 전투 판정이나 입력 좌표에는 사용하지 않는다. EDT에서만 호출한다. */
 final class MvpGamePresentation {
     private final Map<String, Motion> tracks = new HashMap<>();
+    private final Map<String, MvpBulletFlight> flights = new HashMap<>();
     private GameSnapshot latest;
     private long receivedAt;
     private String localId;
     private MvpLocalMotion local;
 
-    void reset() { tracks.clear(); latest = null; local = null; localId = null; }
+    void reset() { tracks.clear(); flights.clear(); latest = null; local = null; localId = null; }
 
     void movement(String id, int dx, int dy, MvpRoomTemplate template, long now) {
         if (local == null) {
@@ -26,11 +27,14 @@ final class MvpGamePresentation {
     }
 
     void accept(GameSnapshot next, long now) {
+        accept(next, now, MvpRoomTemplate.OPEN);
+    }
+
+    void accept(GameSnapshot next, long now, MvpRoomTemplate template) {
         long ticks = latest == null ? 1 : Math.clamp(next.tick() - latest.tick(), 1, 2);
         long duration = ticks * MvpGameRules.TICK_NANOS;
         Set<String> ids = java.util.stream.Stream.concat(next.players().stream().map(GameSnapshot.Player::playerId),
-                java.util.stream.Stream.concat(next.monsters().stream().map(GameSnapshot.Monster::entityId),
-                        next.bullets().stream().map(GameSnapshot.Bullet::entityId))).collect(Collectors.toSet());
+                next.monsters().stream().map(GameSnapshot.Monster::entityId)).collect(Collectors.toSet());
         tracks.keySet().retainAll(ids);
         if (local != null && !ids.contains(localId)) { local = null; }
         for (var p : next.players()) {
@@ -42,7 +46,16 @@ final class MvpGamePresentation {
             target(p.playerId(), p.x(), p.y(), now, duration);
         }
         for (var m : next.monsters()) { target(m.entityId(), m.x(), m.y(), now, duration); }
-        for (var b : next.bullets()) { target(b.entityId(), b.x(), b.y(), now, duration); }
+        flights.keySet().retainAll(next.bullets().stream().map(GameSnapshot.Bullet::entityId).collect(Collectors.toSet()));
+        var room = MvpRoomGrid.sizeOf(next);
+        for (var b : next.bullets()) {
+            var flight = flights.get(b.entityId());
+            if (flight == null) {
+                GameSnapshot.Player shooter = !b.hostile() && latest != null && next.tick() - latest.tick() == 1
+                        ? next.players().stream().filter(p -> p.playerId().equals(b.ownerId())).findFirst().orElse(null) : null;
+                flights.put(b.entityId(), new MvpBulletFlight(b, shooter, next.tick(), now, template, room));
+            } else { flight.confirm(b, next.tick(), now, template, room); }
+        }
         latest = next;
         receivedAt = now;
     }
@@ -55,8 +68,7 @@ final class MvpGamePresentation {
                         x(p.playerId(), now), y(p.playerId(), now), p.hp(), p.maxHp(), p.gold())).toList(),
                 latest.monsters().stream().map(m -> new GameSnapshot.Monster(m.entityId(), m.kindId(),
                         x(m.entityId(), now), y(m.entityId(), now), m.hp(), m.maxHp(), m.attack())).toList(),
-                latest.bullets().stream().map(b -> new GameSnapshot.Bullet(b.entityId(), b.ownerId(),
-                        x(b.entityId(), now), y(b.entityId(), now), b.facing())).toList(), latest.pickups(), latest.dungeon());
+                latest.bullets().stream().map(b -> flights.get(b.entityId()).frame(b, now)).toList(), latest.pickups(), latest.dungeon());
     }
 
     private int x(String id, long now) { return local != null && id.equals(localId) ? local.x() : tracks.get(id).x(now); }
