@@ -122,9 +122,10 @@ public final class MvpBoogiSprites {
                 int atlasY = direction * 64 + y;
                 int original = source.getRGB(x, y);
                 if (shellMask != null && (shellMask.getRGB(atlasX, atlasY) >>> 24) != 0) {
+                    boolean shaded = original == 0xff7796c1;
                     int color = style.shell() == PlayerOutfit.Shell.GREEN
-                            ? (original == 0xff7796c1 ? 0xff397747 : 0xff83b865)
-                            : (original == 0xff7796c1 ? 0xffbb8054 : 0xffe0b27a);
+                            ? (shaded ? 0xff397747 : 0xff83b865)
+                            : (shaded ? 0xff1b1d26 : 0xff4e515e);
                     tinted.setRGB(x, y, color);
                 } else if (hoodieMask != null && (hoodieMask.getRGB(atlasX, atlasY) >>> 24) != 0) {
                     tinted.setRGB(x, y, switch (original) {

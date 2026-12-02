@@ -37,7 +37,7 @@ final class RoomCodec {
         LEGACY, STYLES, SHELLS;
 
         boolean supports(MatchStore.Item item) {
-            return item == MatchStore.Item.WOODEN_SHELL ? this == SHELLS : item.legacy() || this != LEGACY;
+            return item == MatchStore.Item.BLACK_SHELL ? this == SHELLS : item.legacy() || this != LEGACY;
         }
     }
 
@@ -92,7 +92,7 @@ final class RoomCodec {
             }
             case "SET_COSTUME" -> {
                 requireLength(f, 4);
-                yield new Shop(id, true, WardrobeFormat.LEGACY, MatchStore.Item.valueOf(f[2]), MatchStore.Change.valueOf(f[3]));
+                yield new Shop(id, true, WardrobeFormat.LEGACY, costumeItem(f[2]), MatchStore.Change.valueOf(f[3]));
             }
             case "LIST_ROOMS" -> { requireLength(f, 2); yield new ListRooms(id); }
             case "CREATE_ROOM" -> { requireLength(f, 3); yield new Create(id, roomName(text(f[2]))); }
@@ -167,16 +167,27 @@ final class RoomCodec {
 
     private static String bit(boolean set) { return set ? "1" : "0"; }
 
+    // Existing clients and servers use this command token for the same achievement reward.
+    private static final String LEGACY_BLACK_SHELL = "WOODEN_SHELL";
+
+    static String costumeCode(MatchStore.Item item) {
+        return item == MatchStore.Item.BLACK_SHELL ? LEGACY_BLACK_SHELL : item.name();
+    }
+
+    private static MatchStore.Item costumeItem(String code) {
+        return code.equals(LEGACY_BLACK_SHELL) ? MatchStore.Item.BLACK_SHELL : MatchStore.Item.valueOf(code);
+    }
+
     static String shellCode(PlayerOutfit.Shell shell) {
         return switch (shell) {
             case BASIC -> "0";
             case GREEN -> "1";
-            case WOODEN -> "2";
+            case BLACK -> "2";
         };
     }
 
-    private static PlayerOutfit.Shell shell(String value, boolean woodenShells) {
-        if (woodenShells && value.equals("2")) { return PlayerOutfit.Shell.WOODEN; }
+    private static PlayerOutfit.Shell shell(String value, boolean achievementShells) {
+        if (achievementShells && value.equals("2")) { return PlayerOutfit.Shell.BLACK; }
         return flag(value) ? PlayerOutfit.Shell.GREEN : PlayerOutfit.Shell.BASIC;
     }
 
@@ -188,7 +199,7 @@ final class RoomCodec {
         if (format != WardrobeFormat.LEGACY) {
             for (var reward : MODERN_REWARDS) { owned += bit(wardrobe.owns(reward)); }
         }
-        if (format == WardrobeFormat.SHELLS) { owned += bit(wardrobe.owns(MatchStore.Item.WOODEN_SHELL)); }
+        if (format == WardrobeFormat.SHELLS) { owned += bit(wardrobe.owns(MatchStore.Item.BLACK_SHELL)); }
         return "0," + owned + "," + outfit(wardrobe.equipped(), format);
     }
 
@@ -210,7 +221,7 @@ final class RoomCodec {
                 if (flag(bits.substring(i + 2, i + 3))) { owned.add(MODERN_REWARDS.get(i)); }
             }
         }
-        if (format == WardrobeFormat.SHELLS && flag(bits.substring(5))) { owned.add(MatchStore.Item.WOODEN_SHELL); }
+        if (format == WardrobeFormat.SHELLS && flag(bits.substring(5))) { owned.add(MatchStore.Item.BLACK_SHELL); }
         return new MatchStore.Wardrobe(owned, outfit(fields[2], format));
     }
 

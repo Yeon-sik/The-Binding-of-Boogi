@@ -13,7 +13,8 @@ interface MatchStore {
         GOLDEN_PAPER("costume_golden_paper", "황금 탄환", Goal.STAGE_ENTRIES),
         VIOLET_AURA("costume_violet_aura", "보라 오라", Goal.TEAM_KILLS),
         STAR_STEPS("costume_star_steps", "별빛 발자국", Goal.TEAM_ROOMS),
-        WOODEN_SHELL("costume_wooden_shell", "나무 등딱지", Goal.PERSONAL_KILLS);
+        // Keep the saved item key so accounts keep both ownership and equipped state.
+        BLACK_SHELL("costume_wooden_shell", "검정 등딱지", Goal.PERSONAL_KILLS);
 
         final String id;
         final String label;
@@ -50,7 +51,7 @@ interface MatchStore {
                 case GOLDEN_PAPER -> outfit.rewards().goldenPaper();
                 case VIOLET_AURA -> outfit.rewards().violetAura();
                 case STAR_STEPS -> outfit.rewards().starSteps();
-                case WOODEN_SHELL -> outfit.body().shell() == PlayerOutfit.Shell.WOODEN;
+                case BLACK_SHELL -> outfit.body().shell() == PlayerOutfit.Shell.BLACK;
             };
         }
     }
@@ -82,7 +83,7 @@ interface MatchStore {
                 case STAGE_ENTRIES -> Item.GOLDEN_PAPER;
                 case TEAM_KILLS -> Item.VIOLET_AURA;
                 case TEAM_ROOMS -> Item.STAR_STEPS;
-                case PERSONAL_KILLS -> Item.WOODEN_SHELL;
+                case PERSONAL_KILLS -> Item.BLACK_SHELL;
             };
         }
     }

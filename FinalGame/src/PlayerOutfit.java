@@ -12,7 +12,7 @@ public record PlayerOutfit(boolean crown, Body body, Rewards rewards) {
     }
 
     public enum Shell {
-        BASIC("기본 등딱지"), GREEN("초록 등딱지"), WOODEN("나무 등딱지");
+        BASIC("기본 등딱지"), GREEN("초록 등딱지"), BLACK("검정 등딱지");
 
         final String label;
         Shell(String label) { this.label = label; }

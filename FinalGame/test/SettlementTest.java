@@ -318,36 +318,40 @@ public final class SettlementTest {
                         check(again.request("SET_COSTUME", "|VIOLET_AURA|EQUIP").equals("0,11111,021111"), "owned effects can be equipped again");
                         check(again.request("SET_STYLE", "|BASIC|0").equals("0,11111,000111"), "changing colours preserves equipped rewards");
                         check(again.request("SET_STYLE", "|YELLOW|1").equals("0,11111,021111"), "restore the selected colours");
-                        check(again.request("WARDROBE_V3", "").equals("0,111110,021111"), "V3 appends wooden shell ownership");
-                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111110,021111"), "locked wood leaves the whole outfit unchanged");
+                        check(again.request("WARDROBE_V3", "").equals("0,111110,021111"), "V3 appends black shell ownership");
+                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111110,021111"), "locked black shell leaves the whole outfit unchanged");
                         sql(database, "UPDATE account_achievements SET monster_kills=25 WHERE account_id='" + accountA + "'");
-                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111111,012111"), "25 personal kills unlock wood and apply mint");
-                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,111111,021111"), "green replaces equipped wood");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "wood replaces green");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|REMOVE").equals("0,111111,020111"), "removing wood restores the basic shell");
-                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "owned wood can be equipped again");
+                        check(again.request("SET_STYLE", "|MINT|2").equals("0,111111,012111"), "25 personal kills unlock the black shell and apply mint");
+                        check(again.request("SET_STYLE", "|YELLOW|1").equals("0,111111,021111"), "green replaces the equipped black shell");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "legacy equip token selects the black shell");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|REMOVE").equals("0,111111,020111"), "removing the black shell restores the basic shell");
+                        check(again.request("SET_COSTUME", "|WOODEN_SHELL|EQUIP").equals("0,111111,022111"), "owned black shell can be equipped again");
                         again.request("JOIN_ROOM", "|R2");
                         again.send("SET_STYLE|" + ++again.request + "|BASIC|0");
                         again.result("SHOP_IN_ROOM");
                         again.send("SET_COSTUME|" + ++again.request + "|CROWN|EQUIP");
                         again.result("SHOP_IN_ROOM");
                     }
+                    sql(database, "INSERT INTO account_items VALUES ('" + accountB + "','costume_wooden_shell',1)");
                 } finally { server.close(); serving.join(5000); }
             } finally { server.close(); }
         }
         try (SqliteMatchStore reopened = new SqliteMatchStore(database);
                 SqliteUserStore users = new SqliteUserStore(database)) {
             String account = users.find("network_one").orElseThrow().accountId();
-            var expected = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, PlayerOutfit.Shell.WOODEN),
+            var expected = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.YELLOW, PlayerOutfit.Shell.BLACK),
                     new PlayerOutfit.Rewards(true, true, true));
             check(reopened.wardrobe(account).equipped().equals(expected)
                     && reopened.wardrobe(account).owned().containsAll(List.of(MatchStore.Item.values())),
                     "reopen preserves ownership, colours and all rewards");
             check(RoomCodec.wardrobe(reopened.wardrobe(account), RoomCodec.WardrobeFormat.STYLES).equals("0,11111,020111"),
-                    "V2 represents wood as a basic shell");
+                    "V2 represents the black shell as a basic shell");
             String second = users.find("network_two").orElseThrow().accountId();
             check(reopened.wardrobe(second).mintOwned() && !reopened.wardrobe(second).equipped().mintHoodie(),
                     "reopen preserves the restored base colour");
+            check(reopened.wardrobe(second).owns(MatchStore.Item.BLACK_SHELL)
+                    && reopened.wardrobe(second).wears(MatchStore.Item.BLACK_SHELL),
+                    "a stored wooden shell item retains ownership and equipped status as the black shell");
         }
         System.out.println("[PASS] account shop, purchase restrictions, relogin and database reopen");
         System.out.println("[PASS] authenticated TLS clients, teammate reward API, leave and disconnect settlement");
