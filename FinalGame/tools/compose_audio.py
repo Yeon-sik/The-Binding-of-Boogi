@@ -115,6 +115,45 @@ def effects():
         cue.add(i * 0.126, bell(note, 0.35, 0.094), 1 - i * 0.09, (1 - i) * 0.23)
     cue.save("stairs", 0.48)
 
+    # The editor boss boots in fifths, charges its cable, then releases one of three attacks.
+    cue = Take(0.69)
+    for i, note in enumerate((38, 45, 50)):
+        cue.add(i * 0.085, pluck(note, 0.46, 0.18), 1 - i * 0.13, (i-1) * 0.22)
+    cue.save("boss-wake", 0.56)
+
+    cue = Take(0.35)
+    t = timeline(0.35)
+    phase = TAU * (170*t + 500*t*t)
+    cue.add(0, np.sin(phase + 1.4*np.sin(2*phase)) * envelope(t, 0.08, 0.45, 0.05))
+    cue.save("boss-charge", 0.37)
+
+    cue = Take(0.33)
+    t = timeline(0.19)
+    chirp = np.sin(TAU * (210*t + 14*(1-np.exp(-34*t)))) * envelope(t, 0.004, 0.055)
+    for i, pan in enumerate((-0.5, 0, 0.5)):
+        cue.add(i * 0.054, chirp, 1-i*0.1, pan)
+    cue.save("boss-volley", 0.52)
+
+    cue = Take(0.60)
+    t = timeline(0.48)
+    cue.add(0, drum(0.56, 49, 4.5, 0.14))
+    for i in range(3):
+        cue.add(i * 0.053, brushed_noise(t, 401+i, 17) * envelope(t, 0.004, 0.09), 0.75, (i-1)*0.48)
+    cue.save("boss-slam", 0.69)
+
+    cue = Take(0.40)
+    t = timeline(0.30)
+    for i, pan in enumerate((-0.66, -0.12, 0.63)):
+        whip = brushed_noise(t, 420+i, 3+i*2) * envelope(t, 0.034, 0.055)
+        cue.add(i*0.04, whip, 1, pan)
+    cue.add(0.13, bell(53, 0.23, 0.055), 0.45, 0.6)
+    cue.save("boss-sweep", 0.55)
+
+    cue = Take(0.73)
+    for i, note in enumerate((69, 64, 58, 50, 38)):
+        cue.add(i * 0.081, pluck(note, 0.39, 0.12), 0.8+i*0.05, 0.22*(-1)**i)
+    cue.save("boss-defeat", 0.57)
+
 
 def pluck(note, length, decay):
     t = timeline(length)

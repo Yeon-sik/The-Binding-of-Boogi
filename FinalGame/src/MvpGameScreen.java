@@ -265,6 +265,7 @@ public final class MvpGameScreen implements GameScreen {
                 && (next.game().phase() == GameSnapshot.Phase.TRANSITION || next.game().stageId() > latest.game().stageId())) {
             sound.accept(MvpSound.STAIRS);
         }
+        MvpBossSounds.accept(roomChanged ? null : latest.game(), next.game(), sound);
         if (roomChanged) { damage.reset(); }
         else {
             damage.accept(latest.game(), next.game(), self, now, sound);
