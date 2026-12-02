@@ -95,7 +95,7 @@ public final class MvpViewportScreenTest {
         ImageIO.write(render(root), "png", output.resolve("hud-chat-open-1920x1080.png").toFile());
         screen.showPing(38);
         root.setSize(760, 560); layout(root);
-        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "healthLabel", "matchGoldLabel", "gameChatInput", "movementKeys", "pingLabel")) {
+        for (String name : List.of("stageLabel", "selfLabel", "healthLabel", "matchGoldLabel", "gameChatInput", "movementKeys", "pingLabel")) {
             Component item = find(root, name);
             Rectangle box = SwingUtilities.convertRectangle(item.getParent(), item.getBounds(), root);
             check(root.getVisibleRect().contains(box), "Narrow game HUD keeps " + name + " within the screen");
@@ -116,14 +116,17 @@ public final class MvpViewportScreenTest {
         JTextField input = (JTextField) find(root, "gameChatInput");
         JComponent footer = (JComponent) input.getParent();
         MouseEvent hover = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 5, 0, 0, false);
-        check(("<html>P1: message 1<br>P1: message 2<br>P1: message 3<br>P1: message 4<br>"
+        check(("<html>P1: message 4<br>"
                 + "P1: message 5<br>P1: message 6<br>P1: message 7</html>").equals(footer.getToolTipText(hover)),
-                "All seven recent messages remain accessible without taking more screen space");
+                "Hover shows only the four visible messages");
         MvpGameScreen reference = screen();
         reference.component().setSize(1120, 630); layout(reference.component());
-        reference.showChat("P1", "message 6"); reference.showChat("P1", "message 7");
+        for (int i = 4; i <= 6; i++) { reference.showChat("P1", "message " + i); }
         JComponent referenceFooter = (JComponent) find(reference.component(), "gameChatInput").getParent();
-        check(samePixels(render(footer), render(referenceFooter)), "Only the two most recent messages appear in the compact footer");
+        BufferedImage threeRows = render(referenceFooter);
+        reference.showChat("P1", "message 7");
+        check(!samePixels(threeRows, render(referenceFooter)), "The fourth message occupies its own row");
+        check(samePixels(render(footer), render(referenceFooter)), "Only the four most recent messages appear in the compact footer");
         screen.showChat("P1", "<b> & history");
         check(footer.getToolTipText(hover).contains("&lt;b&gt; &amp; history"), "Chat text cannot become tooltip markup");
         reference.leaveRoom();

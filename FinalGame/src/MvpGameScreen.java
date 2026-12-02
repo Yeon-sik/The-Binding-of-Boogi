@@ -38,7 +38,7 @@ public final class MvpGameScreen implements GameScreen {
     private static final int CHAT_HEADROOM = 69;
     private static final int ARENA_FOOTROOM = 18;
     private static final int CHAT_HISTORY_SIZE = 7;
-    private static final int CHAT_VISIBLE_LINES = 2;
+    private static final int CHAT_VISIBLE_LINES = 4;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 22, 33);
     private static final Color LIGHT = new Color(234, 236, 219);
@@ -62,7 +62,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel phaseLabel = label("phaseLabel", "게임 대기 중");
     private final JLabel lobbyLabel = label("lobbyLabel", "");
     private final JLabel inputLabel = label("inputLabel", "");
-    private final JLabel dungeonLabel = label("dungeonLabel", "");
+    private String roomCaption = "";
     private final JLabel controls = label("controls", "");
     private final JTextField chatInput = new JTextField();
     private final Footer footer = new Footer();
@@ -136,7 +136,7 @@ public final class MvpGameScreen implements GameScreen {
         goldHud.setName("matchGoldHud");
         goldHud.add(matchGoldLabel);
         root.add(localHud); root.add(partnerHud); root.add(goldHud);
-        for (JLabel item : new JLabel[] {stageLabel, dungeonLabel, phaseLabel, lobbyLabel, potionLabel, controls, movementKeys, inputLabel}) {
+        for (JLabel item : new JLabel[] {stageLabel, phaseLabel, lobbyLabel, potionLabel, controls, movementKeys, inputLabel}) {
             item.setForeground(MUTED);
             root.add(item);
         }
@@ -640,8 +640,9 @@ public final class MvpGameScreen implements GameScreen {
         GameSnapshot game = latest == null ? null : latest.game();
         stageLabel.setText(game == null ? "STAGE —" : "STAGE " + game.stageId());
         MvpDungeonView.Room room = dungeon == null ? null : dungeon.currentRoom();
-        dungeonLabel.setText(room == null ? "" : room.label()
-                + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김"));
+        roomCaption = room == null ? "" : room.label()
+                + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김");
+        canvas.getAccessibleContext().setAccessibleDescription(roomCaption);
         var player = localPlayer();
         healthLabel.setText(player == null ? "체력 —" : "체력 " + player.hp() + " / " + player.maxHp());
         healthLabel.setIcon(player == null ? null : sprites.hudArt().shells(player.hp(), player.maxHp()));
@@ -661,7 +662,6 @@ public final class MvpGameScreen implements GameScreen {
             case ABORTED -> "경기 취소";
         });
         phaseLabel.setVisible(game == null || game.phase() != GameSnapshot.Phase.RUNNING);
-        dungeonLabel.setVisible(room != null);
         lobbyLabel.setVisible(!lobbyLabel.getText().isEmpty());
     }
 
@@ -746,7 +746,7 @@ public final class MvpGameScreen implements GameScreen {
             add(toggle); add(collapse); add(send);
             addMouseWheelListener(event -> {
                 if (!chatOpen) { return; }
-                chatScroll = Math.clamp(chatScroll + event.getWheelRotation(), 0, Math.max(0, chatHistory.size() - 4));
+                chatScroll = Math.clamp(chatScroll + event.getWheelRotation(), 0, Math.max(0, chatHistory.size() - CHAT_VISIBLE_LINES));
                 repaint();
             });
         }
@@ -764,7 +764,8 @@ public final class MvpGameScreen implements GameScreen {
             Graphics2D g = pixels(graphics, uiScale());
             try {
                 MvpChatArt art = sprites.chatArt();
-                art.paint(g, chatOpen ? "panel-open" : "panel-passive", 0, chatOpen ? 0 : 22);
+                if (chatOpen) { art.paint(g, "panel-open", 0, 0); }
+                else { art.paintPassive(g, 22, 94); }
                 g.setFont(sprites.font(11));
                 if (chatOpen) {
                     art.paint(g, "header-label", 13, 5);
@@ -773,16 +774,16 @@ public final class MvpGameScreen implements GameScreen {
                     g.setColor(MUTED); g.drawString("Enter 전송   Esc 닫기", 14, 150);
                     art.paint(g, "input-focused", 13, 111);
                     art.paint(g, "chat-drawing-" + MvpChatArt.frame(clock.getAsLong()), 20, 115);
-                    if (chatHistory.size() > 4) {
+                    if (chatHistory.size() > CHAT_VISIBLE_LINES) {
                         art.paint(g, "scroll-track", 309, 34);
-                        int scrollY = 34 + (int) (50.0 * (chatHistory.size() - 4 - chatScroll) / (chatHistory.size() - 4));
+                        int range = chatHistory.size() - CHAT_VISIBLE_LINES;
+                        int scrollY = 34 + (int) (50.0 * (range - chatScroll) / range);
                         art.paint(g, "scroll-thumb", 309, scrollY);
                     }
                 }
                 String[] lines = chatHistory.toArray(String[]::new);
-                int count = chatOpen ? 4 : CHAT_VISIBLE_LINES;
                 int end = lines.length - (chatOpen ? chatScroll : 0);
-                int start = Math.max(0, end - count);
+                int start = Math.max(0, end - CHAT_VISIBLE_LINES);
                 int y = chatOpen ? 45 : 42;
                 if (end == 0) { g.setColor(MUTED); g.drawString("동료와 대화해 보세요", 14, y); }
                 for (int i = start; i < end; i++, y += chatOpen ? 18 : 20) {
@@ -799,7 +800,9 @@ public final class MvpGameScreen implements GameScreen {
 
         @Override public String getToolTipText(MouseEvent event) {
             if (chatHistory.isEmpty()) { return null; }
-            return chatHistory.stream().map(line -> line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
+            int end = chatHistory.size() - (chatOpen ? chatScroll : 0);
+            return chatHistory.stream().skip(Math.max(0, end - CHAT_VISIBLE_LINES)).limit(Math.min(end, CHAT_VISIBLE_LINES))
+                    .map(line -> line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
                     .collect(Collectors.joining("<br>", "<html>", "</html>"));
         }
     }
@@ -833,21 +836,21 @@ public final class MvpGameScreen implements GameScreen {
             if (getWidth() <= 0 || getHeight() <= 0) { return; }
             double scale = uiScale(), width = getWidth() / scale, height = getHeight() / scale;
             canvas.setBounds(0, 0, getWidth(), getHeight());
-            for (JLabel item : new JLabel[] {selfLabel, partnerLabel, matchGoldLabel, stageLabel, dungeonLabel,
+            for (JLabel item : new JLabel[] {selfLabel, partnerLabel, matchGoldLabel, stageLabel,
                     phaseLabel, lobbyLabel, controls, movementKeys, potionLabel, inputLabel, pingLabel}) {
                 item.setFont(sprites.font((float) ((item == movementKeys || item == controls ? 9 : 11) * scale)));
             }
             place(localHud, 29, 23, 170, 43); place(partnerHud, 29, 70, 170, 43);
             place(goldHud, 29, 119, 64, 25);
             place(stageLabel, 102, 123, 98, 16);
-            place(dungeonLabel, 29, 150, 220, 16);
-            place(phaseLabel, 29, 167, 190, 16);
-            place(lobbyLabel, 29, 184, 240, 16);
-            place(potionLabel, 29, 201, 150, 16);
+            place(phaseLabel, 29, 150, 190, 16);
+            place(lobbyLabel, 29, 167, 240, 16);
+            place(potionLabel, 29, 184, 150, 16);
             place(inputLabel, width / 2 - 180, height - 84, 360, 16);
             place(movementKeys, 29, height - 28, 290, 14);
             place(controls, 29, height - 15, width - 220, 12);
-            place(footer, 29, height - 82 - (chatOpen ? 156 : 76), chatOpen ? 326 : 296, chatOpen ? 156 : 76);
+            int chatHeight = chatOpen ? 156 : 116;
+            place(footer, 29, height - 82 - chatHeight, chatOpen ? 326 : 296, chatHeight);
             for (java.awt.Component action : roomActions.getComponents()) {
                 action.setFont(sprites.font((float) (11 * scale)));
                 Dimension base = roomActionSizes.get(action);
@@ -897,7 +900,7 @@ public final class MvpGameScreen implements GameScreen {
         } finally { g.dispose(); }
     }
 
-    private final class Arena extends JComponent {
+    private final class Arena extends JPanel {
         private static final long serialVersionUID = 1L;
 
         @Override protected void paintComponent(Graphics graphics) {
@@ -919,6 +922,16 @@ public final class MvpGameScreen implements GameScreen {
                 g.translate(left + margin * scale, top + headroom * scale);
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
+                if (world != null && world.phase() == GameSnapshot.Phase.RUNNING && !mapExpanded() && !roomCaption.isEmpty()) {
+                    g.setFont(sprites.font(12));
+                    var metrics = g.getFontMetrics();
+                    int width = metrics.stringWidth(roomCaption);
+                    int x = room.centerX() - width / 2, baseline = room.height() - 9;
+                    g.setColor(new Color(24, 21, 30, 205));
+                    g.fillRect(x - 5, baseline - metrics.getAscent(), width + 10, metrics.getHeight());
+                    g.setColor(LIGHT);
+                    g.drawString(roomCaption, x, baseline);
+                }
                 if (!mapExpanded() && world != null) {
                     if (hitboxes && world.phase() == GameSnapshot.Phase.RUNNING) { MvpArenaRenderer.paintHitboxes(g, world); }
                     damage.paintNumbers(g, damageFont, world, now);

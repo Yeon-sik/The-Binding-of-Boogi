@@ -127,15 +127,15 @@ public final class MvpDungeonScreenTest {
         sent.clear(); clock.set(100_000_000L); screen.pulse();
         check(sent.isEmpty() && screen.displayedGame().players().getFirst().x() == 48,
                 "Room visit change clears keys and snaps interpolation even within the same stage");
-        check(label(screen.component(), "dungeonLabel").contains("일반방 2"), "Current room label follows the dungeon snapshot");
+        check(roomCaption(screen.component()).contains("일반방 2"), "Current room label follows the dungeon snapshot");
         screen.showDungeon(envelope(12, 500), metadata(12, "FIGHT_1", 1));
-        check(label(screen.component(), "dungeonLabel").contains("일반방 2"), "Older visit cannot overwrite the room on a newer game tick");
+        check(roomCaption(screen.component()).contains("일반방 2"), "Older visit cannot overwrite the room on a newer game tick");
         try {
             screen.showDungeon(envelope(12, 48), metadata(13, "FIGHT_2", 2));
             throw new AssertionError("Mismatched dungeon tick was accepted");
         } catch (IllegalArgumentException expected) { /* 서로 다른 시점의 사본을 섞지 않는다. */ }
         screen.leaveRoom();
-        check(label(screen.component(), "dungeonLabel").isEmpty(), "Leaving clears room and minimap data");
+        check(roomCaption(screen.component()).isEmpty(), "Leaving clears room and minimap data");
         System.out.println("PASS room context, key/interpolation reset and stale metadata guards");
     }
 
@@ -147,7 +147,7 @@ public final class MvpDungeonScreenTest {
         save(screen, artifacts.resolve("locked.png"));
         fight(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING
-                && label(screen.component(), "dungeonLabel").contains("정리 완료"), "Normal room clears without a stage transition");
+                && roomCaption(screen.component()).contains("정리 완료"), "Normal room clears without a stage transition");
         save(screen, artifacts.resolve("open.png"));
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         save(screen, artifacts.resolve("room2.png"));
@@ -351,6 +351,10 @@ public final class MvpDungeonScreenTest {
 
     private static void layout(Container parent) {
         parent.doLayout(); for (Component child : parent.getComponents()) { if (child instanceof Container nested) { layout(nested); } }
+    }
+
+    private static String roomCaption(Container root) {
+        return named(root, "gameArena").getAccessibleContext().getAccessibleDescription();
     }
 
     private static String label(Container root, String name) {

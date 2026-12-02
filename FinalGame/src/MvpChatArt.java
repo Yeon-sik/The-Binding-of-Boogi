@@ -33,4 +33,13 @@ final class MvpChatArt {
     }
 
     boolean available() { return parts.values().stream().allMatch(java.util.Objects::nonNull); }
+
+    void paintPassive(Graphics2D g, int y, int height) {
+        var image = parts.get("panel-passive");
+        if (image == null) { return; }
+        int w = image.getWidth(), h = image.getHeight(), edge = 10;
+        g.drawImage(image, 0, y, w, y + edge, 0, 0, w, edge, null);
+        g.drawImage(image, 0, y + edge, w, y + height - edge, 0, edge, w, h - edge, null);
+        g.drawImage(image, 0, y + height - edge, w, y + height, 0, h - edge, w, h, null);
+    }
 }
