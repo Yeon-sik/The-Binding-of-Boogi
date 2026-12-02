@@ -143,14 +143,14 @@ final class RoomClientSession {
         if (!wardrobeFormat.supports(item) || !owned && !item.unlocked(achievements)) { return; }
         MatchStore.Change change = costumes.wears(item) ? MatchStore.Change.REMOVE
                 : !owned && item.goal != null ? MatchStore.Change.BUY : MatchStore.Change.EQUIP;
-        begin(Action.SET_COSTUME, item.name(), "|" + item + "|" + change);
+        begin(Action.SET_COSTUME, item.name(), "|" + RoomCodec.costumeCode(item) + "|" + change);
     }
 
     void selectStyle(PlayerOutfit.Body body) {
         requireEdt();
         if (body == null || stage != Stage.ROOMS || pending != null || costumes == null
                 || body.equals(costumes.equipped().body())
-                || body.shell() == PlayerOutfit.Shell.WOODEN && wardrobeFormat != RoomCodec.WardrobeFormat.SHELLS) { return; }
+                || body.shell() == PlayerOutfit.Shell.BLACK && wardrobeFormat != RoomCodec.WardrobeFormat.SHELLS) { return; }
         if (wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY) {
             begin(Action.SET_STYLE, "", "|" + body.hoodie().name() + "|" + RoomCodec.shellCode(body.shell()));
         }

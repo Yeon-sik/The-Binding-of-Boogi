@@ -185,7 +185,7 @@ public final class RoomService<S> {
             case RoomCodec.SelectStyle style -> {
                 if (session.room != null) { session.result(style.id(), "SHOP_IN_ROOM"); return; }
                 if (session.wardrobeFormat == RoomCodec.WardrobeFormat.LEGACY
-                        || style.body().shell() == PlayerOutfit.Shell.WOODEN && session.wardrobeFormat != RoomCodec.WardrobeFormat.SHELLS) {
+                        || style.body().shell() == PlayerOutfit.Shell.BLACK && session.wardrobeFormat != RoomCodec.WardrobeFormat.SHELLS) {
                     session.result(style.id(), "BAD_ARGUMENT"); return;
                 }
                 try {

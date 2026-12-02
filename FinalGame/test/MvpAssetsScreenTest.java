@@ -179,13 +179,15 @@ public final class MvpAssetsScreenTest {
         check(sprites.prepare(mint) == pending && sprites.composedPlayerFrames() == 200,
                 "room reuse, ten two-player renders and re-equipping added zero frame compositions");
         pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
-        var wood = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.MINT, PlayerOutfit.Shell.WOODEN));
-        sprites.prepare(wood).join();
-        var woodenRear = sprites.player(rear, wood);
-        int[] pixels = woodenRear.getRGB(0, 0, 64, 64, null, 0, 64);
-        check(java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xffbb8054),
-                "the actual rear pose renders the selected wooden shell");
-        checkOutfitPreview(sprites, wood, rear);
+        var blackShell = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.MINT, PlayerOutfit.Shell.BLACK));
+        sprites.prepare(blackShell).join();
+        var blackRear = sprites.player(rear, blackShell);
+        int[] pixels = blackRear.getRGB(0, 0, 64, 64, null, 0, 64);
+        check(java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xff1b1d26)
+                && java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xff4e515e),
+                "the actual rear pose renders both shades of the black shell");
+        checkOutfitPreview(sprites, blackShell, rear);
+        checkOutfitPreview(sprites, blackShell, idle);
     }
 
     private static void checkOutfitPreview(MvpSprites sprites, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose) {
@@ -204,10 +206,10 @@ public final class MvpAssetsScreenTest {
         for (var hoodie : PlayerOutfit.Hoodie.values()) {
             var basic = new PlayerOutfit(false, hoodie, false);
             var green = new PlayerOutfit(false, hoodie, true);
-            var wood = new PlayerOutfit(false, new PlayerOutfit.Body(hoodie, PlayerOutfit.Shell.WOODEN));
+            var blackShell = new PlayerOutfit(false, new PlayerOutfit.Body(hoodie, PlayerOutfit.Shell.BLACK));
             sprites.prepare(basic).join();
             sprites.prepare(green).join();
-            sprites.prepare(wood).join();
+            sprites.prepare(blackShell).join();
             int prepared = sprites.composedPlayerFrames();
             for (var facing : MvpPlayerAnimation.Facing.values()) {
                 for (int walk = -1; walk < 4; walk++) {
@@ -215,21 +217,21 @@ public final class MvpAssetsScreenTest {
                         var pose = new MvpPlayerAnimation.Pose(facing, walk, attack);
                         var before = sprites.player(pose, basic);
                         var after = sprites.player(pose, green);
-                        var wooden = sprites.player(pose, wood);
+                        var black = sprites.player(pose, blackShell);
                         int shellPixels = 0;
                         for (int y = 0; y < 64; y++) {
                             for (int x = 0; x < 64; x++) {
                                 int original = before.getRGB(x, y), changed = after.getRGB(x, y);
-                                int woodPixel = wooden.getRGB(x, y);
+                                int blackPixel = black.getRGB(x, y);
                                 if (original == changed) {
-                                    check(original == woodPixel, "wood uses the same protected shell pixels");
+                                    check(original == blackPixel, "the black shell uses the same protected shell pixels");
                                     continue;
                                 }
                                 check(y >= 36 && (original == 0xff7796c1 && changed == 0xff397747
                                         || original == 0xffa7bbd7 && changed == 0xff83b865),
                                         "green shell changes only shell shades, preserving the chosen hoodie and cheeks");
-                                check(woodPixel == (changed == 0xff397747 ? 0xffbb8054 : 0xffe0b27a),
-                                        "wood uses its own shade without changing the hoodie");
+                                check(blackPixel == (changed == 0xff397747 ? 0xff1b1d26 : 0xff4e515e),
+                                        "the black shell uses its own shades without changing the hoodie");
                                 shellPixels++;
                             }
                         }

@@ -179,8 +179,8 @@ public final class RoomClientAcceptanceTest {
                     await("base colour can be restored", () -> !b.view().busy() && b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC);
                     b.click("hoodiePrevious");
                     edt(() -> { costumeKey(b, KeyEvent.VK_DOWN); costumeKey(b, KeyEvent.VK_LEFT); return null; });
-                    await("locked wooden shell can be previewed", () -> previewDescription(b).contains("나무 등딱지"));
-                    check(edt(() -> !button(b, "applyStyle").isEnabled()), "locked wooden shell cannot be applied");
+                    await("locked black shell can be previewed", () -> previewDescription(b).contains("검정 등딱지"));
+                    check(edt(() -> !button(b, "applyStyle").isEnabled()), "locked black shell cannot be applied");
                     b.click("shellPrevious");
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
@@ -217,13 +217,20 @@ public final class RoomClientAcceptanceTest {
                     a.click("settingsBack");
                     a.click("shop");
                     edt(() -> { costumeKey(a, KeyEvent.VK_DOWN); costumeKey(a, KeyEvent.VK_LEFT); return null; });
-                    await("shell part cycles to wood", () -> previewDescription(a).contains("나무 등딱지"));
+                    await("shell part cycles to black", () -> previewDescription(a).contains("검정 등딱지"));
                     a.click("applyStyle");
-                    await("wooden shell unlocks after 25 personal kills",
-                            () -> !a.view().busy() && a.view().costumes().wears(MatchStore.Item.WOODEN_SHELL));
+                    await("black shell unlocks after 25 personal kills",
+                            () -> !a.view().busy() && a.view().costumes().wears(MatchStore.Item.BLACK_SHELL));
                     a.click("shopBack");
                     a.click("settings");
                     a.click("achievementsTab");
+                    a.click("preview-BLACK_SHELL");
+                    check(hasColour(componentImage(a, "rewardPreview"), 0xff4e515e), "the achievement previews the black shell");
+                    capture(a, output.resolve("black-shell-preview.png"));
+                    a.click("reward-BLACK_SHELL");
+                    await("remove the equipped shell", () -> !a.view().busy() && !a.view().costumes().wears(MatchStore.Item.BLACK_SHELL));
+                    a.click("reward-BLACK_SHELL");
+                    await("equip the owned shell again", () -> !a.view().busy() && a.view().costumes().wears(MatchStore.Item.BLACK_SHELL));
                     capture(a, output.resolve("achievement-rewards.png"));
                     a.click("achievementsBack");
                     a.click("settingsBack");
@@ -254,7 +261,7 @@ public final class RoomClientAcceptanceTest {
                 }
             }
             var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true,
-                    new PlayerOutfit.Body(PlayerOutfit.Hoodie.BASIC, PlayerOutfit.Shell.WOODEN),
+                    new PlayerOutfit.Body(PlayerOutfit.Hoodie.BASIC, PlayerOutfit.Shell.BLACK),
                     new PlayerOutfit.Rewards(true, true, true)),
                     b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
@@ -1024,7 +1031,7 @@ public final class RoomClientAcceptanceTest {
         @Override public void leaveRoom() { screen.leaveRoom(); }
         @Override public CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {
             var frames = screen.prepareOutfit(outfit);
-            return outfit.crown() && outfit.body().shell() == PlayerOutfit.Shell.WOODEN
+            return outfit.crown() && outfit.body().shell() == PlayerOutfit.Shell.BLACK
                     ? frames.thenCompose(ignored -> teammateReady) : frames;
         }
         @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
@@ -1078,7 +1085,10 @@ public final class RoomClientAcceptanceTest {
                     item == Item.GOLDEN_PAPER ? on : previous.rewards().goldenPaper(),
                     item == Item.VIOLET_AURA ? on : previous.rewards().violetAura(),
                     item == Item.STAR_STEPS ? on : previous.rewards().starSteps());
-            var outfit = new PlayerOutfit(item == Item.CROWN ? on : previous.crown(), previous.body(), rewards);
+            var body = item == Item.BLACK_SHELL
+                    ? new PlayerOutfit.Body(previous.hoodie(), on ? PlayerOutfit.Shell.BLACK : PlayerOutfit.Shell.BASIC)
+                    : previous.body();
+            var outfit = new PlayerOutfit(item == Item.CROWN ? on : previous.crown(), body, rewards);
             wardrobes.put(account, new Wardrobe(owned, outfit));
             return wardrobe(account);
         }
@@ -1086,9 +1096,9 @@ public final class RoomClientAcceptanceTest {
             Wardrobe before = wardrobe(account);
             var owned = new java.util.HashSet<>(before.owned());
             if (style.hoodie() == PlayerOutfit.Hoodie.MINT) { owned.add(Item.HOODIE); }
-            if (style.shell() == PlayerOutfit.Shell.WOODEN && !owned.contains(Item.WOODEN_SHELL)) {
-                if (!Item.WOODEN_SHELL.unlocked(achievements(account))) { return before; }
-                owned.add(Item.WOODEN_SHELL);
+            if (style.shell() == PlayerOutfit.Shell.BLACK && !owned.contains(Item.BLACK_SHELL)) {
+                if (!Item.BLACK_SHELL.unlocked(achievements(account))) { return before; }
+                owned.add(Item.BLACK_SHELL);
             }
             var outfit = new PlayerOutfit(before.equipped().crown(), style, before.equipped().rewards());
             wardrobes.put(account, new Wardrobe(owned, outfit));

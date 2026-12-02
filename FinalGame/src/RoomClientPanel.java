@@ -864,14 +864,15 @@ public final class RoomClientPanel extends JPanel {
         shellRow.render(switch (style.shell()) {
             case BASIC -> "기본";
             case GREEN -> "초록";
-            case WOODEN -> "나무";
+            case BLACK -> "검정";
         }, costumePart == CostumePart.SHELL, editable && view.styles());
-        boolean woodSelected = style.shell() == PlayerOutfit.Shell.WOODEN;
-        var wood = MatchStore.Item.WOODEN_SHELL;
-        boolean woodAvailable = costumes.owns(wood) || wood.unlocked(view.achievements());
-        boolean woodSupported = view.wardrobeFormat().supports(wood);
-        applyStyle.setEnabled(editable && !view.busy() && !style.equals(equipped.body()) && (!woodSelected || woodSupported && woodAvailable));
-        applyStyle.setToolTipText(woodSelected && !woodAvailable ? "개인 몬스터 처치 25마리로 해금" : null);
+        boolean blackSelected = style.shell() == PlayerOutfit.Shell.BLACK;
+        var blackShell = MatchStore.Item.BLACK_SHELL;
+        boolean unlocked = costumes.owns(blackShell) || blackShell.unlocked(view.achievements());
+        boolean supported = view.wardrobeFormat().supports(blackShell);
+        applyStyle.setEnabled(editable && !view.busy() && !style.equals(equipped.body())
+                && (!blackSelected || supported && unlocked));
+        applyStyle.setToolTipText(blackSelected && !unlocked ? "개인 몬스터 처치 25마리로 해금" : null);
     }
 
     private void renderAchievements(RoomClientSession.View view) {
@@ -904,8 +905,8 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private static PlayerOutfit withReward(PlayerOutfit outfit, MatchStore.Item item) {
-        var body = item == MatchStore.Item.WOODEN_SHELL
-                ? new PlayerOutfit.Body(outfit.hoodie(), PlayerOutfit.Shell.WOODEN) : outfit.body();
+        var body = item == MatchStore.Item.BLACK_SHELL
+                ? new PlayerOutfit.Body(outfit.hoodie(), PlayerOutfit.Shell.BLACK) : outfit.body();
         var equipped = outfit.rewards();
         var rewards = new PlayerOutfit.Rewards(equipped.goldenPaper() || item == MatchStore.Item.GOLDEN_PAPER,
                 equipped.violetAura() || item == MatchStore.Item.VIOLET_AURA,

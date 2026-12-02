@@ -312,7 +312,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 : equipped.contains(Item.HOODIE.id) ? PlayerOutfit.Hoodie.MINT : PlayerOutfit.Hoodie.BASIC;
         var rewards = new PlayerOutfit.Rewards(equipped.contains(Item.GOLDEN_PAPER.id),
                 equipped.contains(Item.VIOLET_AURA.id), equipped.contains(Item.STAR_STEPS.id));
-        var shell = equipped.contains(Item.WOODEN_SHELL.id) ? PlayerOutfit.Shell.WOODEN
+        var shell = equipped.contains(Item.BLACK_SHELL.id) ? PlayerOutfit.Shell.BLACK
                 : equipped.contains(GREEN_SHELL) ? PlayerOutfit.Shell.GREEN : PlayerOutfit.Shell.BASIC;
         var style = new PlayerOutfit.Body(hoodie, shell);
         var ownedCostumes = java.util.EnumSet.noneOf(Item.class);
@@ -333,11 +333,11 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             } else if (!before.owns(item)) {
                 if (change == Change.BUY && item.unlocked(achievements(account))) {
                     update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, item.id);
-                    if (item == Item.WOODEN_SHELL) { markUnequipped(account, GREEN_SHELL); }
+                    if (item == Item.BLACK_SHELL) { markUnequipped(account, GREEN_SHELL); }
                 }
             } else if (change == Change.EQUIP) {
                 markEquipped(account, item.id);
-                if (item == Item.WOODEN_SHELL) { markUnequipped(account, GREEN_SHELL); }
+                if (item == Item.BLACK_SHELL) { markUnequipped(account, GREEN_SHELL); }
             } else if (change == Change.REMOVE) {
                 markUnequipped(account, item.id);
             }
@@ -347,14 +347,14 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
 
     @Override public synchronized Wardrobe selectStyle(String account, PlayerOutfit.Body body) {
         transaction(() -> {
-            if (body.shell() == PlayerOutfit.Shell.WOODEN && !wardrobe(account).owns(Item.WOODEN_SHELL)) {
-                if (!Item.WOODEN_SHELL.unlocked(achievements(account))) { return; }
-                update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, Item.WOODEN_SHELL.id);
+            if (body.shell() == PlayerOutfit.Shell.BLACK && !wardrobe(account).owns(Item.BLACK_SHELL)) {
+                if (!Item.BLACK_SHELL.unlocked(achievements(account))) { return; }
+                update("INSERT INTO account_items(account_id,item_id,quantity) VALUES (?,?,1)", account, Item.BLACK_SHELL.id);
             }
             selectHoodie(account, body.hoodie());
             setFreeStyleItem(account, GREEN_SHELL, body.shell() == PlayerOutfit.Shell.GREEN);
-            if (body.shell() == PlayerOutfit.Shell.WOODEN) { markEquipped(account, Item.WOODEN_SHELL.id); }
-            else { markUnequipped(account, Item.WOODEN_SHELL.id); }
+            if (body.shell() == PlayerOutfit.Shell.BLACK) { markEquipped(account, Item.BLACK_SHELL.id); }
+            else { markUnequipped(account, Item.BLACK_SHELL.id); }
         });
         return wardrobe(account);
     }
