@@ -213,8 +213,19 @@ public final class MvpDungeonScreenTest {
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.CLEARED && label(screen.component(), "phaseLabel").equals("클리어"),
                 "Keyboard -> local game -> both stages -> final screen");
-        check(screen.resultAnimationMillisRemaining() == 0, "The exit does not replay the completed defeat animation");
-        save(screen, artifacts.resolve("cleared.png"));
+        check(screen.resultAnimationMillisRemaining() == MvpEndingScene.DURATION_MS,
+                "The final exit starts the ending after the completed boss defeat");
+        BufferedImage cleared = save(screen, artifacts.resolve("cleared.png"));
+        var endingHud = hudPart(screen, "localPlayerHud");
+        clock.addAndGet(2_190_000_000L);
+        screen.pulse();
+        save(screen, artifacts.resolve("ending-campus.png"));
+        clock.addAndGet(3_010_000_000L);
+        screen.pulse();
+        var title = save(screen, artifacts.resolve("ending-title.png"));
+        check(different(cleared, title, 350, 190, 340, 260) > 40_000, "The campus replaces the final room");
+        check(different(endingHud, hudPart(screen, "localPlayerHud"), 0, 0, endingHud.getWidth(), endingHud.getHeight()) == 0
+                && different(cleared, title, 795, 27, 120, 20) == 0, "The player HUD and minimap survive the ending");
         local.restart();
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
                 "Restart discards the old visited and cleared map");

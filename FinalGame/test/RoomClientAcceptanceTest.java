@@ -655,6 +655,14 @@ public final class RoomClientAcceptanceTest {
         await("verified stub clear", () -> terminal(a, GameSnapshot.Phase.CLEARED) && terminal(b, GameSnapshot.Phase.CLEARED)
                 && a.view().lobby().phase() == LobbySnapshot.Phase.WAITING);
         check(match.equals(a.view().game().matchId()), "stage transition preserves match identity");
+        check(edt(() -> !button(b, "ready").getParent().isVisible()), "victory cutscene holds the game card");
+        edt(() -> {
+            JComponent game = (JComponent) find(b.panel, "mvpGameScreen");
+            var action = game.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+            game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, "skip"));
+            return null;
+        });
+        await("skipping the ending returns immediately to the ready room", () -> edt(() -> button(b, "ready").getParent().isVisible()));
         a.click("ready"); b.click("ready");
         await("restart", () -> running(a, 1) && running(b, 1) && !match.equals(a.view().game().matchId())
                 && a.view().lobby().phase() == LobbySnapshot.Phase.PLAYING);

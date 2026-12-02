@@ -232,7 +232,6 @@ final class MvpArenaRenderer {
         }
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
             switch (world.phase()) {
-                case CLEARED -> overlay(g, room, "과제 제출 완료", "모든 스테이지를 클리어했습니다.");
                 case FAILED -> overlay(g, room, "과제에 파묻혔습니다", "다시 준비하고 도전하세요.");
                 case ABORTED -> overlay(g, room, "경기 종료", "플레이어 이탈 또는 연결 종료로 취소되었습니다.");
                 case RUNNING -> {
@@ -514,6 +513,13 @@ final class MvpArenaRenderer {
                 }
             }
         } finally { fallback.dispose(); }
+    }
+
+    void paintEndingPlayer(Graphics2D g, String id, int x, int feet, double scale, int step, long now) {
+        PlayerOutfit outfit = outfits.getOrDefault(id, PlayerOutfit.DEFAULT);
+        var pose = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, step, -1);
+        paintRewardEffects(g, outfit, x, feet, scale, now);
+        paintOutfit(g, outfit, pose, x, feet, scale);
     }
 
     void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
