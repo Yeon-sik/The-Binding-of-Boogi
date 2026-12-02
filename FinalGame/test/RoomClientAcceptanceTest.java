@@ -231,6 +231,7 @@ public final class RoomClientAcceptanceTest {
             await("the lobby reaches black before the dungeon card is shown",
                     () -> a.panelPixel() == 0xff000000 && edt(() -> button(a, "ready").getParent().isVisible()));
             await("both dungeon screens accept input after the reveal", () -> entered(a) && entered(b));
+            await("both clients measure ping over TLS", () -> a.view().pingMillis() >= 0 && b.view().pingMillis() >= 0);
             check(a.view().outfits().equals(expectedOutfits) && b.view().outfits().equals(expectedOutfits),
                     "both clients retain the two accounts' equipped slots in game");
             for (UiClient client : List.of(a, b)) {
@@ -238,6 +239,12 @@ public final class RoomClientAcceptanceTest {
                     JLabel label = (JLabel) find(client.panel, "dungeonLabel");
                     client.checkVisible(label, "dungeonLabel");
                     check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
+                    JLabel ping = (JLabel) find(client.panel, "pingLabel");
+                    client.checkVisible(ping, "pingLabel");
+                    check(ping.getText().equals("(" + client.view().pingMillis() + " ms)"), "HUD shows the measured ping in ms");
+                    JButton leave = button(client, "leaveGame");
+                    check(ping.getParent() == leave.getParent() && ping.getX() >= leave.getX() + leave.getWidth(),
+                            "ping is at the right edge of the game HUD");
                     check(!find(client.panel, "mainVersion").getParent().isVisible()
                             && !find(client.panel, "lobbyVersion").getParent().isVisible(), "gameplay hides the lobby versions");
                     return null;
@@ -289,6 +296,7 @@ public final class RoomClientAcceptanceTest {
             a.click("leaveGame");
             await("leave clears the chat input and room history", () -> browser(a)
                     && edt(() -> !chatInput(a).isVisible()) && displayedChat(a).isEmpty());
+            check(edt(() -> !find(a.panel, "pingLabel").isVisible()), "leaving the game clears the ping display");
         }
     }
 
@@ -891,6 +899,7 @@ public final class RoomClientAcceptanceTest {
         @Override public void showChat(String id, String message) { screen.showChat(id, message); }
         @Override public void showOutfits(Map<String, PlayerOutfit> outfits) { screen.showOutfits(outfits); }
         @Override public void showMatchGold(long gold) { screen.showMatchGold(gold); }
+        @Override public void showPing(long millis) { screen.showPing(millis); }
         @Override public int resultAnimationMillisRemaining() { return screen.resultAnimationMillisRemaining(); }
         @Override public void leaveRoom() { screen.leaveRoom(); }
         @Override public CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {

@@ -20,9 +20,6 @@ public class ClientReceiver implements Runnable { // 클라이언트에서 서�
                     reason = "수신 메시지 제한 초과";
                     break;
                 }
-                if (message.equals("PONG")) {
-                    continue;
-                }
                 client.receive(message);
                 if (message.equals("BYE")) {
                     reason = "연결 종료";
