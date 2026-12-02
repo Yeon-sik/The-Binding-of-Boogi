@@ -177,15 +177,17 @@ public final class MvpDungeonScreenTest {
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
         BufferedImage door = save(screen, artifacts.resolve("descent-00.png"));
+        BufferedImage playerHud = hudPart(screen, "localPlayerHud"), controlsHud = hudPart(screen, "movementKeys");
         for (int i = 1; i <= 40; i++) {
             clock.addAndGet(50_000_000L); screen.pulse(); local.step();
             if (i == 7) { save(screen, artifacts.resolve("descent-07.png")); }
             if (i == 24) {
                 BufferedImage stairs = save(screen, artifacts.resolve("descent-24.png"));
                 check(different(door, stairs, 350, 190, 450, 280) > 80000, "Stairwell replaces the play area");
-                check(different(door, stairs, 0, 0, 960, 54) == 0 && different(door, stairs, 0, 650, 960, 30) == 0,
-                        "HUD and controls keep their exact pixels during the descent");
-                check(different(door, stairs, 16, 87, 168, 58) == 0, "The minimap paper and floor label remain visible");
+                check(different(playerHud, hudPart(screen, "localPlayerHud"), 0, 0, playerHud.getWidth(), playerHud.getHeight()) == 0
+                        && different(controlsHud, hudPart(screen, "movementKeys"), 0, 0, controlsHud.getWidth(), controlsHud.getHeight()) == 0,
+                        "Overlay player HUD and controls retain their pixels during the descent");
+                check(different(door, stairs, 795, 27, 120, 20) == 0, "The top-right map paper and floor label remain visible");
                 clock.addAndGet(1_100_000_000L); screen.pulse();
                 BufferedImage delayed = save(screen, artifacts.resolve("descent-late.png"));
                 check(different(stairs, delayed, 350, 260, 450, 220) > 6000, "Steps keep moving while the next snapshot is late");
@@ -317,6 +319,24 @@ public final class MvpDungeonScreenTest {
         try { ImageIO.write(image, "png", file.toFile()); }
         catch (java.io.IOException error) { throw new AssertionError(error); }
         return image;
+    }
+
+    private static BufferedImage hudPart(MvpGameScreen screen, String name) {
+        JComponent part = named(screen.component(), name);
+        BufferedImage image = new BufferedImage(part.getWidth(), part.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try { part.printAll(g); } finally { g.dispose(); }
+        return image;
+    }
+
+    private static JComponent named(Container root, String name) {
+        for (Component child : root.getComponents()) {
+            if (name.equals(child.getName())) { return (JComponent) child; }
+            if (child instanceof Container nested) {
+                JComponent found = named(nested, name); if (found != null) { return found; }
+            }
+        }
+        return null;
     }
 
     private static int different(BufferedImage first, BufferedImage second, int x, int y, int width, int height) {

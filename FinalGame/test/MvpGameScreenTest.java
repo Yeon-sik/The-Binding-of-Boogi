@@ -367,10 +367,23 @@ public final class MvpGameScreenTest {
         check(h.sent.getLast().equals(new GameInput.Move(0, 0)), "opening chat ends held movement");
         JComponent root = h.screen.component();
         JTextField input = (JTextField) find(root, "gameChatInput");
+        check(input.isVisible(), "Enter expands the approved chat input");
+        int inputsBeforeTyping = h.sent.size();
+        key(h.screen, KeyEvent.VK_D, false); key(h.screen, KeyEvent.VK_UP, false);
+        key(h.screen, KeyEvent.VK_TAB, false); key(h.screen, KeyEvent.VK_TAB, true);
+        h.screen.pulse();
+        check(h.sent.size() == inputsBeforeTyping && !h.screen.mapExpanded(), "Typing blocks local movement, attacks and map keys");
         input.setText("  함께 가요  ");
         input.postActionEvent();
         check(outgoing.equals(List.of("함께 가요")) && input.getText().isEmpty(), "Enter sends the composed chat");
 
+        check(!input.isVisible(), "Successful sending folds the chat back to the passive panel");
+        h.screen.enableChat(text -> false);
+        key(h.screen, KeyEvent.VK_ENTER, false);
+        input.setText("전송할 문장"); input.postActionEvent();
+        check(input.isVisible() && input.getText().equals("전송할 문장"), "Rejected sends keep the draft and compose panel");
+        input.getActionMap().get("close-chat").actionPerformed(new java.awt.event.ActionEvent(input, 0, "close-chat"));
+        check(!input.isVisible() && input.getText().equals("전송할 문장"), "Esc folds chat while preserving the unsent draft");
         layout(root);
         JComponent arena = (JComponent) find(root, "gameArena");
         BufferedImage before = renderComponent(arena);

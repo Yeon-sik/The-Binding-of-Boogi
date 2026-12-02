@@ -42,6 +42,10 @@ public final class MvpViewportScreenTest {
         JComponent root = screen.component();
         root.setSize(size); layout(root);
         JComponent arena = (JComponent) find(root, "gameArena");
+        ImageIO.write(render(root), "png", output.resolve("hud-normal-" + size.width + "x" + size.height + ".png").toFile());
+        key(screen, java.awt.event.KeyEvent.VK_TAB);
+        ImageIO.write(render(root), "png", output.resolve("hud-expanded-" + size.width + "x" + size.height + ".png").toFile());
+        key(screen, java.awt.event.KeyEvent.VK_TAB);
         BufferedImage painted = render(arena);
         Rectangle bounds = paintedBounds(painted);
         double occupied = Math.max((double) bounds.width / arena.getWidth(), (double) bounds.height / arena.getHeight());
@@ -65,32 +69,37 @@ public final class MvpViewportScreenTest {
         root.setSize(1120, 672); layout(root);
         var arena = (JComponent) find(root, "gameArena");
         BufferedImage image = render(arena);
-        // 같은 크기의 V0.1.2 경기 캡처에서 좌우 외벽은 552 px, 미니맵 종이는 88 px였다.
-        Rectangle room = paintedBounds(image.getSubimage(0, image.getHeight() * 2 / 3, image.getWidth(), 1));
-        Rectangle map = paintedBounds(image.getSubimage(0, 0, image.getWidth() / 4, image.getHeight() / 3));
-        System.out.printf("DEFAULT VIEW room=%dpx map=%dpx%n", room.width, map.width);
-        check(Math.abs(room.width - 552 * 1.30) < 8, "The room grows 30 percent at the default window size");
-        check(Math.abs(map.width - 88 * 2) < 4 && map.getMaxX() < room.getX(),
-                "The double-size minimap is entirely to the left of the room");
-        var controls = (JComponent) find(root, "gameControlPanel");
-        var chat = (JComponent) find(root, "gameChatPanel");
-        var status = (JComponent) find(root, "gameStatusBar");
-        check(controls.getBorder() != null && chat.getBorder() != null && status.getBorder() != null
-                && controls.getX() + controls.getWidth() < chat.getX(), "Chat, controls and status have distinct panels");
+        check(arena.getBounds().equals(new Rectangle(0, 0, root.getWidth(), root.getHeight())),
+                "The arena uses the whole component; native HUD overlays do not take layout rows or columns");
+        check(!root.isOptimizedDrawingEnabled(), "Partial arena and caret repaints must composite the overlapping HUD");
+        var local = (JComponent) find(root, "localPlayerHud");
+        var partner = (JComponent) find(root, "partnerPlayerHud");
+        var goldPanel = (JComponent) find(root, "matchGoldHud");
+        check(local.getY() < partner.getY() && partner.getY() + partner.getHeight() < goldPanel.getY(),
+                "The two approved player cards and coin plate keep their designed order");
         var health = (javax.swing.JLabel) find(root, "healthLabel");
-        var gold = (javax.swing.JLabel) find(root, "matchGoldLabel");
-        check(health.getIcon() != null && gold.getIcon() != null && health.getText().contains("/"),
-                "Bundled shell and coin art appear beside numeric values");
-        MvpHudArt art = new MvpSprites().hudArt();
+        var partnerHealth = (javax.swing.JLabel) find(root, "partnerHealth");
+        check(health.getIcon() != null && health.getIcon().getIconWidth() == 104 && partnerHealth.getIcon() != null,
+                "Both players have five vertical turtle shells, without a visible numeric health label");
+        check(health.getToolTipText().contains("100 / 100"), "The exact health remains accessible as a tooltip");
+        var sprites = new MvpSprites();
+        check(sprites.chatArt().available(), "Every approved chat component is available at runtime");
+        MvpHudArt art = sprites.hudArt();
         check(art.shells(0, 100) != art.shells(1, 100) && art.shells(50, 100) != art.shells(100, 100),
                 "Empty, partial and full health have distinct shell strips");
         ImageIO.write(render(root), "png", output.resolve("default-game-hud.png").toFile());
+        root.setSize(1920, 1080); layout(root);
+        screen.showChat("P1", "왼쪽은 내가 맡을게"); screen.showChat("P2", "좋아, 내려찍기 조심해!");
+        key(screen, java.awt.event.KeyEvent.VK_ENTER); layout(root);
+        ImageIO.write(render(root), "png", output.resolve("hud-chat-open-1920x1080.png").toFile());
+        screen.showPing(38);
         root.setSize(760, 560); layout(root);
-        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "healthLabel", "matchGoldLabel", "gameChatInput", "movementKeys")) {
+        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "healthLabel", "matchGoldLabel", "gameChatInput", "movementKeys", "pingLabel")) {
             Component item = find(root, name);
             Rectangle box = SwingUtilities.convertRectangle(item.getParent(), item.getBounds(), root);
-            check(root.getVisibleRect().contains(box), "Narrow game HUD keeps " + name + " visible");
+            check(root.getVisibleRect().contains(box), "Narrow game HUD keeps " + name + " within the screen");
         }
+        ImageIO.write(render(root), "png", output.resolve("hud-chat-open-760x560.png").toFile());
         screen.leaveRoom();
     }
 
@@ -126,6 +135,14 @@ public final class MvpViewportScreenTest {
             for (int x = 0; x < first.getWidth(); x++) { if (first.getRGB(x, y) != second.getRGB(x, y)) { return false; } }
         }
         return true;
+    }
+
+    private static void key(MvpGameScreen screen, int code) {
+        JComponent root = screen.component();
+        for (boolean release : new boolean[] {false, true}) {
+            Object name = root.getInputMap(JComponent.WHEN_FOCUSED).get(javax.swing.KeyStroke.getKeyStroke(code, 0, release));
+            if (name != null) { root.getActionMap().get(name).actionPerformed(new java.awt.event.ActionEvent(root, 0, name.toString())); }
+        }
     }
 
     private static MvpGameScreen screen() {

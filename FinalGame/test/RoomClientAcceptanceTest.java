@@ -504,6 +504,7 @@ public final class RoomClientAcceptanceTest {
             String text = "한글 | 채팅 " + i;
             sent.add(sender.view().selfPlayerId() + ": " + text);
             edt(() -> {
+                gameKey(sender, KeyEvent.VK_ENTER, false);
                 JTextField input = chatInput(sender);
                 sender.checkVisible(input, "gameChatInput");
                 input.setText(text);
