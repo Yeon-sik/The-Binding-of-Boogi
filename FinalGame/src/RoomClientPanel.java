@@ -138,8 +138,8 @@ public final class RoomClientPanel extends JPanel {
         this.gameScreen = gameScreen;
         selfSlot = new MemberSlot("나", "selfSlot", gameScreen);
         teamSlot = new MemberSlot("팀원", "teamSlot", gameScreen);
-        costumePreview = new CostumePreview(gameScreen, "costumePreview", "turnCostumePreview");
-        rewardPreview = new CostumePreview(gameScreen, "rewardPreview", "turnRewardPreview");
+        costumePreview = new CostumePreview(gameScreen, "costumePreview", this::menuLamp);
+        rewardPreview = new CostumePreview(gameScreen, "rewardPreview", this::menuLamp);
         session = new RoomClientSession(version, this::render, (playerId, text) -> {
             if (gameScreen != null) { gameScreen.showChat(playerId, text); }
         });
@@ -185,14 +185,12 @@ public final class RoomClientPanel extends JPanel {
             if (current.stage() == RoomClientSession.Stage.ROOMS && current.costumes() != null) {
                 draftStyle = null;
                 costumePart = CostumePart.HOODIE;
-                costumePreview.showRear(false);
                 showPage(Page.SHOP);
             }
         });
         achievementsTab.addActionListener(event -> {
             draftStyle = null;
             previewedReward = null;
-            rewardPreview.showRear(false);
             showPage(Page.ACHIEVEMENTS);
         });
         wardrobeTab.addActionListener(event -> showPage(Page.SHOP));
@@ -339,7 +337,6 @@ public final class RoomClientPanel extends JPanel {
             preview.getAccessibleContext().setAccessibleName(reward.label + " 미리보기");
             preview.addActionListener(event -> {
                 previewedReward = reward;
-                rewardPreview.showRear(reward == MatchStore.Item.WOODEN_SHELL);
                 renderAchievements(current);
             });
             goalPreviews[goal.ordinal()] = preview;
@@ -491,6 +488,8 @@ public final class RoomClientPanel extends JPanel {
     private void showPage(Page page) {
         if (activePage == page) { return; }
         if (page != Page.GAME) { clearGameEntry(); }
+        if (activePage == Page.SHOP) { costumePreview.stopEntrance(); }
+        if (activePage == Page.HOME && page == Page.SHOP) { costumePreview.playEntrance(); }
         if (activePage == Page.AUTH) {
             passwordField.setText("");
             authAfterConnect = null;
@@ -840,7 +839,6 @@ public final class RoomClientPanel extends JPanel {
                     int count = current.wardrobeFormat() == RoomCodec.WardrobeFormat.SHELLS ? options.length : 2;
                     var shell = options[Math.floorMod(style.shell().ordinal() + direction, count)];
                     draftStyle = new PlayerOutfit.Body(style.hoodie(), shell);
-                    costumePreview.showRear(true);
                 }
             }
         }

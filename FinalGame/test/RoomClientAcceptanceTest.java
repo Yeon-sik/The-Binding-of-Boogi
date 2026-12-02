@@ -41,6 +41,7 @@ public final class RoomClientAcceptanceTest {
         codec();
         menuLayers();
         openingTitle();
+        costumeEntranceTiming();
         lampFlicker();
         cancelledButtonPress();
         try (Fixture fixture = new Fixture(output);
@@ -123,21 +124,15 @@ public final class RoomClientAcceptanceTest {
                     checkButtonHighlight(componentImage(b, "shop"), 0xffeed2ac);
                     edt(() -> {
                         b.press("shop");
-                        check(!b.panel.session().view().busy() && previewDescription(b).endsWith("앞면"),
+                        check(!b.panel.session().view().busy() && previewDescription(b).endsWith("앞면과 뒷면"),
                                 "opening wardrobe shows the equipped outfit immediately with no additional server query");
                         return null;
                     });
                     checkTopLeftVersion(b, "wardrobeVersion");
                     checkWardrobeAccount(b, account);
-                    Rectangle front = characterBounds(componentImage(b, "costumePreview"));
-                    b.click("turnCostumePreview");
-                    check(previewDescription(b).endsWith("뒷면"), "the same character turns around");
-                    Rectangle rear = characterBounds(componentImage(b, "costumePreview"));
-                    check(front.height >= 100 && Math.abs(front.height - rear.height) < front.height / 40
-                            && Math.abs(front.getCenterX() - rear.getCenterX()) < front.height / 20.0
-                            && Math.abs(front.getMaxY() - rear.getMaxY()) < front.height / 40.0,
-                            "both directions keep the lobby-size scale, centre and foot anchor");
-                    b.click("turnCostumePreview");
+                    await("front and rear are both visible at the original scale",
+                            () -> hasFullSizePreviewPair(componentImage(b, "costumePreview")));
+                    capture(b, output.resolve("costume-front-and-rear.png"));
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
                     check(edt(() -> ((JLabel) find(b.panel, "hoodieOption")).getText().equals("기본")
                             && ((JLabel) find(b.panel, "shellOption")).getText().equals("기본")
@@ -356,13 +351,39 @@ public final class RoomClientAcceptanceTest {
         });
     }
 
-    private static Rectangle characterBounds(BufferedImage image) {
+    private static void costumeEntranceTiming() {
+        var first = CostumePreview.entrancePoses(0);
+        var moving = CostumePreview.entrancePoses(180_000_000L);
+        var settled = CostumePreview.entrancePoses(CostumePreview.ENTRANCE_NANOS);
+        check(first.frontX() == BoogiMenuArt.CENTER_X && first.rearOpacity() == 0f,
+                "the first frame takes over at the lobby character position");
+        check(settled.frontX() < moving.frontX() && moving.frontX() < first.frontX() && moving.rearX() < settled.rearX()
+                && moving.rearOpacity() > 0f && moving.rearOpacity() < 1f, "front slides to the left while the rear is revealed");
+        check(settled.rearOpacity() == 1f && settled.rearX() - settled.frontX() > 100
+                && settled.equals(CostumePreview.entrancePoses(2 * CostumePreview.ENTRANCE_NANOS)),
+                "the final frame keeps both sprites side by side");
+        System.out.println("[PASS] wardrobe entrance starts at the lobby sprite and settles on both full-size directions");
+    }
+
+    private static boolean hasFullSizePreviewPair(BufferedImage image) {
+        Rectangle front = characterBounds(image, 0, image.getWidth() / 2);
+        Rectangle rear = characterBounds(image, image.getWidth() / 2, image.getWidth());
+        return front.height > image.getHeight() * 0.60 && Math.abs(front.height - rear.height) < front.height / 36.0
+                && rear.x - front.getMaxX() > image.getWidth() / 12.0
+                && Math.abs(front.getMaxY() - rear.getMaxY()) < front.height / 36.0;
+    }
+
+    private static Rectangle characterBounds(BufferedImage image, int left, int right) {
         var bounds = new Rectangle();
-        for (int y = image.getHeight() / 8; y < image.getHeight(); y++) {
-            for (int x = 0; x < image.getWidth(); x++) {
-                if (image.getRGB(x, y) == 0xff000000) { continue; }
-                if (bounds.isEmpty()) { bounds.setBounds(x, y, 1, 1); }
-                else { bounds.add(x + 1, y + 1); }
+        for (int y = image.getHeight() / 8; y < image.getHeight() * 7 / 8; y++) {
+            for (int x = left; x < right; x++) {
+                switch (image.getRGB(x, y)) {
+                    case 0xff0a0f1e, 0xff404d76, 0xffa7bbd7, 0xff7796c1 -> {
+                        if (bounds.isEmpty()) { bounds.setBounds(x, y, 1, 1); }
+                        else { bounds.add(x + 1, y + 1); }
+                    }
+                    default -> { }
+                }
             }
         }
         return bounds;
