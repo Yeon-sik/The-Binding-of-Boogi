@@ -50,6 +50,9 @@ public interface GameScreen {
     /** 결과 모션이 남아 있으면 대기실로 돌아가기까지 기다릴 밀리초를 반환한다. */
     default int resultAnimationMillisRemaining() { return 0; }
 
+    /** 사용자가 승리 연출을 건너뛰면 대기실 화면을 즉시 다시 판단한다. */
+    default void onResultSkipped(Runnable refresh) { }
+
     /** 방 퇴장·연결 종료. 유지 입력·보간·표시 상태를 모두 비우고 sink를 더 쓰지 않는다. */
     void leaveRoom();
 }

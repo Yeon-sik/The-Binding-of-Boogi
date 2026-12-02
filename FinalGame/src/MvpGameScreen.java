@@ -69,6 +69,8 @@ public final class MvpGameScreen implements GameScreen {
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
     private final MvpStageDescent descent = new MvpStageDescent();
+    private final MvpEndingScene ending;
+    private Runnable resultSkipped = () -> { };
     private final java.util.function.Consumer<MvpSound> sound;
     private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
     private boolean paintedVignette;
@@ -112,6 +114,7 @@ public final class MvpGameScreen implements GameScreen {
         this.clock = Objects.requireNonNull(clock);
         this.animate = animate;
         this.sprites = Objects.requireNonNull(sprites);
+        ending = new MvpEndingScene(sprites);
         damageFont = sprites.font(16);
         descentFont = sprites.font(25);
         renderer = new MvpArenaRenderer(sprites);
@@ -276,6 +279,7 @@ public final class MvpGameScreen implements GameScreen {
         if (!canPlay()) { clearInput(false); }
         presentation.accept(next.game(), now, dungeon == null ? MvpRoomTemplate.OPEN : dungeon.currentRoom().template());
         renderer.accept(next.game(), self, now);
+        ending.accept(next, now, renderer.bossDefeatMillisRemaining(now));
         updateLabels();
         if (!timer.isRunning()) { root.repaint(); }
     }
@@ -303,8 +307,10 @@ public final class MvpGameScreen implements GameScreen {
     public int resultAnimationMillisRemaining() {
         requireEdt();
         long now = clock.getAsLong();
-        return Math.max(renderer.bossDefeatMillisRemaining(now), damage.vignetteMillis(now));
+        return Math.max(ending.remaining(now), Math.max(renderer.bossDefeatMillisRemaining(now), damage.vignetteMillis(now)));
     }
+
+    @Override public void onResultSkipped(Runnable refresh) { resultSkipped = Objects.requireNonNull(refresh); }
 
     @Override
     public void enableChat(Predicate<String> send) {
@@ -432,6 +438,7 @@ public final class MvpGameScreen implements GameScreen {
         closeMap();
         mapMode = MapMode.COMPACT;
         latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); descent.reset();
+        ending.reset();
     }
 
     private void bindKeys() {
@@ -464,7 +471,11 @@ public final class MvpGameScreen implements GameScreen {
         root.getInputMap(JComponent.WHEN_FOCUSED).put(escape, "close-map");
         root.getActionMap().put("close-map", new AbstractAction() {
             private static final long serialVersionUID = 1L;
-            @Override public void actionPerformed(ActionEvent event) { if (chatOpen) { closeChat(); } else { closeMap(); } }
+            @Override public void actionPerformed(ActionEvent event) {
+                if (chatOpen) { closeChat(); }
+                else if (ending.skip(clock.getAsLong())) { resultSkipped.run(); }
+                else { closeMap(); }
+            }
         });
         KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
         root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(enter, "open-chat");
@@ -913,6 +924,7 @@ public final class MvpGameScreen implements GameScreen {
                 renderer.paint(g, world, self, now, dungeon);
                 if (!mapExpanded() && world != null) { damage.paintNumbers(g, damageFont, world, now); }
                 descent.paint(g, -margin, -headroom, displayWidth, displayHeight, descentFont, now);
+                ending.paint(g, -margin, -headroom, displayWidth, displayHeight, now, world, renderer);
                 paintScreenHud(graphics, world, now);
             } finally { g.dispose(); }
         }

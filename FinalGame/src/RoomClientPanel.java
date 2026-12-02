@@ -157,6 +157,7 @@ public final class RoomClientPanel extends JPanel {
         });
         returnToLobby = new Timer(0, event -> render(session.view()));
         returnToLobby.setRepeats(false);
+        if (gameScreen != null) { gameScreen.onResultSkipped(() -> render(session.view())); }
         setBackground(RoomMenuArt.BACKGROUND);
         setPreferredSize(new Dimension(1120, 672));
         hostField.setText(host);
@@ -724,7 +725,7 @@ public final class RoomClientPanel extends JPanel {
             boolean playing = false;
             if (gameScreen != null && roomFrames.isDone() && view.lobby() != null && view.game() != null) {
                 if (view.game().game().phase().terminal()) {
-                    int delay = activePage == Page.GAME && gameEntry == GameEntry.NONE
+                    int delay = activePage == Page.GAME || gameEntry != GameEntry.NONE
                             ? gameScreen.resultAnimationMillisRemaining() : 0;
                     if (delay > 0) {
                         playing = true;
