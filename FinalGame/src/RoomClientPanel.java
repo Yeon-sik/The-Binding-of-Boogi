@@ -62,6 +62,7 @@ public final class RoomClientPanel extends JPanel {
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
+    private final RoomMenuArt.PaperPage loginScene;
     private final transient Timer animation = new Timer(50, event -> content.repaint());
     private final transient Timer gameEntryTimer = new Timer(FRAME_DELAY_MS, event -> advanceGameEntry());
     private final transient Timer returnToLobby;
@@ -167,7 +168,8 @@ public final class RoomClientPanel extends JPanel {
 
         content.add(mainPage(), Page.HOME.name());
         content.add(connectionPage(), Page.CONNECTION.name());
-        content.add(authPage(), Page.AUTH.name());
+        loginScene = authPage();
+        content.add(loginScene, Page.AUTH.name());
         content.add(createPage(), Page.CREATE.name());
         content.add(roomsPage(), Page.ROOMS.name());
         content.add(lobbyPage(), Page.LOBBY.name());
@@ -245,6 +247,15 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage paperPage(RoomMenuArt.Decorations decorations) {
         return new RoomMenuArt.PaperPage(decorations, this::menuLamp, this::paintMenuOutfit);
+    }
+
+    java.awt.Rectangle entryTitleBounds(JComponent overlay) {
+        return SwingUtilities.convertRectangle(loginScene, loginScene.titleBounds(), overlay);
+    }
+
+    void showEntryTitle(boolean visible) {
+        loginScene.showTitle(visible);
+        if (visible && activePage == Page.AUTH) { usernameField.requestFocusInWindow(); }
     }
 
     private RoomMenuArt.PaperPage mainPage() {

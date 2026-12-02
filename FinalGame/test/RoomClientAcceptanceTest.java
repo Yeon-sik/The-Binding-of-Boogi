@@ -38,6 +38,7 @@ public final class RoomClientAcceptanceTest {
         Path output = Path.of(args[0]);
         codec();
         menuLayers();
+        openingTitle();
         lampFlicker();
         cancelledButtonPress();
         try (Fixture fixture = new Fixture(output);
@@ -589,6 +590,30 @@ public final class RoomClientAcceptanceTest {
         System.out.println("[PASS] menu and settings navigation, return and disconnect");
     }
 
+    private static void openingTitle() throws Exception {
+        edt(() -> {
+            var panel = new RoomClientPanel("127.0.0.1", 5000, "", null);
+            for (var size : List.of(new java.awt.Dimension(1120, 672), new java.awt.Dimension(960, 540))) {
+                panel.setSize(size); layout(panel);
+                var target = panel.entryTitleBounds(panel);
+                var center = RoomTitleEntry.position(size.width, size.height, target, 0);
+                var middle = RoomTitleEntry.position(size.width, size.height, target, 0.5);
+                var end = RoomTitleEntry.position(size.width, size.height, target, 1);
+                check(center.getCenterX() == size.width / 2.0 && center.getCenterY() == size.height / 2.0, "first title is centered");
+                check(end.getBounds().equals(target) && middle.x > target.x && middle.x < center.x, "title lands on the actual scene");
+                var frame = new BufferedImage(size.width, size.height, BufferedImage.TYPE_INT_RGB);
+                var g = frame.createGraphics();
+                RoomTitleArt.paint(g, center.x, center.y, center.width, center.height, 0); g.dispose();
+                int painted = 0;
+                for (int y = 0; y < size.height; y += 3) { for (int x = 0; x < size.width; x += 3) {
+                    if ((frame.getRGB(x, y) & 0xffffff) != 0) { check(center.contains(x, y), "black surround"); painted++; }
+                } }
+                check(painted > 1000, "native wordmark on black");
+            }
+            return null;
+        });
+    }
+
     private static void menuLayers() throws java.io.IOException {
         BufferedImage dark = dungeonArt(RoomMenuArt.Lamp.OFF, BoogiMenuArt.FORWARD);
         BufferedImage dim = dungeonArt(RoomMenuArt.Lamp.DIM, BoogiMenuArt.FORWARD);
@@ -817,12 +842,18 @@ public final class RoomClientAcceptanceTest {
                 return probe || override != null ? new JFrame("Network Game · 검증 " + name)
                         : GameClient.createRoomWindow("127.0.0.1", fixture.server.port(), fingerprint, fixture.server.version());
             });
+            if (frame != null && !probe && override == null) {
+                edt(() -> { frame.setTitle("Network Game · 검증 " + name); frame.setVisible(true); return null; });
+                await("opening title hands off to the menu", () -> edt(() -> !frame.getGlassPane().isVisible()
+                        && frame.getContentPane().getComponentCount() > 0));
+                panel = edt(() -> (RoomClientPanel) frame.getContentPane().getComponent(0));
+                return;
+            }
             panel = edt(() -> {
-                RoomClientPanel result = frame != null && !probe && override == null ? (RoomClientPanel) frame.getContentPane().getComponent(0)
-                        : new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint,
+                RoomClientPanel result = new RoomClientPanel("127.0.0.1", fixture.server.port(), fingerprint,
                                 override != null ? override : probe ? screen : new MvpGameScreen(), fixture.server.version());
                 if (frame != null) {
-                    if (probe || override != null) { frame.add(result); }
+                    frame.add(result);
                     frame.setTitle("Network Game · 검증 " + name);
                     frame.pack();
                     frame.setLocationByPlatform(true);
