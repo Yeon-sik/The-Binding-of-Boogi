@@ -93,11 +93,13 @@ public final class MvpGameScreen implements GameScreen {
     public MvpGameScreen() { this(System::nanoTime, true); }
 
     /** 검사는 시간을 직접 진행하며 Swing 타이머 없이 동일한 입력·보간 경로를 호출한다. */
-    MvpGameScreen(LongSupplier clock, boolean animate) {
+    MvpGameScreen(LongSupplier clock, boolean animate) { this(clock, animate, new MvpSprites()); }
+
+    MvpGameScreen(LongSupplier clock, boolean animate, MvpSprites sprites) {
         requireEdt();
         this.clock = Objects.requireNonNull(clock);
         this.animate = animate;
-        sprites = new MvpSprites();
+        this.sprites = Objects.requireNonNull(sprites);
         damageFont = sprites.font(16);
         renderer = new MvpArenaRenderer(sprites);
         root.setName("mvpGameScreen");

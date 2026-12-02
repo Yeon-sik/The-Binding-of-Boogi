@@ -15,14 +15,11 @@ import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.function.Predicate;
 import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
-import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JPanel;
@@ -56,7 +53,6 @@ final class RoomMenuArt {
             MENU_PAPER,
             note("school-note", 16, 123),
             note("side-note", 228, 151));
-    private static final BufferedImage TITLE = image("scene-layers-v1/title/title-sheet.png");
     private static final BufferedImage BUTTONS = image("buttons-v1/icon-motion/button-base-sheet.png");
     private static final BufferedImage STATIC_BUTTONS = image("buttons-v1/button-sheet.png");
     private static final BufferedImage ICONS = image("buttons-v1/icon-motion/icon-sheet.png");
@@ -178,6 +174,7 @@ final class RoomMenuArt {
         private record Placement(JComponent component, Rectangle bounds, Font font) { }
         private final transient List<Placement> controls = new ArrayList<>();
         private final Decorations decorations;
+        private boolean titleVisible = true;
         private final transient Supplier<Lamp> lamp;
         private final transient Predicate<Graphics2D> characterPainter;
 
@@ -220,6 +217,15 @@ final class RoomMenuArt {
             return new Rectangle((getWidth() - width) / 2, (getHeight() - height) / 2, width, height);
         }
 
+        Rectangle titleBounds() {
+            Rectangle scene = viewport();
+            double sx = scene.width / (double) SCENE_WIDTH, sy = scene.height / (double) SCENE_HEIGHT;
+            return new Rectangle(scene.x + (int) Math.round(RoomTitleArt.X * sx), scene.y + (int) Math.round(RoomTitleArt.Y * sy),
+                    (int) Math.round(RoomTitleArt.WIDTH * sx), (int) Math.round(RoomTitleArt.HEIGHT * sy));
+        }
+
+        void showTitle(boolean visible) { titleVisible = visible; repaint(); }
+
         private BoogiMenuArt.Gaze gaze(Rectangle canvas) {
             Point mouse = isShowing() ? getMousePosition(true) : null;
             if (mouse == null || canvas.isEmpty()) { return BoogiMenuArt.FORWARD; }
@@ -235,7 +241,7 @@ final class RoomMenuArt {
                 Rectangle canvas = viewport();
                 g.translate(canvas.x, canvas.y);
                 g.scale(canvas.width / (double) SCENE_WIDTH, canvas.height / (double) SCENE_HEIGHT);
-                paintScene(g, decorations, lamp.get(), gaze(canvas), characterPainter);
+                paintScene(g, decorations, lamp.get(), gaze(canvas), characterPainter, titleVisible);
             } finally { g.dispose(); }
         }
     }
@@ -425,7 +431,7 @@ final class RoomMenuArt {
     }
 
     private static void paintScene(Graphics2D g, Decorations decorations, Lamp lamp, BoogiMenuArt.Gaze gaze,
-            Predicate<Graphics2D> characterPainter) {
+            Predicate<Graphics2D> characterPainter, boolean titleVisible) {
         paintDungeon(g, lamp, gaze, decorations != Decorations.WARDROBE, characterPainter);
         tile(g, BOARD, 0, 0, 244, 194, 13, 83, 244, 194);
         if (MENU_PAPER.art() == null) {
@@ -433,12 +439,8 @@ final class RoomMenuArt {
             g.fillRect(66, 110, 160, 150);
         }
         for (Layer note : NOTES) { note.paint(g); }
-        long titleTime = Math.floorMod(milliseconds(), 730);
-        int frame = titleTime < 290 ? 0 : titleTime < 480 ? 1 : 2;
-        if (!tile(g, TITLE, 236 * frame, 0, 236, 98, 32, 5, 236, 98)) {
-            g.setColor(CREAM);
-            g.setFont(FONT.deriveFont(22f));
-            g.drawString("The Binding of Boogi", 32, 64);
+        if (titleVisible) {
+            RoomTitleArt.paint(g, RoomTitleArt.X, RoomTitleArt.Y, RoomTitleArt.WIDTH, RoomTitleArt.HEIGHT, milliseconds());
         }
         if (decorations == Decorations.MAIN || decorations == Decorations.SETTINGS || decorations == Decorations.LOGIN) {
             boardDrawing(g, 0, 19, 130, 0);
@@ -482,23 +484,16 @@ final class RoomMenuArt {
     private static BufferedImage image(String relative) { return readImage("ui/concepts/" + relative); }
 
     private static BufferedImage readImage(String relative) {
-        try (InputStream stream = asset(relative)) {
-            return stream == null ? null : ImageIO.read(stream);
-        } catch (IOException ignored) { return null; }
+        return RoomMenuAssets.image(relative);
     }
 
     private static Font loadFont() {
-        try (InputStream stream = asset("fonts/galmuri/Galmuri11-Bold.ttf")) {
+        try (InputStream stream = RoomMenuAssets.open("fonts/galmuri/Galmuri11-Bold.ttf")) {
             if (stream != null) { return Font.createFont(Font.TRUETYPE_FONT, stream); }
         } catch (IOException | FontFormatException ignored) { /* Use the platform font if art is unavailable. */ }
         return new Font("Malgun Gothic", Font.PLAIN, 12);
     }
 
-    private static InputStream asset(String relative) throws IOException {
-        InputStream resource = RoomMenuArt.class.getResourceAsStream("/assets/" + relative);
-        if (resource != null) { return resource; }
-        Path root = Files.isDirectory(Path.of("FinalGame/assets")) ? Path.of("FinalGame/assets") : Path.of("assets");
-        Path path = root.resolve(relative);
-        return Files.isRegularFile(path) ? Files.newInputStream(path) : null;
-    }
+    /** 정적 메뉴 시트를 Swing 첫 장면을 만들기 전에 작업 스레드에서 디코딩한다. */
+    static void preload() { }
 }
