@@ -77,9 +77,16 @@ public final class MvpViewportScreenTest {
         var status = (JComponent) find(root, "gameStatusBar");
         check(controls.getBorder() != null && chat.getBorder() != null && status.getBorder() != null
                 && controls.getX() + controls.getWidth() < chat.getX(), "Chat, controls and status have distinct panels");
+        var health = (javax.swing.JLabel) find(root, "healthLabel");
+        var gold = (javax.swing.JLabel) find(root, "matchGoldLabel");
+        check(health.getIcon() != null && gold.getIcon() != null && health.getText().contains("/"),
+                "Bundled shell and coin art appear beside numeric values");
+        MvpHudArt art = new MvpSprites().hudArt();
+        check(art.shells(0, 100) != art.shells(1, 100) && art.shells(50, 100) != art.shells(100, 100),
+                "Empty, partial and full health have distinct shell strips");
         ImageIO.write(render(root), "png", output.resolve("default-game-hud.png").toFile());
         root.setSize(760, 560); layout(root);
-        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "gameChatInput", "movementKeys")) {
+        for (String name : List.of("stageLabel", "dungeonLabel", "selfLabel", "healthLabel", "matchGoldLabel", "gameChatInput", "movementKeys")) {
             Component item = find(root, name);
             Rectangle box = SwingUtilities.convertRectangle(item.getParent(), item.getBounds(), root);
             check(root.getVisibleRect().contains(box), "Narrow game HUD keeps " + name + " visible");
