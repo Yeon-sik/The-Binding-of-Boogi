@@ -89,6 +89,7 @@ public final class MvpGameScreen implements GameScreen {
     private MvpDungeonView dungeon;
     enum MapMode { HIDDEN, COMPACT, EXPANDED }
     private MapMode mapMode = MapMode.COMPACT;
+    private boolean hitboxes;
     private boolean chatOpen;
     private int chatScroll;
     private boolean mapKeyHeld;
@@ -334,6 +335,12 @@ public final class MvpGameScreen implements GameScreen {
 
     @Override public void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
         renderer.paintOutfitPreview(g, outfit, rear, x, feet, scale);
+    }
+
+    @Override public void showHitboxes(boolean enabled) {
+        requireEdt();
+        hitboxes = enabled;
+        canvas.repaint();
     }
 
     @Override public void showOutfits(java.util.Map<String, PlayerOutfit> players) {
@@ -924,7 +931,10 @@ public final class MvpGameScreen implements GameScreen {
                     g.setColor(LIGHT);
                     g.drawString(roomCaption, x, baseline);
                 }
-                if (!mapExpanded() && world != null) { damage.paintNumbers(g, damageFont, world, now); }
+                if (!mapExpanded() && world != null) {
+                    if (hitboxes && world.phase() == GameSnapshot.Phase.RUNNING) { MvpArenaRenderer.paintHitboxes(g, world); }
+                    damage.paintNumbers(g, damageFont, world, now);
+                }
                 descent.paint(g, -margin, -headroom, displayWidth, displayHeight, descentFont, now);
                 paintScreenHud(graphics, world, now);
             } finally { g.dispose(); }

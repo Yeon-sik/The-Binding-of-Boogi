@@ -516,7 +516,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             List<GameDomainEvent> events) {
         Monster hit = null;
         for (Monster monster : state.monsters.values()) {
-            double radius = monster.bossAttack == null ? MvpGameRules.HIT_RADIUS : MvpVscodeBossAttack.HIT_RADIUS;
+            double radius = MvpGameRules.monsterHitRadius(monster.kind);
             double time = collisionTime(bullet.x, bullet.y, endX, endY, monster.x, monster.y, radius);
             if (time >= 0 && time < first) { first = time; hit = monster; }
         }

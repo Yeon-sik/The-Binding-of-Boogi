@@ -30,6 +30,7 @@ public final class MvpViewportScreenTest {
                     fillsAvailableSpace(size, output);
                 }
                 recentChatKeepsTheArenaSize();
+                hitboxesFollowMapMode();
                 roomAndMapSize(output);
             } catch (IOException failure) { throw new AssertionError(failure); }
         });
@@ -129,6 +130,24 @@ public final class MvpViewportScreenTest {
         screen.showChat("P1", "<b> & history");
         check(footer.getToolTipText(hover).contains("&lt;b&gt; &amp; history"), "Chat text cannot become tooltip markup");
         reference.leaveRoom();
+        screen.leaveRoom();
+    }
+
+    private static void hitboxesFollowMapMode() {
+        MvpGameScreen screen = screen();
+        JComponent root = screen.component();
+        root.setSize(1120, 672); layout(root);
+        for (var mode : List.of(MvpGameScreen.MapMode.COMPACT, MvpGameScreen.MapMode.EXPANDED, MvpGameScreen.MapMode.HIDDEN)) {
+            check(screen.mapMode() == mode, "Tab selects the expected map");
+            var off = render(root);
+            screen.showHitboxes(true);
+            var on = render(root);
+            check(samePixels(off, on) == (mode == MvpGameScreen.MapMode.EXPANDED),
+                    "Hitboxes are visible in combat and hidden under the expanded map: " + mode);
+            screen.showHitboxes(false);
+            check(samePixels(off, render(root)), "Turning hitboxes off restores the original HUD");
+            key(screen, java.awt.event.KeyEvent.VK_TAB);
+        }
         screen.leaveRoom();
     }
 
