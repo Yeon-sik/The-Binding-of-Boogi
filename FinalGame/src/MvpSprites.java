@@ -28,6 +28,7 @@ final class MvpSprites {
     private final Font font;
     private final MvpRoomArt roomArt;
     private final MvpHudArt hudArt;
+    private final MvpChatArt chatArt;
     private final MvpDoorArt doorArt;
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
@@ -116,6 +117,7 @@ final class MvpSprites {
         }
         roomArt = MvpRoomArt.fromSheet(loadImage(assets, "sprites/pixel-grid-v2/dungeon-room-v1/room-tiles.png"));
         hudArt = new MvpHudArt(loadImage(assets, "ui/concepts/game-hud-v1/hud-sheet.png"));
+        chatArt = new MvpChatArt(path -> loadImage(assets, path));
         font = loadFont(assets);
         doorArt = MvpDoorArt.load(path -> loadImage(assets, path));
         mapArt = MvpMapArt.load(path -> loadImage(assets, path), font.deriveFont(11f));
@@ -125,6 +127,7 @@ final class MvpSprites {
     Font font(float size) { return font.deriveFont(size); }
     MvpRoomArt roomArt() { return roomArt; }
     MvpHudArt hudArt() { return hudArt; }
+    MvpChatArt chatArt() { return chatArt; }
     MvpDoorArt doorArt() { return doorArt; }
     MvpMapArt mapArt() { return mapArt; }
     MvpVscodeBossArt vscodeArt() { return vscodeArt; }
