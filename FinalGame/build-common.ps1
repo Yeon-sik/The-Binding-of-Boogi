@@ -192,6 +192,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         Copy-Item -LiteralPath (Join-Path $ProjectRoot "assets/fonts/galmuri/$fontFile") -Destination $fontTarget
     }
     $menuArt = @(
+        'game-hud-v1/hud-sheet.png',
         'scene-layers-v1/dungeon-background.png',
         'scene-layers-v1/entrance/lamp-glow.png',
         'scene-layers-v1/entrance/boogi-shadow.png',

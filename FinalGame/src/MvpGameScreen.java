@@ -46,9 +46,8 @@ public final class MvpGameScreen implements GameScreen {
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
-    private static final Color HUD_PANEL = new Color(31, 49, 53);
-    private static final Color HUD_LINE = new Color(76, 99, 100);
-    private static final Color MUTED = new Color(190, 202, 187);
+    private static final Color HUD_LINE = new Color(121, 92, 85);
+    private static final Color MUTED = new Color(220, 201, 183);
     private final JPanel root = new GamePanel();
     private final JPanel roomActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final Arena canvas = new Arena();
@@ -125,6 +124,9 @@ public final class MvpGameScreen implements GameScreen {
         roomActions.add(pingLabel);
         JPanel status = new JPanel(new java.awt.GridBagLayout());
         status.setOpaque(false);
+        matchGoldLabel.setIcon(sprites.hudArt().coin());
+        matchGoldLabel.setIconTextGap(3);
+        healthLabel.setIconTextGap(4);
         potionLabel.setVisible(false);
         potionLabel.setToolTipText("Q · 회복 포션 사용 (체력 +" + MvpGameModule.SHOP_HEAL + ")");
         for (JLabel item : new JLabel[] {stageLabel, healthLabel, matchGoldLabel, potionLabel, phaseLabel, dungeonLabel, lobbyLabel}) {
@@ -142,7 +144,7 @@ public final class MvpGameScreen implements GameScreen {
         root.add(canvas, BorderLayout.CENTER);
         JPanel dock = new JPanel(new BorderLayout(8, 0));
         dock.setOpaque(false);
-        JPanel keys = new JPanel(new java.awt.GridLayout(2, 1, 0, 2));
+        JPanel keys = new HudPanel(new java.awt.GridLayout(2, 1, 0, 2));
         styleSection(keys, "gameControlPanel");
         JLabel movementKeys = label("movementKeys", CONTROL_HINT);
         movementKeys.setFont(sprites.font(14));
@@ -162,7 +164,7 @@ public final class MvpGameScreen implements GameScreen {
         dock.add(inputLabel, BorderLayout.EAST);
         chatInput.setName("gameChatInput");
         chatInput.setFont(footer.getFont());
-        chatInput.setBackground(BACKGROUND);
+        chatInput.setBackground(new Color(35, 28, 35));
         chatInput.setForeground(LIGHT);
         chatInput.setCaretColor(LIGHT);
         chatInput.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
@@ -203,9 +205,8 @@ public final class MvpGameScreen implements GameScreen {
 
     private static void styleSection(JPanel section, String name) {
         section.setName(name);
-        section.setBackground(HUD_PANEL);
-        section.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
-                BorderFactory.createEmptyBorder(3, 8, 3, 8)));
+        section.setOpaque(false);
+        section.setBorder(BorderFactory.createEmptyBorder(4, 10, 4, 10));
     }
 
     @Override
@@ -304,8 +305,7 @@ public final class MvpGameScreen implements GameScreen {
         chatSender = Objects.requireNonNull(send);
         chatInput.setVisible(true);
         footer.setVisible(true);
-        footer.setBorder(BorderFactory.createCompoundBorder(BorderFactory.createLineBorder(HUD_LINE),
-                BorderFactory.createEmptyBorder(CHAT_VISIBLE_LINES * footer.lineHeight() + 4, 8, 4, 8)));
+        footer.setBorder(BorderFactory.createEmptyBorder(CHAT_VISIBLE_LINES * footer.lineHeight() + 6, 10, 5, 10));
         footer.setToolTipText("");
         updateControls();
         root.revalidate();
@@ -606,6 +606,7 @@ public final class MvpGameScreen implements GameScreen {
                 + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김"));
         var player = localPlayer();
         healthLabel.setText(player == null ? "체력 —" : "체력 " + player.hp() + " / " + player.maxHp());
+        healthLabel.setIcon(player == null ? null : sprites.hudArt().shells(player.hp(), player.maxHp()));
         potionLabel.setVisible(player != null && player.potions() >= 0);
         if (potionLabel.isVisible()) { potionLabel.setText("포션 " + player.potions()); }
         phaseLabel.setText(game == null ? "게임 대기 중" : switch (game.phase()) {
@@ -635,7 +636,23 @@ public final class MvpGameScreen implements GameScreen {
         if (!SwingUtilities.isEventDispatchThread()) { throw new IllegalStateException("Use MvpGameScreen on the EDT"); }
     }
 
-    private final class HudHeader extends JPanel {
+    private class HudPanel extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private transient java.awt.image.BufferedImage surface;
+
+        HudPanel(java.awt.LayoutManager layout) { super(layout); }
+
+        @Override protected void paintComponent(Graphics g) {
+            super.paintComponent(g);
+            if (getWidth() <= 0 || getHeight() <= 0) { return; }
+            if (surface == null || getWidth() != surface.getWidth() || getHeight() != surface.getHeight()) {
+                surface = sprites.hudArt().panel(getWidth(), getHeight());
+            }
+            g.drawImage(surface, 0, 0, null);
+        }
+    }
+
+    private final class HudHeader extends HudPanel {
         private static final long serialVersionUID = 1L;
         private final JLabel title;
         private final JPanel status;
@@ -669,7 +686,7 @@ public final class MvpGameScreen implements GameScreen {
         }
     }
 
-    private final class Footer extends JPanel {
+    private final class Footer extends HudPanel {
         private static final long serialVersionUID = 1L;
 
         private Footer() { super(new BorderLayout(10, 0)); }
@@ -684,10 +701,10 @@ public final class MvpGameScreen implements GameScreen {
             FontMetrics metrics = g.getFontMetrics();
             int visible = Math.min(CHAT_VISIBLE_LINES, chatHistory.size());
             int hidden = chatHistory.size() - visible;
-            int y = (CHAT_VISIBLE_LINES - visible) * lineHeight() + metrics.getAscent() + 2;
+            int y = (CHAT_VISIBLE_LINES - visible) * lineHeight() + metrics.getAscent() + 4;
             for (String line : chatHistory) {
                 if (hidden > 0) { hidden--; continue; }
-                g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth() - 18), 9, y);
+                g.drawString(MvpArenaRenderer.fitChatLine(metrics, line, getWidth() - 24), 12, y);
                 y += lineHeight();
             }
         }
