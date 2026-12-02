@@ -7,7 +7,9 @@ final class BoogiMenuArt {
     // entrance/atlas.json에 표시된 캐릭터 위치와 배율이다.
     private static final int SCENE_X = 364;
     private static final int SCENE_Y = 148;
-    private static final int SCALE = 2;
+    static final int SCALE = 2;
+    static final int CENTER_X = SCENE_X + 32 * SCALE;
+    static final int FEET_Y = SCENE_Y + 60 * SCALE;
     private static final int LEFT_EYE_X = 27;
     private static final int RIGHT_EYE_X = 41;
     private static final int EYE_Y = 27;
@@ -45,7 +47,7 @@ final class BoogiMenuArt {
     }
 
     static void paintOutfit(Graphics2D graphics, GameScreen screen, PlayerOutfit outfit) {
-        screen.paintOutfitPreview(graphics, outfit, false, SCENE_X + 32 * SCALE, SCENE_Y + 60 * SCALE, SCALE);
+        screen.paintOutfitPreview(graphics, outfit, false, CENTER_X, FEET_Y, SCALE);
     }
 
     private Color separateGlint(int eyeX) {

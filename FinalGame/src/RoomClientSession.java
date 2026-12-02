@@ -136,18 +136,6 @@ final class RoomClientSession {
                 "|" + encode(account) + "|" + encode(password));
     }
 
-    void openShop() {
-        requireEdt();
-        if (stage == Stage.ROOMS && pending == null) {
-            var action = switch (wardrobeFormat) {
-                case SHELLS -> Action.WARDROBE_V3;
-                case STYLES -> Action.WARDROBE_V2;
-                case LEGACY -> wardrobe ? Action.WARDROBE : Action.SHOP_VIEW;
-            };
-            begin(action, "", "");
-        }
-    }
-
     void changeCostume(MatchStore.Item item) {
         requireEdt();
         if (stage != Stage.ROOMS || pending != null || !wardrobe || costumes == null) { return; }
@@ -425,18 +413,22 @@ final class RoomClientSession {
                 if (completed.action() == Action.WARDROBE_V2) { wardrobeFormat = RoomCodec.WardrobeFormat.STYLES; }
                 costumes = RoomCodec.wardrobe(fields[3], wardrobeFormat);
                 wardrobe = true;
-                if (completed.argument().equals("login")) { refreshRooms(); }
-                else if (completed.action() == Action.SET_COSTUME && !costumes.owns(MatchStore.Item.valueOf(completed.argument()))) {
-                    fail("코스튬 해금 조건을 달성해야 합니다.");
-                } else { message = ""; }
+                switch (completed.action()) {
+                    case SET_COSTUME -> {
+                        if (!costumes.owns(MatchStore.Item.valueOf(completed.argument()))) {
+                            fail("코스튬 해금 조건을 달성해야 합니다.");
+                        } else { message = ""; }
+                    }
+                    case SET_STYLE -> message = "";
+                    default -> refreshRooms();
+                }
             }
             case SHOP_VIEW -> {
                 String[] values = fields[3].split(",", -1);
                 RoomCodec.requireLength(values, 2);
                 if (!values[1].equals("0") && !values[1].equals("1")) { throw invalid(); }
                 costumes = new MatchStore.Wardrobe(values[1].equals("1"));
-                if (completed.argument().equals("login")) { refreshRooms(); }
-                else { message = ""; }
+                refreshRooms();
             }
             case LIST_ROOMS -> {
                 rooms = RoomCodec.roomList(fields[3]);
@@ -476,7 +468,15 @@ final class RoomClientSession {
     private void finishAchievements(String source) {
         pending = null;
         if (source.equals("login")) { begin(Action.WARDROBE_V3, "login", ""); }
-        else { refreshRooms(); }
+        else if (costumes == null) { refreshRooms(); }
+        else {
+            var readWardrobe = switch (wardrobeFormat) {
+                case SHELLS -> Action.WARDROBE_V3;
+                case STYLES -> Action.WARDROBE_V2;
+                case LEGACY -> wardrobe ? Action.WARDROBE : Action.SHOP_VIEW;
+            };
+            begin(readWardrobe, "", "");
+        }
     }
 
     private void acceptLobby(LobbySnapshot incoming) {

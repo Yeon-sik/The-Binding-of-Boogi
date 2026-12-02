@@ -533,8 +533,9 @@ final class MvpArenaRenderer {
 
     void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {
         var facing = rear ? MvpPlayerAnimation.Facing.UP : MvpPlayerAnimation.Facing.DOWN;
+        var pose = new MvpPlayerAnimation.Pose(facing, -1, -1);
         paintRewardEffects(g, outfit, x, feet, scale, 0);
-        paintOutfit(g, outfit, new MvpPlayerAnimation.Pose(facing, -1, -1), x, feet, scale);
+        paintOutfit(g, outfit, pose, sprites.preview(pose, outfit), x, feet, scale);
         if (!rear && outfit.rewards().goldenPaper()) {
             BufferedImage paper = sprites.paper(0, true);
             if (paper != null) { paintActor(g, paper, x + scaled(28, scale), feet, 40, scale); }
@@ -570,7 +571,11 @@ final class MvpArenaRenderer {
     }
 
     private boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, int x, int feet, double scale) {
-        BufferedImage image = sprites.player(pose, outfit);
+        return paintOutfit(g, outfit, pose, sprites.player(pose, outfit), x, feet, scale);
+    }
+
+    private boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, BufferedImage image,
+            int x, int feet, double scale) {
         if (image == null) { return false; }
         paintActor(g, image, x, feet, PLAYER_SPRITE_FOOT_Y, scale);
         if (outfit.crown()) {

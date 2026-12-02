@@ -4,10 +4,13 @@ import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
+import java.util.HashMap;
+import java.util.Map;
 import javax.imageio.ImageIO;
 
 /** BoogiSprites의 승인된 64px 합성을 B 화면으로 옮긴다. 걷는 하체와 공격 팔을 함께 사용한다. */
 public final class MvpBoogiSprites {
+    record IdlePreview(BufferedImage front, BufferedImage rear) { }
     private static final String ROOT = "assets/sprites/pixel-grid-v2/";
     private static final String[] PHASES = {"drop-start", "drop-mid", "drop-end", "idle"};
     // Native bounds of the attacking sleeve; lower feet are protected separately.
@@ -81,6 +84,21 @@ public final class MvpBoogiSprites {
         return paper[(int) (Math.max(0, ageNanos) / 80_000_000L % paper.length)];
     }
 
+    Map<PlayerOutfit.Body, IdlePreview> idlePreviews() throws IOException {
+        BufferedImage hoodieMask = read("costumes/hoodie-mask.png", 640, 256);
+        BufferedImage shellMask = read("costumes/shell-mask.png", 640, 256);
+        int front = MvpPlayerAnimation.Facing.DOWN.ordinal(), rear = MvpPlayerAnimation.Facing.UP.ordinal();
+        var previews = new HashMap<PlayerOutfit.Body, IdlePreview>();
+        for (var hoodie : PlayerOutfit.Hoodie.values()) {
+            for (var shell : PlayerOutfit.Shell.values()) {
+                var style = new PlayerOutfit.Body(hoodie, shell);
+                previews.put(style, new IdlePreview(tint(motion[front][0], hoodieMask, shellMask, style, front, 0),
+                        tint(motion[rear][0], hoodieMask, shellMask, style, rear, 0)));
+            }
+        }
+        return Map.copyOf(previews);
+    }
+
     private static BufferedImage read(String relative) throws IOException {
         return read(relative, 64, 64);
     }
@@ -88,7 +106,13 @@ public final class MvpBoogiSprites {
     // Columns: idle, four walking frames, armless body, four attack arms. Rows follow Facing.
     private static BufferedImage costumeSource(String path, BufferedImage hoodieMask, BufferedImage shellMask,
             PlayerOutfit.Body style, int direction, int column) throws IOException {
-        BufferedImage source = read(path);
+        return tint(read(path), hoodieMask, shellMask, style, direction, column);
+    }
+
+    private static BufferedImage tint(BufferedImage source, BufferedImage hoodieMask, BufferedImage shellMask,
+            PlayerOutfit.Body style, int direction, int column) {
+        if (style.hoodie() == PlayerOutfit.Hoodie.BASIC) { hoodieMask = null; }
+        if (style.shell() == PlayerOutfit.Shell.BASIC) { shellMask = null; }
         if (hoodieMask == null && shellMask == null) { return source; }
         BufferedImage tinted = copy(source);
         boolean mint = style.hoodie() == PlayerOutfit.Hoodie.MINT;

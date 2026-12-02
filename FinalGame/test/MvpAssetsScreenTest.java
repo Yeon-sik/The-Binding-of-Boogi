@@ -105,11 +105,16 @@ public final class MvpAssetsScreenTest {
         var crown = new PlayerOutfit(true, false);
         var both = new PlayerOutfit(true, true);
         check(sprites.composedPlayerFrames() == 100, "only base frames are prepared at startup");
+        var idle = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, -1, -1);
+        var rear = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.UP, -1, -1);
+        var firstVisit = sprites.preview(idle, mint);
+        var firstVisitRear = sprites.preview(rear, mint);
+        check(firstVisit != sprites.player(idle) && firstVisitRear != sprites.player(rear)
+                && sprites.composedPlayerFrames() == 100, "custom preview is ready without composing the match animation");
         var pending = sprites.prepare(mint);
         check(pending == sprites.prepare(both), "concurrent requests share hoodie preparation");
         pending.join();
         check(sprites.composedPlayerFrames() == 200, "exactly 100 hoodie frames prepared");
-        var idle = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, -1, -1);
         checkOutfitPreview(sprites, PlayerOutfit.DEFAULT, idle);
         checkOutfitPreview(sprites, mint, idle);
         for (var facing : MvpPlayerAnimation.Facing.values()) {
@@ -176,7 +181,6 @@ public final class MvpAssetsScreenTest {
         pass("100 mint poses, simultaneous movement and attacks from both perspectives, zero in-game compositions");
         var wood = new PlayerOutfit(false, new PlayerOutfit.Body(PlayerOutfit.Hoodie.MINT, PlayerOutfit.Shell.WOODEN));
         sprites.prepare(wood).join();
-        var rear = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.UP, -1, -1);
         var woodenRear = sprites.player(rear, wood);
         int[] pixels = woodenRear.getRGB(0, 0, 64, 64, null, 0, 64);
         check(java.util.Arrays.stream(pixels).anyMatch(pixel -> pixel == 0xffbb8054),
