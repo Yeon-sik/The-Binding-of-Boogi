@@ -21,6 +21,7 @@ final class ClientAudio implements AutoCloseable {
         Track(String file) { this.file = file; }
     }
     private final AtomicInteger pending = new AtomicInteger();
+    final ClientVolume volume = new ClientVolume();
     private volatile Track track = Track.LOBBY;
     private volatile boolean closed;
 
@@ -37,7 +38,7 @@ final class ClientAudio implements AutoCloseable {
 
     void music(Track scene) { track = scene; }
 
-    @Override public void close() { closed = true; }
+    @Override public void close() { closed = true; volume.close(); }
 
     private void output() {
         try {
@@ -47,7 +48,8 @@ final class ClientAudio implements AutoCloseable {
                 line.open(FORMAT, block.length * 4);
                 line.start();
                 while (!closed) {
-                    mixer.render(pending.getAndSet(0), track, block);
+                    mixer.render(pending.getAndSet(0), track, volume.get(ClientVolume.Channel.EFFECTS),
+                            volume.get(ClientVolume.Channel.MUSIC), block);
                     line.write(block, 0, block.length);
                 }
             }
@@ -88,7 +90,7 @@ final class ClientAudio implements AutoCloseable {
             for (var scene : tracks) { songs[scene.ordinal()] = load(scene.file); }
         }
 
-        void render(int requested, Track scene, byte[] output) {
+        void render(int requested, Track scene, int effectPercent, int musicPercent, byte[] output) {
             Arrays.fill(sum, 0);
             for (int effect = 0; effect < effects.length; effect++) {
                 if ((requested & (1 << effect)) != 0) {
@@ -98,8 +100,9 @@ final class ClientAudio implements AutoCloseable {
                 mixVoice(clips[effect], 2 * effect);
                 mixVoice(clips[effect], 2 * effect + 1);
             }
-            for (int i = 0; i < sum.length; i++) { sum[i] = Math.round(sum[i] * 0.80f); }
-            for (var candidate : tracks) { mixMusic(candidate.ordinal(), candidate == scene); }
+            float effectLevel = effectPercent / 100f;
+            for (int i = 0; i < sum.length; i++) { sum[i] = Math.round(sum[i] * effectLevel); }
+            for (var candidate : tracks) { mixMusic(candidate.ordinal(), candidate == scene, musicPercent / 100f); }
             for (int i = 0; i < sum.length; i++) {
                 int value = Math.clamp(sum[i], Short.MIN_VALUE, Short.MAX_VALUE);
                 output[i * 2] = (byte) value;
@@ -107,7 +110,7 @@ final class ClientAudio implements AutoCloseable {
             }
         }
 
-        private void mixMusic(int index, boolean selected) {
+        private void mixMusic(int index, boolean selected, float volume) {
             if (!selected && gains[index] == 0) { return; }
             short[] song = songs[index];
             int pos = positions[index];
@@ -115,7 +118,7 @@ final class ClientAudio implements AutoCloseable {
             for (int i = 0; i < sum.length; i += 2) {
                 gain = selected ? Math.min(1f, gain + FADE_STEP) : Math.max(0f, gain - FADE_STEP);
                 if (gain == 0) { pos = 0; break; }
-                float level = 0.56f * gain;
+                float level = volume * gain;
                 sum[i] += Math.round(song[pos++] * level);
                 sum[i + 1] += Math.round(song[pos++] * level);
                 if (pos == song.length) { pos = 0; }

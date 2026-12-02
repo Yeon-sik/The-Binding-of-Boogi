@@ -21,9 +21,9 @@ public final class DevClientLauncherTest {
         var mixer = new ClientAudio.Mixer();
         byte[] block = new byte[ClientAudio.FRAMES * 4];
         for (var cue : MvpSound.values()) {
-            mixer.render(1 << cue.ordinal(), null, block);
+            mixer.render(1 << cue.ordinal(), null, 80, 0, block);
             check(!java.util.Arrays.equals(block, new byte[block.length]), "audible packaged effect " + cue);
-            for (int i = 0; i < 75; i++) { mixer.render(0, null, block); }
+            for (int i = 0; i < 75; i++) { mixer.render(0, null, 80, 0, block); }
             check(java.util.Arrays.equals(block, new byte[block.length]), "one-shot effect ends " + cue);
         }
         for (var scene : ClientAudio.Track.values()) {
@@ -31,18 +31,22 @@ public final class DevClientLauncherTest {
             int sample = 0;
             // Render beyond the loop seam. Compare both channels to the distributed master once the fade settles.
             for (int i = 0; i < song.length / (ClientAudio.FRAMES * 2) + 3; i++) {
-                mixer.render(0, scene, block);
+                mixer.render(0, scene, 0, 60, block);
                 for (int j = 0; j < block.length; j += 2) {
                     int actual = (short) ((block[j] & 255) | (block[j + 1] << 8));
-                    if (i > 50 && actual != Math.round(song[sample] * 0.56f)) {
+                    if (i > 50 && actual != Math.round(song[sample] * 0.60f)) {
                         throw new AssertionError("Broken loop or restarted track " + scene);
                     }
                     sample = (sample + 1) % song.length;
                 }
             }
         }
-        for (int i = 0; i < 60; i++) { mixer.render(0, null, block); }
+        for (int i = 0; i < 60; i++) { mixer.render(0, null, 0, 60, block); }
         check(java.util.Arrays.equals(block, new byte[block.length]), "scene fades to silence");
+        mixer.render(1 << MvpSound.HIT.ordinal(), ClientAudio.Track.DUNGEON, 0, 0, block);
+        check(java.util.Arrays.equals(block, new byte[block.length]), "both channels mute together");
+        mixer.render(1 << MvpSound.HIT.ordinal(), ClientAudio.Track.DUNGEON, 80, 0, block);
+        check(!java.util.Arrays.equals(block, new byte[block.length]), "effects audible with music muted");
     }
 
     public static void main(String[] args) throws Exception {

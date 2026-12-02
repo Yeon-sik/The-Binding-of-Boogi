@@ -52,7 +52,7 @@ public final class RoomClientPanel extends JPanel {
     private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
     private static final long FADE_IN_NANOS = 850_000_000L;
 
-    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, SHOP, ACHIEVEMENTS, GAME }
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, AUDIO, SHOP, ACHIEVEMENTS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
     private enum CostumePart { HOODIE, SHELL }
@@ -60,6 +60,9 @@ public final class RoomClientPanel extends JPanel {
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
     private final transient ClientAudio audio;
+    private final transient VolumeRow musicVolume;
+    private final transient VolumeRow effectVolume;
+    private Page audioReturn = Page.SETTINGS;
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
@@ -97,6 +100,7 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", true, null);
     private final RoomMenuArt.MenuButton shopBack = backButton("shopBack");
     private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", false, null);
+    private final RoomMenuArt.MenuButton settingsSound = audioButton("settingsAudio", Page.SETTINGS);
     private final RoomMenuArt.MenuButton achievementsBack = backButton("achievementsBack", Page.SETTINGS);
     private final JLabel[] goalCounts = new JLabel[MatchStore.Goal.values().length];
     private final RoomMenuArt.MenuButton[] goalActions = new RoomMenuArt.MenuButton[MatchStore.Goal.values().length];
@@ -140,6 +144,8 @@ public final class RoomClientPanel extends JPanel {
     RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version, ClientAudio audio) {
         super(new BorderLayout());
         this.audio = audio;
+        musicVolume = new VolumeRow(ClientVolume.Channel.MUSIC, "music", "배경음악");
+        effectVolume = new VolumeRow(ClientVolume.Channel.EFFECTS, "effects", "효과음");
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
         selfSlot = new MemberSlot("나", "selfSlot", gameScreen);
@@ -180,6 +186,7 @@ public final class RoomClientPanel extends JPanel {
         content.add(shopPage(), Page.SHOP.name());
         content.add(achievementsPage(), Page.ACHIEVEMENTS.name());
         content.add(settingsPage(), Page.SETTINGS.name());
+        content.add(audioPage(), Page.AUDIO.name());
         if (gameScreen != null) { content.add(gamePage(gameScreen), Page.GAME.name()); }
         add(content, BorderLayout.CENTER);
         add(status, BorderLayout.SOUTH);
@@ -356,6 +363,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(hostField, 79, 154, 134, 19);
         page.place(fieldLabel("포트", portField), 79, 177, 134, 13);
         page.place(portField, 79, 191, 62, 19);
+        page.place(audioButton("connectionAudio", Page.CONNECTION), 150, 191, 63, 19);
         page.place(backButton("connectionBack"), 76, 225, 52, 20);
         page.place(connectButton, 134, 225, 82, 20);
         page.place(disconnectButton, 134, 225, 82, 20);
@@ -365,12 +373,31 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage settingsPage() {
         var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
         placeVersion(page, "settingsVersion");
-        page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 121, 140, 16);
-        page.place(achievementsTab, 79, 148, 134, 23);
-        page.place(settingsDisconnect, 79, 178, 134, 23);
+        page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 114, 140, 16);
+        page.place(settingsSound, 79, 136, 134, 20);
+        page.place(achievementsTab, 79, 161, 134, 20);
+        page.place(settingsDisconnect, 79, 186, 134, 20);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
         back.addActionListener(event -> showPage(Page.HOME));
-        page.place(back, 79, 213, 96, 20);
+        page.place(back, 79, 215, 96, 20);
+        return page;
+    }
+
+    private RoomMenuArt.MenuButton audioButton(String name, Page origin) {
+        var button = button("소리", name, false, null);
+        button.addActionListener(event -> { audioReturn = origin; showPage(Page.AUDIO); });
+        return button;
+    }
+
+    private RoomMenuArt.PaperPage audioPage() {
+        var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
+        placeVersion(page, "audioVersion");
+        page.place(title("소리"), 76, 115, 140, 19);
+        musicVolume.place(page, 150);
+        effectVolume.place(page, 178);
+        var back = button("뒤로", "audioBack", false, RoomMenuArt.Button.SETTINGS_BACK);
+        back.addActionListener(event -> showPage(audioReturn));
+        page.place(back, 79, 215, 96, 20);
         return page;
     }
 
@@ -494,6 +521,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private void showPage(Page page) {
+        Page previousPage = activePage;
         if (activePage == page) { return; }
         if (page != Page.GAME) { clearGameEntry(); }
         if (activePage == Page.SHOP) { costumePreview.stopEntrance(); }
@@ -524,7 +552,8 @@ public final class RoomClientPanel extends JPanel {
                 case CREATE -> roomNameField.requestFocusInWindow();
                 case ROOMS -> searchField.requestFocusInWindow();
                 case LOBBY -> readyButton.requestFocusInWindow();
-                case SETTINGS -> achievementsTab.requestFocusInWindow();
+                case SETTINGS -> (previousPage == Page.ACHIEVEMENTS ? achievementsTab : settingsSound).requestFocusInWindow();
+                case AUDIO -> (musicVolume.less.isEnabled() ? musicVolume.less : musicVolume.more).requestFocusInWindow();
                 case SHOP -> (hoodieRow.previous.isEnabled() ? hoodieRow.previous : shopBack).requestFocusInWindow();
                 case ACHIEVEMENTS -> achievementsBack.requestFocusInWindow();
                 case GAME -> focusActiveGame();
@@ -739,7 +768,7 @@ public final class RoomClientPanel extends JPanel {
             message = view.message();
         }
         boolean showAccount = switch (activePage) {
-            case HOME, SHOP, SETTINGS, ACHIEVEMENTS -> true;
+            case HOME, SHOP, SETTINGS, AUDIO, ACHIEVEMENTS -> true;
             default -> false;
         };
         if (showAccount && !view.username().isEmpty()) {
@@ -1081,6 +1110,63 @@ public final class RoomClientPanel extends JPanel {
                 }
             } finally { g.dispose(); }
             super.paintComponent(graphics);
+        }
+    }
+
+    private final class VolumeRow {
+        final ClientVolume.Channel channel;
+        final JLabel caption, value;
+        final RoomMenuArt.MenuButton less, more;
+
+        VolumeRow(ClientVolume.Channel channel, String id, String text) {
+            this.channel = channel;
+            caption = label(text, 10, RoomMenuArt.INK, SwingConstants.LEFT);
+            value = label("", 10, RoomMenuArt.INK, SwingConstants.CENTER);
+            value.setName(id + "Value");
+            less = button("<", id + "Less", false, null);
+            more = button(">", id + "More", false, null);
+            less.getAccessibleContext().setAccessibleName(text + " 줄이기");
+            more.getAccessibleContext().setAccessibleName(text + " 키우기");
+            less.addActionListener(event -> change(-10));
+            more.addActionListener(event -> change(10));
+            for (var arrow : List.of(less, more)) {
+                arrow.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_LEFT, 0), "less");
+                arrow.getInputMap().put(KeyStroke.getKeyStroke(KeyEvent.VK_RIGHT, 0), "more");
+                arrow.getActionMap().put("less", clickAction(less));
+                arrow.getActionMap().put("more", clickAction(more));
+            }
+            refresh();
+        }
+
+        private javax.swing.Action clickAction(RoomMenuArt.MenuButton target) {
+            return new AbstractAction() {
+                private static final long serialVersionUID = 1L;
+                @Override public void actionPerformed(ActionEvent e) { target.doClick(0); }
+            };
+        }
+
+        private void change(int delta) {
+            audio.volume.change(channel, delta);
+            boolean refocus = less.isFocusOwner() || more.isFocusOwner();
+            refresh();
+            if (refocus && (!less.isEnabled() || !more.isEnabled())) {
+                (less.isEnabled() ? less : more).requestFocusInWindow();
+            }
+        }
+
+        private void refresh() {
+            int percent = audio.volume.get(channel);
+            value.setText(percent + "%");
+            value.getAccessibleContext().setAccessibleName(caption.getText() + " " + percent + "%");
+            less.setEnabled(percent > 0);
+            more.setEnabled(percent < 100);
+        }
+
+        void place(RoomMenuArt.PaperPage page, int y) {
+            page.place(caption, 78, y, 54, 19);
+            page.place(less, 133, y, 20, 19);
+            page.place(value, 154, y, 39, 19);
+            page.place(more, 194, y, 20, 19);
         }
     }
 

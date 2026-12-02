@@ -47,6 +47,8 @@ final class RoomTitleEntry extends JPanel {
         setVisible(true);
         var assets = new SwingWorker<MvpSprites, Void>() {
             @Override protected MvpSprites doInBackground() {
+                audio.volume.restore();
+                audio.start();
                 RoomMenuArt.preload();
                 return new MvpSprites();
             }
@@ -74,7 +76,6 @@ final class RoomTitleEntry extends JPanel {
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keys);
                 requestFocusInWindow();
                 timer.start();
-                audio.start();
                 assets.execute();
             }
             @Override public void windowActivated(WindowEvent e) { if (!isVisible() && menu != null) { menu.focusActiveGame(); } }
