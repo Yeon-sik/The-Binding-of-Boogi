@@ -43,6 +43,10 @@ public final class MvpGameRules {
 
     private MvpGameRules() { }
 
+    static double monsterHitRadius(String kind) {
+        return MvpVscodeBossAttack.KIND_ID.equals(kind) ? MvpVscodeBossAttack.HIT_RADIUS : HIT_RADIUS;
+    }
+
     static Stage stage(String id) {
         return STAGES.stream().filter(stage -> stage.id().equals(id)).findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("Unknown MVP stage: " + id));

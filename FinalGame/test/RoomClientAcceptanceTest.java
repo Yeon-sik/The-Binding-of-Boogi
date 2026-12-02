@@ -42,6 +42,7 @@ public final class RoomClientAcceptanceTest {
         menuLayers();
         openingTitle();
         audioLevels();
+        hitboxSetting();
         costumeEntranceTiming();
         lampFlicker();
         cancelledButtonPress();
@@ -704,6 +705,29 @@ public final class RoomClientAcceptanceTest {
         System.out.println("[PASS] menu and settings navigation, return and disconnect");
     }
 
+    private static void hitboxSetting() throws Exception {
+        var node = java.util.prefs.Preferences.userRoot().node("NetworkGame/test/hitboxes-" + java.util.UUID.randomUUID());
+        try {
+            edt(() -> {
+                var option = new HitboxOption();
+                option.restore(node);
+                var screen = new ProbeScreen();
+                var panel = new RoomClientPanel("127.0.0.1", 5000, "", screen, RoomCodec.DUNGEON_VERSION, new ClientAudio(), option);
+                var toggle = (JButton) find(panel, "toggleHitboxes");
+                check(!toggle.isSelected() && !screen.hitboxes, "disabling by default");
+                toggle.doClick(0);
+                check(toggle.getText().contains("켜짐") && screen.hitboxes, "settings applies hitboxes to the game screen");
+                var restored = new HitboxOption();
+                restored.restore(node);
+                check(restored.enabled(), "next client restores the saved choice");
+                toggle.doClick(0);
+                restored.restore(node);
+                check(!restored.enabled() && !screen.hitboxes && !toggle.isSelected(), "disabling is saved and applied");
+                return null;
+            });
+        } finally { node.removeNode(); }
+    }
+
     private static void audioLevels() throws Exception {
         edt(() -> {
             var panel = new RoomClientPanel("127.0.0.1", 5000, "", null);
@@ -1083,6 +1107,8 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static final class ProbeScreen implements GameScreen {
+        private boolean hitboxes;
+        @Override public void showHitboxes(boolean enabled) { hitboxes = enabled; }
         private final JPanel component = new JPanel();
         private int entered;
         private int left;

@@ -60,6 +60,7 @@ public final class RoomClientPanel extends JPanel {
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
     private final transient ClientAudio audio;
+    private final transient HitboxOption hitboxes;
     private final transient VolumeRow musicVolume;
     private final transient VolumeRow effectVolume;
     private Page audioReturn = Page.SETTINGS;
@@ -138,12 +139,14 @@ public final class RoomClientPanel extends JPanel {
     }
 
     RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version) {
-        this(host, port, fingerprint, gameScreen, version, new ClientAudio());
+        this(host, port, fingerprint, gameScreen, version, new ClientAudio(), new HitboxOption());
     }
 
-    RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version, ClientAudio audio) {
+    RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version, ClientAudio audio,
+            HitboxOption hitboxes) {
         super(new BorderLayout());
         this.audio = audio;
+        this.hitboxes = hitboxes;
         musicVolume = new VolumeRow(ClientVolume.Channel.MUSIC, "music", "배경음악");
         effectVolume = new VolumeRow(ClientVolume.Channel.EFFECTS, "effects", "효과음");
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
@@ -374,14 +377,28 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage settingsPage() {
         var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
         placeVersion(page, "settingsVersion");
-        page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 114, 140, 16);
-        page.place(settingsSound, 79, 136, 134, 20);
-        page.place(achievementsTab, 79, 161, 134, 20);
-        page.place(settingsDisconnect, 79, 186, 134, 20);
+        page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 110, 140, 16);
+        page.place(settingsSound, 79, 130, 134, 19);
+        var hitboxButton = button("", "toggleHitboxes", false, null);
+        hitboxButton.setToolTipText("플레이어와 몬스터의 피격 반경을 둘러싼 사각형을 표시합니다.");
+        hitboxButton.addActionListener(event -> {
+            hitboxes.toggle();
+            applyHitboxOption(hitboxButton);
+        });
+        applyHitboxOption(hitboxButton);
+        page.place(hitboxButton, 79, 152, 134, 19);
+        page.place(achievementsTab, 79, 174, 134, 19);
+        page.place(settingsDisconnect, 79, 196, 134, 19);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
         back.addActionListener(event -> showPage(Page.HOME));
-        page.place(back, 79, 215, 96, 20);
+        page.place(back, 79, 220, 96, 19);
         return page;
+    }
+
+    private void applyHitboxOption(RoomMenuArt.MenuButton button) {
+        button.setSelected(hitboxes.enabled());
+        button.setText("피격범위 활성화 · " + (hitboxes.enabled() ? "켜짐" : "꺼짐"));
+        if (gameScreen != null) { gameScreen.showHitboxes(hitboxes.enabled()); }
     }
 
     private RoomMenuArt.MenuButton audioButton(String name, Page origin) {
