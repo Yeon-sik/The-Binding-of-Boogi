@@ -1,7 +1,5 @@
 import java.io.BufferedInputStream;
 import java.io.IOException;
-import java.nio.ByteBuffer;
-import java.nio.ByteOrder;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import javax.sound.sampled.AudioFormat;
@@ -15,6 +13,8 @@ final class ClientAudio implements AutoCloseable {
     static final int RATE = 24_000;
     private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 2, true, false);
     static final int FRAMES = 240;
+    // 10 ms씩 혼합하되 100 ms의 장치 버퍼로 Windows 스케줄링 지연을 흡수한다.
+    private static final int OUTPUT_BLOCKS = 10;
     enum Track {
         LOBBY("lobby"), DUNGEON("dungeon");
         final String file;
@@ -43,19 +43,29 @@ final class ClientAudio implements AutoCloseable {
     private void output() {
         try {
             var mixer = new Mixer();
-            byte[] block = new byte[FRAMES * FORMAT.getFrameSize()];
             try (SourceDataLine line = AudioSystem.getSourceDataLine(FORMAT)) {
-                line.open(FORMAT, block.length * 4);
-                line.start();
-                while (!closed) {
-                    mixer.render(pending.getAndSet(0), track, volume.get(ClientVolume.Channel.EFFECTS),
-                            volume.get(ClientVolume.Channel.MUSIC), block);
-                    line.write(block, 0, block.length);
-                }
+                stream(mixer, line);
             }
         } catch (IOException | UnsupportedAudioFileException | LineUnavailableException
                 | IllegalArgumentException | SecurityException e) {
             System.err.println("게임 오디오를 시작할 수 없습니다. " + e);
+        }
+    }
+
+    void stream(Mixer mixer, SourceDataLine line) throws LineUnavailableException {
+        byte[] block = new byte[FRAMES * FORMAT.getFrameSize()];
+        line.open(FORMAT, block.length * OUTPUT_BLOCKS);
+        // 장치가 실제 허용한 크기만 채운 뒤 시작한다. 정지 상태의 꽉 찬 라인에 쓰면 대기하게 된다.
+        int capacity = Math.min(OUTPUT_BLOCKS, line.getBufferSize() / block.length);
+        int blocksBeforeStart = Math.max(0, capacity - 1);
+        while (!closed) {
+            if (blocksBeforeStart == 0) { line.start(); }
+            if (blocksBeforeStart >= 0) { blocksBeforeStart--; }
+            mixer.render(pending.getAndSet(0), track, volume.get(ClientVolume.Channel.EFFECTS),
+                    volume.get(ClientVolume.Channel.MUSIC), block);
+            for (int offset = 0; offset < block.length && !closed;) {
+                offset += line.write(block, offset, block.length - offset);
+            }
         }
     }
 
@@ -64,10 +74,17 @@ final class ClientAudio implements AutoCloseable {
         if (resource == null) { throw new IOException("누락된 오디오 파일 " + file); }
         try (var bytes = new BufferedInputStream(resource); var wav = AudioSystem.getAudioInputStream(bytes)) {
             if (!FORMAT.matches(wav.getFormat())) { throw new IOException("지원하지 않는 오디오 형식 " + file); }
-            var data = ByteBuffer.wrap(wav.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
-            short[] samples = new short[data.remaining()];
-            if (samples.length < 2 || samples.length % 2 != 0) { throw new IOException("빈 오디오 파일 " + file); }
-            data.get(samples);
+            long frames = wav.getFrameLength();
+            if (frames <= 0 || frames > Integer.MAX_VALUE / 2) { throw new IOException("잘못된 오디오 길이 " + file); }
+            short[] samples = new short[(int) frames * 2];
+            byte[] chunk = new byte[8192];
+            int count;
+            int pos = 0;
+            while ((count = wav.read(chunk)) != -1) {
+                if (pos + count / 2 > samples.length) { throw new IOException("잘못된 오디오 길이 " + file); }
+                for (int i = 0; i < count; i += 2) { samples[pos++] = (short) ((chunk[i] & 255) | (chunk[i + 1] << 8)); }
+            }
+            if (pos != samples.length) { throw new IOException("불완전한 오디오 파일 " + file); }
             return samples;
         }
     }
@@ -117,7 +134,7 @@ final class ClientAudio implements AutoCloseable {
             float gain = gains[index];
             for (int i = 0; i < sum.length; i += 2) {
                 gain = selected ? Math.min(1f, gain + FADE_STEP) : Math.max(0f, gain - FADE_STEP);
-                if (gain == 0) { pos = 0; break; }
+                if (gain == 0) { break; }  // 다음 방문은 페이드가 끝난 위치에서 이어진다.
                 float level = volume * gain;
                 sum[i] += Math.round(song[pos++] * level);
                 sum[i + 1] += Math.round(song[pos++] * level);

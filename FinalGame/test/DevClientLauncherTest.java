@@ -28,10 +28,16 @@ public final class DevClientLauncherTest {
         }
         for (var scene : ClientAudio.Track.values()) {
             short[] song = ClientAudio.load(scene.file);
+            check(song.length >= 90 * ClientAudio.RATE * 2, "long-form arrangement " + scene);
+            for (int channel = 0; channel < 2; channel++) {
+                check(Math.abs(song[channel] - song[song.length - 2 + channel]) < 1600, "continuous loop edge " + scene);
+            }
             int sample = 0;
+            byte[] opening = null;
             // Render beyond the loop seam. Compare both channels to the distributed master once the fade settles.
             for (int i = 0; i < song.length / (ClientAudio.FRAMES * 2) + 3; i++) {
                 mixer.render(0, scene, 0, 60, block);
+                if (i == 54) { opening = block.clone(); }
                 for (int j = 0; j < block.length; j += 2) {
                     int actual = (short) ((block[j] & 255) | (block[j + 1] << 8));
                     if (i > 50 && actual != Math.round(song[sample] * 0.60f)) {
@@ -40,6 +46,9 @@ public final class DevClientLauncherTest {
                     sample = (sample + 1) % song.length;
                 }
             }
+            for (int i = 0; i < 60; i++) { mixer.render(0, null, 0, 60, block); }
+            for (int i = 0; i <= 54; i++) { mixer.render(0, scene, 0, 60, block); }
+            check(!java.util.Arrays.equals(block, opening), "a returning scene resumes its own score " + scene);
         }
         for (int i = 0; i < 60; i++) { mixer.render(0, null, 0, 60, block); }
         check(java.util.Arrays.equals(block, new byte[block.length]), "scene fades to silence");
