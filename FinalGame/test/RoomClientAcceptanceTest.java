@@ -41,6 +41,7 @@ public final class RoomClientAcceptanceTest {
         codec();
         menuLayers();
         openingTitle();
+        audioLevels();
         costumeEntranceTiming();
         lampFlicker();
         cancelledButtonPress();
@@ -141,6 +142,12 @@ public final class RoomClientAcceptanceTest {
                     b.click("shopBack");
                     b.click("settings");
                     checkTopLeftVersion(b, "settingsVersion");
+                    b.click("settingsAudio");
+                    checkTopLeftVersion(b, "audioVersion");
+                    check(edt(() -> ((JTextArea) find(b.panel, "status")).getText().contains(account)),
+                            "the audio page keeps the signed-in account");
+                    capture(b, output.resolve("audio-settings.png"));
+                    b.click("audioBack");
                     checkButtonHighlight(componentImage(b, "achievementsTab"), 0xffeed2ac);
                     b.click("achievementsTab");
                     checkTopLeftVersion(b, "achievementsVersion");
@@ -540,6 +547,8 @@ public final class RoomClientAcceptanceTest {
         capture(a, output.resolve("login.png"));
         a.authenticate(true, "first_user", "short");
         b.click("authSettings"); c.click("authSettings");
+        b.click("connectionAudio");
+        b.click("audioBack");
         capture(b, output.resolve("connection.png"));
         b.click("connect"); c.click("connect");
         await("three v7 connections from login and settings", () -> a.view().stage() == RoomClientSession.Stage.AUTH
@@ -684,6 +693,31 @@ public final class RoomClientAcceptanceTest {
         await("the lamp turns off after disconnect", () -> lampPixel(a, "username") == 0xff53566a);
         capture(a, output.resolve("settings-disconnected.png"));
         System.out.println("[PASS] menu and settings navigation, return and disconnect");
+    }
+
+    private static void audioLevels() throws Exception {
+        edt(() -> {
+            var panel = new RoomClientPanel("127.0.0.1", 5000, "", null);
+            var lower = (JButton) find(panel, "musicLess");
+            var raise = (JButton) find(panel, "musicMore");
+            var music = (JLabel) find(panel, "musicValue");
+            var effects = (JLabel) find(panel, "effectsValue");
+            check(music.getText().equals("60%") && effects.getText().equals("80%"), "initial volume");
+            for (int i = 0; i < 11; i++) { lower.doClick(0); }
+            check(music.getText().equals("0%") && !lower.isEnabled(), "mute lower bound");
+            for (int i = 0; i < 11; i++) { raise.doClick(0); }
+            check(music.getText().equals("100%") && !raise.isEnabled() && effects.getText().equals("80%"),
+                    "full volume upper bound and independent effects level");
+            lower.getActionMap().get("less").actionPerformed(new ActionEvent(lower, 0, "left"));
+            check(music.getText().equals("90%"), "keyboard adjusts the same control");
+            for (var size : List.of(new java.awt.Dimension(1120, 672), new java.awt.Dimension(960, 540))) {
+                panel.setSize(size); layout(panel);
+                check(music.getWidth() >= music.getFontMetrics(music.getFont()).stringWidth("100%")
+                        && lower.getX() + lower.getWidth() <= music.getX()
+                        && music.getX() + music.getWidth() <= raise.getX(), "percent and arrows fit at " + size);
+            }
+            return null;
+        });
     }
 
     private static void openingTitle() throws Exception {
