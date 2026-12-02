@@ -138,9 +138,18 @@ public final class RoomClientAcceptanceTest {
                             && ((JLabel) find(b.panel, "shellOption")).getText().equals("기본")
                             && find(b.panel, "crownPreview") == null && find(b.panel, "hoodieMint") == null),
                             "the wardrobe has two selectors and no direct item or crown buttons");
+                    b.click("shopBack");
+                    b.click("settings");
+                    checkTopLeftVersion(b, "settingsVersion");
+                    checkButtonHighlight(componentImage(b, "achievementsTab"), 0xffeed2ac);
                     b.click("achievementsTab");
-                    check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10회")
-                            && ((JLabel) find(b.panel, "goal-TEAM_ROOMS")).getText().equals("0 / 15회")), "team achievement rows are visible");
+                    checkTopLeftVersion(b, "achievementsVersion");
+                    check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10마리")
+                            && ((JLabel) find(b.panel, "goal-TEAM_ROOMS")).getText().equals("0 / 15회")
+                            && ((JLabel) find(b.panel, "goal-PERSONAL_KILLS")).getText().equals("0 / 25마리")
+                            && ((JLabel) find(b.panel, "goal-STAGE_ENTRIES")).getText().equals("0 / 5회")
+                            && ((JLabel) find(b.panel, "goal-FINAL_CLEAR")).getText().equals("0 / 1회")),
+                            "the Settings achievement page contains all of the account counts");
                     check(edt(() -> !button(b, "reward-GOLDEN_PAPER").isEnabled() && !button(b, "reward-VIOLET_AURA").isEnabled()
                             && !button(b, "reward-STAR_STEPS").isEnabled()), "unearned rewards are locked");
                     var undecorated = componentImage(b, "rewardPreview");
@@ -150,7 +159,10 @@ public final class RoomClientAcceptanceTest {
                             "preview paints even a locked crown");
                     check(!b.view().costumes().equipped().crown(), "preview does not equip the crown");
                     capture(b, output.resolve("achievement-preview.png"));
-                    b.click("wardrobeTab");
+                    b.click("achievementsBack");
+                    edt(() -> { b.checkVisible(button(b, "settingsDisconnect"), "settingsDisconnect"); return null; });
+                    b.click("settingsBack");
+                    b.click("shop");
                     edt(() -> { costumeKey(b, KeyEvent.VK_LEFT); return null; });
                     await("left wraps from basic to yellow", () -> previewDescription(b).startsWith("노란색"));
                     edt(() -> {
@@ -173,7 +185,6 @@ public final class RoomClientAcceptanceTest {
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
                     check(!b.view().costumes().equipped().greenShell(), "shell preview does not equip it");
-                    checkButtonHighlight(componentImage(b, "achievementsTab"), 0xffeed2ac);
                     checkButtonHighlight(componentImage(b, "shellNext"), 0xffeed2ac);
                     checkButtonHighlight(componentImage(b, "applyStyle"), 0xffb36970);
                     Path preview = output.resolve("costume-shop.png");
@@ -195,23 +206,27 @@ public final class RoomClientAcceptanceTest {
                     b.click("settingsBack");
                 }
                 if (client == a) {
-                    a.click("shop");
-                    await("wardrobe loads", () -> !a.view().busy());
+                    a.click("settings");
                     a.click("achievementsTab");
                     for (var item : List.of(MatchStore.Item.CROWN, MatchStore.Item.GOLDEN_PAPER, MatchStore.Item.VIOLET_AURA,
                             MatchStore.Item.STAR_STEPS)) {
                         a.click("reward-" + item.name());
                         await("achievement item equips " + item, () -> !a.view().busy() && a.view().costumes().wears(item));
                     }
-                    a.click("wardrobeTab");
+                    a.click("achievementsBack");
+                    a.click("settingsBack");
+                    a.click("shop");
                     edt(() -> { costumeKey(a, KeyEvent.VK_DOWN); costumeKey(a, KeyEvent.VK_LEFT); return null; });
                     await("shell part cycles to wood", () -> previewDescription(a).contains("나무 등딱지"));
                     a.click("applyStyle");
                     await("wooden shell unlocks after 25 personal kills",
                             () -> !a.view().busy() && a.view().costumes().wears(MatchStore.Item.WOODEN_SHELL));
+                    a.click("shopBack");
+                    a.click("settings");
                     a.click("achievementsTab");
                     capture(a, output.resolve("achievement-rewards.png"));
                     a.click("achievementsBack");
+                    a.click("settingsBack");
                 }
                 client.click("startJoin");
                 if (client == b) {
