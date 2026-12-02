@@ -197,7 +197,9 @@ final class MvpArenaRenderer {
                 && world.players().stream().anyMatch(p -> p.potions() >= 0)) {
             paintPotionStand(g, room.centerX(), room.centerY());
         }
-        if (dungeon != null && dungeon.stageExitOpen(world.phase())) { paintStageExit(g, room, world.stageId()); }
+        if (dungeon != null && (dungeon.stageExitOpen(world.phase()) || bossRoom && world.phase() == GameSnapshot.Phase.TRANSITION)) {
+            paintStageExit(g, room, world.stageId());
+        }
         for (var monster : world.monsters()) {
             if (monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)) { paintBossGround(g, monster, room); }
         }
@@ -248,7 +250,6 @@ final class MvpArenaRenderer {
         paintBossHealth(g, world, room);
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
             switch (world.phase()) {
-                case TRANSITION -> overlay(g, room, "스테이지 완료", "잠시 후 다음 스테이지로 이동합니다.");
                 case CLEARED -> overlay(g, room, "과제 제출 완료", "모든 스테이지를 클리어했습니다.");
                 case FAILED -> overlay(g, room, "과제에 파묻혔습니다", "다시 준비하고 도전하세요.");
                 case ABORTED -> overlay(g, room, "경기 종료", "플레이어 이탈 또는 연결 종료로 취소되었습니다.");
