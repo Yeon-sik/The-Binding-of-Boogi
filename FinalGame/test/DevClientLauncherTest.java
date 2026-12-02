@@ -17,9 +17,21 @@ public final class DevClientLauncherTest {
 
     private DevClientLauncherTest() {}
 
+    private static void packagedSounds() throws Exception {
+        var mixer = new ClientAudio.Mixer();
+        byte[] block = new byte[ClientAudio.FRAMES * 4];
+        for (var cue : MvpSound.values()) {
+            mixer.render(1 << cue.ordinal(), block);
+            check(!java.util.Arrays.equals(block, new byte[block.length]), "audible packaged effect " + cue);
+            for (int i = 0; i < 75; i++) { mixer.render(0, block); }
+            check(java.util.Arrays.equals(block, new byte[block.length]), "one-shot effect ends " + cue);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         Path bundled = Path.of(args[0]).toAbsolutePath();
         Path cache = Path.of(args[1]);
+        packagedSounds();
         SwingUtilities.invokeAndWait(() -> new RoomClientPanel("127.0.0.1", 5000, "", new MvpGameScreen()));
         if (DevClientLauncherTest.class.getClassLoader().getResource("GameServer.class") != null) {
             throw new AssertionError("Server code is present on the packaged client classpath");
