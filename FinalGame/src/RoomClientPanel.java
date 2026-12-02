@@ -504,6 +504,7 @@ public final class RoomClientPanel extends JPanel {
             recentAuth = null;
         }
         activePage = page;
+        audio.music(page == Page.GAME ? ClientAudio.Track.DUNGEON : ClientAudio.Track.LOBBY);
         pages.show(content, page.name());
         updateAnimation();
         if (current != null) {
