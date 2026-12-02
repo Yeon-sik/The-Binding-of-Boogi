@@ -41,6 +41,9 @@ public interface GameScreen {
 
     default void showMatchGold(long gold) { }
 
+    /** 서버 왕복 지연 시간(ms). 측정값이 없으면 -1을 전달한다. */
+    default void showPing(long millis) { }
+
     /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
     default void showChat(String playerId, String text) { }
 

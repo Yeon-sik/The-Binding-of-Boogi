@@ -20,8 +20,10 @@ import javax.swing.SwingUtilities;
 
 public class GameClient implements AutoCloseable { // 서버 연결과 송수신을 관리하는 클라이언트
     static final String APP_VERSION = "0.2.0";
+    private static final long PING_SAMPLE_MAX_AGE = TimeUnit.SECONDS.toNanos(15);
 
     private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호
+    private record PingSample(long millis, long receivedAt) { }
 
     private volatile Socket transport; // TLS 내부 잠금을 기다리지 않고 닫을 원본 TCP 연결
     private volatile SSLSocket socket; // 서버 인증과 암호화 통신에 사용할 소켓
@@ -32,12 +34,14 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     private final Consumer<String> onMessage; // 수신 메시지를 화면·콘솔에 전달하는 콜백
     private final Consumer<String> onClosed; // 연결 종료 사유를 전달하는 콜백
     private final BlockingQueue<Outbound> outgoing = new ArrayBlockingQueue<>(256); // 순서대로 보낼 메시지 대기열
+    private final BlockingQueue<Long> pendingPings = new ArrayBlockingQueue<>(16); // PONG은 요청 순서대로 도착한다.
     private final AtomicBoolean closed = new AtomicBoolean(); // 중복 종료를 막는 연결 종료 여부
     private final AtomicBoolean started = new AtomicBoolean(); // 같은 클라이언트 객체의 중복 접속 방지
     private final AtomicBoolean tlsCleanupStarted = new AtomicBoolean(); // TLS 후속 정리 작업의 중복 실행 방지
     private final CountDownLatch finished = new CountDownLatch(1); // 콘솔 main의 연결 종료 대기 신호
     private volatile boolean connected; // 서버 접속 완료 여부
     private volatile Thread sender; // 소켓 쓰기를 전담하는 송신 Thread
+    private volatile PingSample latestPing;
     private final GameSession session = new GameSession(); // 화면 전달 전 원장과 스냅샷 검증
 
     public GameClient(String host, int port, String expectedFingerprint,
@@ -156,10 +160,13 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     }
 
     private void writeMessages(BufferedWriter out) { // 송신 Thread에서 메시지 전송과 출력 종료 처리
+        boolean measurePing = RoomCodec.supports(protocolVersion);
         try {
             while (isRunning()) {
                 Outbound message = outgoing.poll(GameProtocol.HEARTBEAT_INTERVAL_MS, TimeUnit.MILLISECONDS); // 대기 중인 요청 또는 연결 확인 시점
-                out.write(message == null ? "PING" : message.text() == null ? "bye" : message.text());
+                String frame = message == null ? "PING" : message.text() == null ? "bye" : message.text();
+                if (measurePing && frame.equals("PING") && !pendingPings.offer(System.nanoTime())) { continue; }
+                out.write(frame);
                 out.write("\n");
                 out.flush();
                 if (message != null && message.text() == null) {
@@ -175,7 +182,21 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         return connected && !closed.get();
     }
 
+    long pingMillis() {
+        PingSample sample = latestPing;
+        if (sample == null || !isRunning() || System.nanoTime() - sample.receivedAt() >= PING_SAMPLE_MAX_AGE) { return -1; }
+        return sample.millis();
+    }
+
     void receive(String message) { // 무결성 검증을 통과한 메시지만 화면·콘솔에 전달
+        if (message.equals("PONG")) {
+            Long sentAt = pendingPings.poll();
+            if (sentAt != null) {
+                long now = System.nanoTime();
+                latestPing = new PingSample(TimeUnit.NANOSECONDS.toMillis(now - sentAt), now);
+            }
+            return;
+        }
         try {
             if (protocolVersion.equals(GameProtocol.VERSION)) { session.receive(message); }
             else { RoomCodec.checkedFrame(message); } // 타입·원장 검증은 RoomClientSession이 담당한다.

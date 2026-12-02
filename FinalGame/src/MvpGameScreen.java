@@ -53,6 +53,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JPanel roomActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final Arena canvas = new Arena();
     private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
+    private final JLabel pingLabel = label("pingLabel", "");
     private final JLabel stageLabel = label("stageLabel", "STAGE —");
     private final JLabel matchGoldLabel = label("matchGoldLabel", "경기 골드 0");
     private final JLabel potionLabel = label("potionLabel", "포션 0");
@@ -110,8 +111,13 @@ public final class MvpGameScreen implements GameScreen {
         title.setFont(sprites.font(18));
         selfLabel.setFont(sprites.font(12));
         selfLabel.setForeground(new Color(72, 222, 190));
+        pingLabel.setFont(sprites.font(12));
+        pingLabel.setForeground(MUTED);
+        pingLabel.setToolTipText("서버 왕복 지연 시간");
+        pingLabel.setVisible(false);
         roomActions.setOpaque(false);
         roomActions.add(selfLabel);
+        roomActions.add(pingLabel);
         JPanel status = new JPanel(new java.awt.GridBagLayout());
         status.setOpaque(false);
         potionLabel.setVisible(false);
@@ -186,7 +192,7 @@ public final class MvpGameScreen implements GameScreen {
 
     @Override public boolean placeRoomAction(JComponent action) {
         action.setPreferredSize(new Dimension(action.getPreferredSize().width, 30));
-        roomActions.add(action);
+        roomActions.add(action, roomActions.getComponentZOrder(pingLabel));
         return true;
     }
 
@@ -329,6 +335,12 @@ public final class MvpGameScreen implements GameScreen {
         matchGoldLabel.setText("경기 골드 " + gold);
     }
 
+    @Override public void showPing(long millis) {
+        requireEdt();
+        pingLabel.setText(millis < 0 ? "(-- ms)" : "(" + millis + " ms)");
+        pingLabel.setVisible(true);
+    }
+
     private void submitChat() {
         String text = chatInput.getText().strip();
         if (text.isEmpty() || chatSender != null && chatSender.test(text)) {
@@ -361,6 +373,7 @@ public final class MvpGameScreen implements GameScreen {
         clearInput(true);
         timer.stop();
         showMatchGold(0);
+        pingLabel.setVisible(false);
         self = null; roomId = null; input = null; lobby = null;
         chatSender = null;
         chatHistory.clear();

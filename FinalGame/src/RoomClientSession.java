@@ -14,6 +14,8 @@ import javax.swing.Timer;
 
 /** 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
 final class RoomClientSession {
+    private static final long PING_INTERVAL_NANOS = 5_000_000_000L;
+
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
@@ -22,7 +24,7 @@ final class RoomClientSession {
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
             LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes,
             boolean wardrobe, RoomCodec.WardrobeFormat wardrobeFormat, Map<String, PlayerOutfit> outfits,
-            MatchStore.Achievements achievements, boolean teamStats, long matchGold) {
+            MatchStore.Achievements achievements, boolean teamStats, long matchGold, long pingMillis) {
         boolean styles() { return wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY; }
     }
 
@@ -34,6 +36,7 @@ final class RoomClientSession {
     private int generation;
     private long requestId;
     private long lastPing;
+    private long pingMillis = -1;
     private boolean welcomed;
     private Stage stage = Stage.DISCONNECTED;
     private Pending pending;
@@ -69,7 +72,7 @@ final class RoomClientSession {
         requireEdt();
         return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
                 rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, wardrobeFormat,
-                outfits, achievements, teamStats, matchGold);
+                outfits, achievements, teamStats, matchGold, pingMillis);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -110,6 +113,7 @@ final class RoomClientSession {
         pending = null;
         welcomed = false;
         requestId = 0;
+        pingMillis = -1;
         username = "";
         costumes = null;
         achievements = null;
@@ -495,11 +499,17 @@ final class RoomClientSession {
         if (pending != null && now - pending.started() > 10_000_000_000L) {
             error = true;
             disconnect("서버 응답이 늦어 연결을 종료했습니다. 다시 연결하세요.");
-        } else if (client != null) {
-            if (now - lastPing >= 5_000_000_000L) {
-                lastPing = now;
-                if (!client.send("PING")) { disconnect("서버 연결이 종료되었습니다. 다시 연결하세요."); return; }
-            }
+            return;
+        }
+        if (client == null) { return; }
+        if (now - lastPing >= PING_INTERVAL_NANOS) {
+            lastPing = now;
+            if (!client.send("PING")) { disconnect("서버 연결이 종료되었습니다. 다시 연결하세요."); return; }
+        }
+        long measured = client.pingMillis();
+        if (pingMillis != measured) {
+            pingMillis = measured;
+            changed();
         }
     }
 
@@ -571,7 +581,7 @@ final class RoomClientSession {
                             if (!welcomed) { throw invalid(); }
                             stage = Stage.AUTH;
                             message = "로그인하거나 새 계정을 만드세요.";
-                            lastPing = System.nanoTime();
+                            lastPing = System.nanoTime() - PING_INTERVAL_NANOS;
                             maintenance.start();
                             changed();
                         } else {
