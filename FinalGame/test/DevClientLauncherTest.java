@@ -59,8 +59,14 @@ public final class DevClientLauncherTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[0].equals("--live-update")) {
+            var build = new DevClientLauncher.GitHubBuilds(Path.of(args[1])).latest();
+            System.out.println(build.runId() + "\t" + build.commit());
+            return;
+        }
         Path bundled = Path.of(args[0]).toAbsolutePath();
         Path cache = Path.of(args[1]);
+        latestBuildLookup();
         packagedSounds();
         SwingUtilities.invokeAndWait(() -> new RoomClientPanel("127.0.0.1", 5000, "", new MvpGameScreen()));
         if (DevClientLauncherTest.class.getClassLoader().getResource("GameServer.class") != null) {
@@ -119,6 +125,27 @@ public final class DevClientLauncherTest {
                 && DevClientLauncher.githubError(1, "dial tcp: no such host").contains("네트워크"), "specific GitHub errors");
         SwingUtilities.invokeAndWait(() -> checkScreen(cache));
         System.out.println("PASS: startup stages, Korean errors, screen, client JAR, cache reuse, checksum rejection, offline fallback and repair");
+    }
+
+    private static void latestBuildLookup() throws Exception {
+        var calls = new ArrayList<String>();
+        var recent = DevClientLauncher.latestBuild(parameters -> {
+            calls.add(parameters);
+            return "42\t" + SECOND + "\n";
+        });
+        check(calls.equals(List.of("per_page=100")) && recent.equals(new DevClientLauncher.Build("42", SECOND)),
+                "a recent successful publication wins without querying the stale server filter");
+        calls.clear();
+        var older = DevClientLauncher.latestBuild(parameters -> {
+            calls.add(parameters);
+            return calls.size() == 1 ? "" : "3\t" + FIRST;
+        });
+        check(calls.equals(List.of("per_page=100", "branch=main&event=push&status=success&per_page=1"))
+                && older.equals(new DevClientLauncher.Build("3", FIRST)), "look beyond a page full of unrelated runs");
+        try {
+            DevClientLauncher.latestBuild(parameters -> "");
+            throw new AssertionError("a missing successful main push must not select another build");
+        } catch (IOException expected) { check(expected.getMessage().contains("main"), "identify the missing main build"); }
     }
 
     private static void checkScreen(Path output) {
