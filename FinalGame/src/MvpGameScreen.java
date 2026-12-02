@@ -67,10 +67,12 @@ public final class MvpGameScreen implements GameScreen {
     private final Footer footer = new Footer();
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
+    private final MvpStageDescent descent = new MvpStageDescent();
     private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
     private boolean paintedVignette;
     private final MvpSprites sprites;
     private final java.awt.Font damageFont;
+    private final java.awt.Font descentFont;
     private final MvpArenaRenderer renderer;
     private final LinkedHashSet<Integer> held = new LinkedHashSet<>();
     private final LongSupplier clock;
@@ -101,6 +103,7 @@ public final class MvpGameScreen implements GameScreen {
         this.animate = animate;
         this.sprites = Objects.requireNonNull(sprites);
         damageFont = sprites.font(16);
+        descentFont = sprites.font(25);
         renderer = new MvpArenaRenderer(sprites);
         root.setName("mvpGameScreen");
         root.setBackground(BACKGROUND);
@@ -265,6 +268,8 @@ public final class MvpGameScreen implements GameScreen {
                 && nextDungeon.currentRoom().kind() == DungeonLayout.Kind.BOSS
                 && nextDungeon.currentRoom().cleared() && !dungeon.currentRoom().cleared()
                 && next.game().monsters().isEmpty();
+        descent.accept(latest != null && latest.matchId().equals(next.matchId()) ? latest.game() : null,
+                next.game(), self, now);
         if (roomChanged || latest.game().phase() != next.game().phase()) {
             clearInput(false);
             closeMap();
@@ -397,7 +402,7 @@ public final class MvpGameScreen implements GameScreen {
     private void clearGame() {
         clearInput(false);
         closeMap();
-        latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset();
+        latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); descent.reset();
     }
 
     private void bindKeys() {
@@ -737,6 +742,7 @@ public final class MvpGameScreen implements GameScreen {
                 g.scale(scale, scale);
                 renderer.paint(g, world, self, now, dungeon);
                 if (!expandedMap && world != null) { damage.paintNumbers(g, damageFont, world, now); }
+                descent.paint(g, -margin, -headroom, displayWidth, displayHeight, descentFont, now);
             } finally { g.dispose(); }
         }
     }

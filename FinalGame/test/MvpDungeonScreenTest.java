@@ -25,6 +25,7 @@ public final class MvpDungeonScreenTest {
         Path artifacts = Files.createTempDirectory(Files.createDirectories(Path.of("build/mvp-dungeon-screen")), "screens-");
         SwingUtilities.invokeAndWait(() -> {
             roomBoundary();
+            floorSnapshotGaps();
             explore(artifacts);
             authoredRoom(artifacts);
             potionShop(artifacts);
@@ -175,9 +176,27 @@ public final class MvpDungeonScreenTest {
                 "The player can leave and return to the empty boss room");
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
-        for (int i = 0; i < 40; i++) { clock.addAndGet(50_000_000L); screen.pulse(); local.step(); }
+        BufferedImage door = save(screen, artifacts.resolve("descent-00.png"));
+        for (int i = 1; i <= 40; i++) {
+            clock.addAndGet(50_000_000L); screen.pulse(); local.step();
+            if (i == 7) { save(screen, artifacts.resolve("descent-07.png")); }
+            if (i == 24) {
+                BufferedImage stairs = save(screen, artifacts.resolve("descent-24.png"));
+                check(different(door, stairs, 350, 190, 450, 280) > 80000, "Stairwell replaces the play area");
+                check(different(door, stairs, 0, 0, 960, 54) == 0 && different(door, stairs, 0, 650, 960, 30) == 0,
+                        "HUD and controls keep their exact pixels during the descent");
+                check(different(door, stairs, 16, 87, 168, 58) == 0, "The minimap paper and floor label remain visible");
+                clock.addAndGet(1_100_000_000L); screen.pulse();
+                BufferedImage delayed = save(screen, artifacts.resolve("descent-late.png"));
+                check(different(stairs, delayed, 350, 260, 450, 220) > 6000, "Steps keep moving while the next snapshot is late");
+            }
+        }
         check(local.snapshot().stageId() == 2 && local.dungeon().currentRoomId().equals("FIGHT_1"), "Stage two starts on the same fixed map");
         check(screen.resultAnimationMillisRemaining() == 0, "Stage two discards the previous boss animation");
+        save(screen, artifacts.resolve("descent-arrival.png"));
+        clock.addAndGet(200_000_000L); screen.pulse();
+        save(screen, artifacts.resolve("descent-reveal.png"));
+        clock.addAndGet(MvpStageDescent.OPEN_NANOS); screen.pulse();
         save(screen, artifacts.resolve("stage2.png"));
         fight(screen, local, clock);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
@@ -199,6 +218,28 @@ public final class MvpDungeonScreenTest {
                 "Restart discards the old visited and cleared map");
         screen.leaveRoom();
         System.out.println("PASS actual local keyboard exploration, branch revisit, VS Code bosses and two-stage completion");
+    }
+
+    private static void floorSnapshotGaps() {
+        var descent = new MvpStageDescent();
+        var first = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, List.of(), List.of(), List.of());
+        var second = new GameSnapshot(42, GameSnapshot.Phase.RUNNING, 2, List.of(), List.of(), List.of());
+        var aborted = new GameSnapshot(43, GameSnapshot.Phase.ABORTED, 2, List.of(), List.of(), List.of());
+        descent.accept(null, first, "P1", 0);
+        check(!drawsDescent(descent, 0), "An initial snapshot opens directly on the room");
+        descent.accept(first, second, "P1", 1000);
+        check(drawsDescent(descent, 1000), "A missed TRANSITION snapshot still reveals the new floor");
+        check(!drawsDescent(descent, 1000 + MvpStageDescent.OPEN_NANOS), "The reveal finishes on its own clock");
+        descent.accept(first, second, "P1", 2000);
+        descent.accept(second, aborted, "P1", 2001);
+        check(!drawsDescent(descent, 2001), "Disconnect immediately releases the play area for the result");
+    }
+
+    private static boolean drawsDescent(MvpStageDescent descent, long now) {
+        BufferedImage image = new BufferedImage(240, 144, BufferedImage.TYPE_INT_ARGB);
+        Graphics2D g = image.createGraphics();
+        try { descent.paint(g, 0, 0, 240, 144, g.getFont(), now); } finally { g.dispose(); }
+        return (image.getRGB(0, 0) >>> 24) != 0;
     }
 
     private static void useExit(MvpGameScreen screen, MvpLocalPreview.Session local, AtomicLong clock) {
@@ -268,13 +309,24 @@ public final class MvpDungeonScreenTest {
                 room.exits(), room.template())).toList(), List.of());
     }
 
-    private static void save(MvpGameScreen screen, Path file) {
+    private static BufferedImage save(MvpGameScreen screen, Path file) {
         JComponent root = screen.component(); root.setSize(960, 680); layout(root);
         BufferedImage image = new BufferedImage(960, 680, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = image.createGraphics();
         try { root.printAll(g); } finally { g.dispose(); }
         try { ImageIO.write(image, "png", file.toFile()); }
         catch (java.io.IOException error) { throw new AssertionError(error); }
+        return image;
+    }
+
+    private static int different(BufferedImage first, BufferedImage second, int x, int y, int width, int height) {
+        int changed = 0;
+        for (int row = y; row < y + height; row++) {
+            for (int col = x; col < x + width; col++) {
+                if (first.getRGB(col, row) != second.getRGB(col, row)) { changed++; }
+            }
+        }
+        return changed;
     }
 
     private static void layout(Container parent) {
