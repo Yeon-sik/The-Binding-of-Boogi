@@ -15,6 +15,9 @@ public interface GameScreen {
     /** 게임 HUD에 방 나가기 버튼을 둘 공간이 있으면 배치한다. */
     default boolean placeRoomAction(JComponent action) { return false; }
 
+    /** 로컬 표시 설정. 전투 규칙과 서버 입력에는 영향을 주지 않는다. */
+    default void showHitboxes(boolean enabled) { }
+
     /** 방 참가 직후 한 번. selfPlayerId로 자기 캐릭터를 구분한다. */
     void enterRoom(String selfPlayerId, GameInputSink input);
 
