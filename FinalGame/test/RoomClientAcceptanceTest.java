@@ -293,9 +293,10 @@ public final class RoomClientAcceptanceTest {
                     "both clients retain the two accounts' equipped slots in game");
             for (UiClient client : List.of(a, b)) {
                 edt(() -> {
-                    JLabel label = (JLabel) find(client.panel, "dungeonLabel");
-                    client.checkVisible(label, "dungeonLabel");
-                    check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
+                    var arena = (JComponent) find(client.panel, "gameArena");
+                    client.checkVisible(arena, "gameArena");
+                    check("시작방 · 문 열림".equals(arena.getAccessibleContext().getAccessibleDescription())
+                            && find(client.panel, "dungeonLabel") == null, "room status belongs only to the field");
                     JLabel ping = (JLabel) find(client.panel, "pingLabel");
                     client.checkVisible(ping, "pingLabel");
                     check(ping.getText().equals("(" + client.view().pingMillis() + " ms)"), "HUD shows the measured ping in ms");
@@ -512,7 +513,7 @@ public final class RoomClientAcceptanceTest {
                 check(input.getText().isEmpty(), "queued chat clears the compose field");
                 return null;
             });
-            List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 7), sent.size()));
+            List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 4), sent.size()));
             await("both peers show the latest messages in server order",
                     () -> displayedChat(a).equals(expected) && displayedChat(b).equals(expected));
         }
