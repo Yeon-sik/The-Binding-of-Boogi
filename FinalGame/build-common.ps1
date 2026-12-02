@@ -131,7 +131,8 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
     $sources += $ExtraSources
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
-    # Copy the runtime art and font into the classpath for source and packaged runs.
+    # Copy runtime resources into the classpath for source and packaged runs.
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets/audio') -Destination (New-Item -ItemType Directory -Force -Path (Join-Path $OutputPath 'assets')).FullName -Recurse -Force
     $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
     $spriteFolders = @('movement', 'costumes', 'attack-v1/bodies', 'attack-v1/arms-front',
         'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/hansung-nyang-spit-v1',

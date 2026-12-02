@@ -5,6 +5,7 @@ import java.awt.Graphics2D;
 import java.awt.image.BufferedImage;
 import java.util.ArrayList;
 import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
 
 /** 체력 변화는 서버 상태를 수신할 때 한 번 기록하고, 효과는 화면 시계로 재생한다. */
 final class MvpDamageFeedback {
@@ -20,19 +21,24 @@ final class MvpDamageFeedback {
     MvpDamageFeedback(BooleanSupplier right) { this.right = right; }
     void reset() { hits.clear(); vignetteEnd = 0; }
 
-    void accept(GameSnapshot before, GameSnapshot after, String self, long now) {
+    void accept(GameSnapshot before, GameSnapshot after, String self, long now, Consumer<MvpSound> sound) {
         hits.removeIf(hit -> now - hit.time() >= NUMBER_NS);
         if (before == null || before.phase() != GameSnapshot.Phase.RUNNING || after.phase() == GameSnapshot.Phase.ABORTED) { return; }
         for (var player : after.players()) {
             var prior = before.players().stream().filter(p -> p.playerId().equals(player.playerId())).findFirst().orElse(null);
             if (prior == null || prior.hp() <= player.hp()) { continue; }
             hit(player.playerId(), prior.hp() - player.hp(), playerAnchor(player), 0, 34, now);
-            if (player.playerId().equals(self)) { vignetteEnd = now + VIGNETTE_NS; }
+            if (player.playerId().equals(self)) {
+                vignetteEnd = now + VIGNETTE_NS;
+                sound.accept(MvpSound.HURT);
+            }
         }
+        boolean monsterHit = false;
         for (var prior : before.monsters()) {
             var target = after.monsters().stream().filter(m -> m.entityId().equals(prior.entityId())).findFirst().orElse(null);
             int lost = prior.hp() - (target == null ? 0 : target.hp());
             if (lost <= 0) { continue; }
+            monsterHit = true;
             var position = target == null ? prior : target;
             var impact = new Anchor(position.x(), position.y());
             int gap = MvpVscodeBossAttack.KIND_ID.equals(prior.kindId()) ? 54 : 34;
@@ -44,6 +50,7 @@ final class MvpDamageFeedback {
                 lost -= amount;
             }
         }
+        if (monsterHit) { sound.accept(MvpSound.HIT); }
     }
 
     private void hit(String target, int damage, Anchor impact, int lift, int gap, long now) {

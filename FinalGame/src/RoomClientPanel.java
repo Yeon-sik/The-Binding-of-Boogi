@@ -59,6 +59,7 @@ public final class RoomClientPanel extends JPanel {
 
     private final transient RoomClientSession session;
     private final transient GameScreen gameScreen;
+    private final transient ClientAudio audio;
     private final String fingerprint;
     private final CardLayout pages = new CardLayout();
     private final JPanel content = new JPanel(pages);
@@ -133,7 +134,12 @@ public final class RoomClientPanel extends JPanel {
     }
 
     RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version) {
+        this(host, port, fingerprint, gameScreen, version, new ClientAudio());
+    }
+
+    RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen, String version, ClientAudio audio) {
         super(new BorderLayout());
+        this.audio = audio;
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
         selfSlot = new MemberSlot("나", "selfSlot", gameScreen);
@@ -196,16 +202,16 @@ public final class RoomClientPanel extends JPanel {
         exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
         hostField.addActionListener(event -> portField.requestFocusInWindow());
-        portField.addActionListener(event -> connect());
+        portField.addActionListener(event -> connectButton.doClick(0));
         disconnectButton.addActionListener(event -> disconnect());
         settingsDisconnect.addActionListener(event -> disconnect());
         loginButton.addActionListener(event -> authenticate(AuthAction.LOGIN));
         signupButton.addActionListener(event -> authenticate(AuthAction.SIGNUP));
         usernameField.addActionListener(event -> passwordField.requestFocusInWindow());
-        passwordField.addActionListener(event -> authenticate(AuthAction.LOGIN));
+        passwordField.addActionListener(event -> loginButton.doClick(0));
         refreshButton.addActionListener(event -> session.refreshRooms());
         createButton.addActionListener(event -> session.createRoom(roomNameField.getText()));
-        roomNameField.addActionListener(event -> session.createRoom(roomNameField.getText()));
+        roomNameField.addActionListener(event -> createButton.doClick(0));
         joinButton.addActionListener(event -> joinSelected());
         readyButton.addActionListener(event -> session.toggleReady());
         leaveButton.addActionListener(event -> session.leaveRoom());
@@ -213,13 +219,13 @@ public final class RoomClientPanel extends JPanel {
         roomTable.getSelectionModel().addListSelectionListener(event -> updateJoinButton());
         roomTable.addMouseListener(new MouseAdapter() {
             @Override public void mouseClicked(MouseEvent event) {
-                if (event.getClickCount() == 2 && roomTable.rowAtPoint(event.getPoint()) >= 0) { joinSelected(); }
+                if (event.getClickCount() == 2 && roomTable.rowAtPoint(event.getPoint()) >= 0) { joinButton.doClick(0); }
             }
         });
         roomTable.getInputMap().put(KeyStroke.getKeyStroke("ENTER"), "join");
         roomTable.getActionMap().put("join", new AbstractAction() {
             private static final long serialVersionUID = 1L;
-            @Override public void actionPerformed(ActionEvent event) { joinSelected(); }
+            @Override public void actionPerformed(ActionEvent event) { joinButton.doClick(0); }
         });
         searchField.getDocument().addDocumentListener(new DocumentListener() {
             @Override public void insertUpdate(DocumentEvent event) { filterRooms(); }
@@ -230,7 +236,7 @@ public final class RoomClientPanel extends JPanel {
         getActionMap().put("refresh", new AbstractAction() {
             private static final long serialVersionUID = 1L;
             @Override public void actionPerformed(ActionEvent event) {
-                if (activePage == Page.ROOMS) { session.refreshRooms(); }
+                if (activePage == Page.ROOMS) { refreshButton.doClick(0); }
             }
         });
         addHierarchyListener(event -> {
@@ -818,7 +824,10 @@ public final class RoomClientPanel extends JPanel {
         (costumePart == CostumePart.HOODIE ? hoodieRow : shellRow).previous.requestFocusInWindow();
     }
 
-    private void cycleCostume(int direction) { cycleCostume(costumePart, direction); }
+    private void cycleCostume(int direction) {
+        var row = costumePart == CostumePart.HOODIE ? hoodieRow : shellRow;
+        (direction < 0 ? row.previous : row.next).doClick(0);
+    }
 
     private void cycleCostume(CostumePart part, int direction) {
         if (activePage != Page.SHOP || current.costumes() == null || !current.wardrobe()) { return; }
@@ -971,8 +980,10 @@ public final class RoomClientPanel extends JPanel {
         return room.members() < 2 && room.phase() == LobbySnapshot.Phase.WAITING;
     }
 
-    private static RoomMenuArt.MenuButton button(String text, String name, boolean primary, RoomMenuArt.Button art) {
-        return new RoomMenuArt.MenuButton(text, name, primary, art);
+    private RoomMenuArt.MenuButton button(String text, String name, boolean primary, RoomMenuArt.Button art) {
+        var button = new RoomMenuArt.MenuButton(text, name, primary, art);
+        button.addActionListener(event -> audio.play(MvpSound.MENU));
+        return button;
     }
 
     private static JLabel label(String text, float size, Color color, int align) {
@@ -1072,7 +1083,7 @@ public final class RoomClientPanel extends JPanel {
         }
     }
 
-    private static final class CostumeRow {
+    private final class CostumeRow {
         final JLabel title;
         final JLabel option = label("", 10, RoomMenuArt.INK, SwingConstants.CENTER);
         final RoomMenuArt.MenuButton previous;

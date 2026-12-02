@@ -1,0 +1,102 @@
+import java.io.BufferedInputStream;
+import java.io.IOException;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
+import java.util.Arrays;
+import java.util.concurrent.atomic.AtomicInteger;
+import javax.sound.sampled.AudioFormat;
+import javax.sound.sampled.AudioSystem;
+import javax.sound.sampled.LineUnavailableException;
+import javax.sound.sampled.SourceDataLine;
+import javax.sound.sampled.UnsupportedAudioFileException;
+
+/** 게임 창 하나의 출력 장치. EDT는 재생할 효과만 표시하고 파일·장치 I/O는 전용 스레드가 맡는다. */
+final class ClientAudio implements AutoCloseable {
+    static final int RATE = 24_000;
+    private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 2, true, false);
+    static final int FRAMES = 240;
+    private final AtomicInteger pending = new AtomicInteger();
+    private volatile boolean closed;
+
+    void start() {
+        var worker = new Thread(this::output, "boogi-audio");
+        worker.setDaemon(true);
+        worker.start();
+    }
+
+    void play(MvpSound effect) {
+        int bit = 1 << effect.ordinal();
+        pending.getAndUpdate(value -> value | bit);
+    }
+
+    @Override public void close() { closed = true; }
+
+    private void output() {
+        try {
+            var mixer = new Mixer();
+            byte[] block = new byte[FRAMES * FORMAT.getFrameSize()];
+            try (SourceDataLine line = AudioSystem.getSourceDataLine(FORMAT)) {
+                line.open(FORMAT, block.length * 4);
+                line.start();
+                while (!closed) {
+                    mixer.render(pending.getAndSet(0), block);
+                    line.write(block, 0, block.length);
+                }
+            }
+        } catch (IOException | UnsupportedAudioFileException | LineUnavailableException
+                | IllegalArgumentException | SecurityException e) {
+            System.err.println("게임 오디오를 시작할 수 없습니다. " + e);
+        }
+    }
+
+    static short[] load(String file) throws IOException, UnsupportedAudioFileException {
+        var resource = ClientAudio.class.getResourceAsStream("/assets/audio/" + file + ".wav");
+        if (resource == null) { throw new IOException("누락된 오디오 파일 " + file); }
+        try (var bytes = new BufferedInputStream(resource); var wav = AudioSystem.getAudioInputStream(bytes)) {
+            if (!FORMAT.matches(wav.getFormat())) { throw new IOException("지원하지 않는 오디오 형식 " + file); }
+            var data = ByteBuffer.wrap(wav.readAllBytes()).order(ByteOrder.LITTLE_ENDIAN).asShortBuffer();
+            short[] samples = new short[data.remaining()];
+            if (samples.length < 2 || samples.length % 2 != 0) { throw new IOException("빈 오디오 파일 " + file); }
+            data.get(samples);
+            return samples;
+        }
+    }
+
+    static final class Mixer {
+        private final MvpSound[] effects = MvpSound.values();
+        private final short[][] clips = new short[effects.length][];
+        private final int[] cursors = new int[effects.length * 2];
+        private final int[] nextVoice = new int[effects.length];
+        private final int[] sum = new int[FRAMES * 2];
+
+        Mixer() throws IOException, UnsupportedAudioFileException {
+            Arrays.fill(cursors, -1);
+            for (var effect : effects) { clips[effect.ordinal()] = load(effect.file); }
+        }
+
+        void render(int requested, byte[] output) {
+            Arrays.fill(sum, 0);
+            for (int effect = 0; effect < effects.length; effect++) {
+                if ((requested & (1 << effect)) != 0) {
+                    cursors[2 * effect + nextVoice[effect]] = 0;
+                    nextVoice[effect] ^= 1;
+                }
+                mixVoice(clips[effect], 2 * effect);
+                mixVoice(clips[effect], 2 * effect + 1);
+            }
+            for (int i = 0; i < sum.length; i++) {
+                int value = Math.clamp(Math.round(sum[i] * 0.80f), Short.MIN_VALUE, Short.MAX_VALUE);
+                output[i * 2] = (byte) value;
+                output[i * 2 + 1] = (byte) (value >> 8);
+            }
+        }
+
+        private void mixVoice(short[] clip, int voice) {
+            int pos = cursors[voice];
+            if (pos < 0) { return; }
+            int count = Math.min(sum.length, clip.length - pos);
+            for (int i = 0; i < count; i++) { sum[i] += clip[pos + i]; }
+            cursors[voice] = pos + count < clip.length ? pos + count : -1;
+        }
+    }
+}

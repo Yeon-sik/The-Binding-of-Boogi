@@ -27,6 +27,7 @@ final class RoomTitleEntry extends JPanel {
     private final transient Timer timer = new Timer(16, event -> advance());
     private final transient KeyEventDispatcher keys = this::handleKey;
     private final JFrame window;
+    private final transient ClientAudio audio = new ClientAudio();
     private RoomClientPanel menu;
     private long opened, moveAt;
     private boolean skipped;
@@ -52,7 +53,8 @@ final class RoomTitleEntry extends JPanel {
             @Override protected void done() {
                 if (isCancelled() || !window.isDisplayable()) { return; }
                 try {
-                    menu = new RoomClientPanel(host, port, fingerprint, new MvpGameScreen(System::nanoTime, true, get()), version);
+                    var screen = new MvpGameScreen(System::nanoTime, true, get(), audio::play);
+                    menu = new RoomClientPanel(host, port, fingerprint, screen, version, audio);
                     menu.showEntryTitle(false);
                     window.add(menu);
                     window.validate();
@@ -72,10 +74,12 @@ final class RoomTitleEntry extends JPanel {
                 KeyboardFocusManager.getCurrentKeyboardFocusManager().addKeyEventDispatcher(keys);
                 requestFocusInWindow();
                 timer.start();
+                audio.start();
                 assets.execute();
             }
             @Override public void windowActivated(WindowEvent e) { if (!isVisible() && menu != null) { menu.focusActiveGame(); } }
             @Override public void windowClosed(WindowEvent e) {
+                audio.close();
                 assets.cancel(true);
                 stop();
                 if (menu != null) { menu.disconnect(); }

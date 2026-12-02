@@ -67,6 +67,7 @@ public final class MvpGameScreen implements GameScreen {
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
     private final MvpStageDescent descent = new MvpStageDescent();
+    private final java.util.function.Consumer<MvpSound> sound;
     private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
     private boolean paintedVignette;
     private final MvpSprites sprites;
@@ -97,7 +98,12 @@ public final class MvpGameScreen implements GameScreen {
     MvpGameScreen(LongSupplier clock, boolean animate) { this(clock, animate, new MvpSprites()); }
 
     MvpGameScreen(LongSupplier clock, boolean animate, MvpSprites sprites) {
+        this(clock, animate, sprites, effect -> { });
+    }
+
+    MvpGameScreen(LongSupplier clock, boolean animate, MvpSprites sprites, java.util.function.Consumer<MvpSound> sound) {
         requireEdt();
+        this.sound = Objects.requireNonNull(sound);
         this.clock = Objects.requireNonNull(clock);
         this.animate = animate;
         this.sprites = Objects.requireNonNull(sprites);
@@ -279,8 +285,15 @@ public final class MvpGameScreen implements GameScreen {
                 renderer.resetForBossClear(now);
             } else if (roomChanged || renderer.bossDefeatMillisRemaining(now) == 0) { renderer.reset(); }
         } else if (bossDefeated) { renderer.resetForBossClear(now); }
+        if (latest != null && latest.matchId().equals(next.matchId()) && latest.game().phase() == GameSnapshot.Phase.RUNNING
+                && (next.game().phase() == GameSnapshot.Phase.TRANSITION || next.game().stageId() > latest.game().stageId())) {
+            sound.accept(MvpSound.STAIRS);
+        }
         if (roomChanged) { damage.reset(); }
-        else { damage.accept(latest.game(), next.game(), self, now); }
+        else {
+            damage.accept(latest.game(), next.game(), self, now, sound);
+            playItemAndShotSounds(latest.game(), next.game());
+        }
         latest = next;
         dungeon = nextDungeon;
         updateControls();
@@ -290,6 +303,25 @@ public final class MvpGameScreen implements GameScreen {
         renderer.accept(next.game(), self, now);
         updateLabels();
         if (!timer.isRunning()) { root.repaint(); }
+    }
+
+    private void playItemAndShotSounds(GameSnapshot before, GameSnapshot after) {
+        if (before.phase() != GameSnapshot.Phase.RUNNING || after.phase() != GameSnapshot.Phase.RUNNING) { return; }
+        var previous = localPlayer();
+        if (previous != null) {
+            for (var player : after.players()) {
+                if (!player.playerId().equals(self)) { continue; }
+                if (player.gold() > previous.gold()) { sound.accept(MvpSound.COIN); }
+                if (player.hp() > previous.hp()) { sound.accept(MvpSound.HEAL); }
+                break;
+            }
+        }
+        for (var bullet : after.bullets()) {
+            if (bullet.ownerId().equals(self) && before.bullets().stream().noneMatch(b -> b.entityId().equals(bullet.entityId()))) {
+                sound.accept(MvpSound.SHOT);
+                break;
+            }
+        }
     }
 
     @Override

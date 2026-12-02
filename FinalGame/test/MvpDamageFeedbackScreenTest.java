@@ -28,11 +28,13 @@ public final class MvpDamageFeedbackScreenTest {
     private static void check(boolean ok, String message) { if (!ok) { throw new AssertionError(message); } }
     public static void main(String[] args) {
         var events = new AtomicInteger();
+        var sounds = new java.util.ArrayList<MvpSound>();
         var damage = new MvpDamageFeedback(() -> events.incrementAndGet() % 2 == 0);
         var full = world(100, 100, 40);
         var other = world(100, 90, 20);
-        damage.accept(null, full, "P1", 0);
-        damage.accept(full, other, "P1", MS);
+        damage.accept(null, full, "P1", 0, sounds::add);
+        damage.accept(full, other, "P1", MS, sounds::add);
+        check(sounds.equals(List.of(MvpSound.HIT)), "monster impact is audible, partner damage does not play local hurt");
         var numbers = paint(damage, MS, false);
         check(events.get()==2 && ink(numbers, 202, 90, 231, 114)>0 && ink(numbers, 463, 90, 489, 114)>0,
                 "teammate and monster damage appear on selected opposite sides");
@@ -44,9 +46,10 @@ public final class MvpDamageFeedbackScreenTest {
         check(ink(movingNumbers, 275, 122, 301, 150)>0 && ink(movingNumbers, 393, 118, 423, 140)>0
                 && ink(movingNumbers, 202, 90, 231, 114)==0, "number anchors follow the positions actually rendered");
         check(damage.vignetteMillis(MS)==0, "other damage never flashes my screen");
-        damage.accept(other, other, "P1", 3*MS);
+        damage.accept(other, other, "P1", 3*MS, sounds::add);
         var hit = world(60, 100, 0);
-        damage.accept(other, hit, "P1", 5*MS);
+        damage.accept(other, hit, "P1", 5*MS, sounds::add);
+        check(sounds.equals(List.of(MvpSound.HIT, MvpSound.HURT, MvpSound.HIT)), "lethal impact and local hurt each play once");
         check(events.get()==4, "local hit and lethal monster hit counted, no healing/duplicate events");
         var corners = paint(damage, 5*MS, true);
         for(int x:new int[]{0,599}) { for(int y:new int[]{0,299}) {
@@ -56,7 +59,7 @@ public final class MvpDamageFeedbackScreenTest {
         check((paint(damage, 205*MS, true).getRGB(0,0)>>>24)<(corners.getRGB(0,0)>>>24), "vignette fades");
         check(ink(paint(damage, 500*MS, false), 45, 73, 86, 96)>0, "numbers rise and outlive vignette");
         check(damage.vignetteMillis(430*MS)==0 && ink(paint(damage, 730*MS, false),0,0,600,300)==0, "effects expire");
-        damage.accept(full, hit, "P1", 900*MS); damage.reset();
+        damage.accept(full, hit, "P1", 900*MS, sounds::add); damage.reset();
         check(events.get()==7, "two simultaneous lethal shots keep separate numbers");
         check(damage.vignetteMillis(900*MS)==0 && ink(paint(damage,900*MS,false),0,0,600,300)==0, "room reset");
         System.out.println("PASS: four-corner damage flash, both sides, lethal damage, healing, duplicate frames, fade and reset");
