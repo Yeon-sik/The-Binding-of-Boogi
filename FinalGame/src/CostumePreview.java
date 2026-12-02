@@ -1,23 +1,28 @@
 import java.awt.Graphics;
 import java.awt.Graphics2D;
+import java.util.Objects;
 import javax.swing.JPanel;
-import javax.swing.SwingUtilities;
 
 /** 치장 화면에서 실제 경기와 같은 앞·뒷면 스프라이트를 표시한다. */
 final class CostumePreview extends JPanel {
     private static final long serialVersionUID = 1L;
+    private static final int WIDTH = 184, HEADROOM = 144, FOOTROOM = 8;
     private final transient GameScreen screen;
-    private transient PlayerOutfit requested;
+    private final RoomMenuArt.MenuButton turn;
     private transient PlayerOutfit shown;
     private String caption = "미리보기";
+    private boolean rear;
 
-    CostumePreview(GameScreen screen) {
+    CostumePreview(GameScreen screen, String name, String turnName) {
         this.screen = screen;
-        setName("costumePreview");
+        setName(name);
         setOpaque(false);
         setVisible(screen != null);
         setFont(RoomMenuArt.FONT.deriveFont(10f));
         getAccessibleContext().setAccessibleName("치장 미리보기");
+        turn = new RoomMenuArt.MenuButton("뒷면 보기", turnName, false, null);
+        turn.setVisible(screen != null);
+        turn.addActionListener(event -> showRear(!rear));
     }
 
     void setCaption(String caption) {
@@ -28,19 +33,28 @@ final class CostumePreview extends JPanel {
     }
 
     void showOutfit(PlayerOutfit outfit) {
-        if (screen == null || outfit.equals(requested)) { return; }
-        requested = outfit;
-        var preparation = screen.prepareOutfit(outfit);
-        if (preparation.isDone()) { showPrepared(outfit); }
-        else { preparation.thenRun(() -> SwingUtilities.invokeLater(() -> showPrepared(outfit))); }
+        if (screen == null || Objects.equals(shown, outfit)) { return; }
+        shown = outfit;
+        updateDescription();
+        repaint();
     }
 
-    private void showPrepared(PlayerOutfit outfit) {
-        if (!outfit.equals(requested)) { return; }
-        shown = outfit;
-        getAccessibleContext().setAccessibleDescription(outfit.hoodie().label + " 상의 · " + outfit.body().shell().label
-                + " · 앞면과 뒷면");
+    void showRear(boolean rear) {
+        if (this.rear == rear) { return; }
+        this.rear = rear;
+        turn.setText(rear ? "앞면 보기" : "뒷면 보기");
+        updateDescription();
         repaint();
+    }
+
+    private void updateDescription() {
+        getAccessibleContext().setAccessibleDescription(shown == null ? null : shown.hoodie().label + " 상의 · "
+                + shown.body().shell().label + (rear ? " · 뒷면" : " · 앞면"));
+    }
+
+    void placeOn(RoomMenuArt.PaperPage page) {
+        page.place(this, BoogiMenuArt.CENTER_X - WIDTH / 2, BoogiMenuArt.FEET_Y - HEADROOM, WIDTH, HEADROOM + FOOTROOM);
+        page.place(turn, BoogiMenuArt.CENTER_X - 38, BoogiMenuArt.FEET_Y + 14, 76, 18);
     }
 
     @Override protected void paintComponent(Graphics graphics) {
@@ -48,16 +62,11 @@ final class CostumePreview extends JPanel {
         if (shown == null) { return; }
         Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
         try {
-            double scale = Math.min(getWidth() / 184.0, getHeight() / 106.0);
-            int feet = (int) Math.round(scale * 87);
-            int front = getWidth() / 4;
-            int back = getWidth() * 3 / 4;
-            screen.paintOutfitPreview(g, shown, false, front, feet, scale * 1.12);
-            screen.paintOutfitPreview(g, shown, true, back, feet, scale * 1.12);
+            double scale = Math.min(getWidth() / (double) WIDTH, getHeight() / (double) (HEADROOM + FOOTROOM));
+            int center = getWidth() / 2;
+            screen.paintOutfitPreview(g, shown, rear, center, (int) Math.round(HEADROOM * scale), BoogiMenuArt.SCALE * scale);
             g.setFont(getFont());
-            caption(g, caption, getWidth() / 2, (int) Math.round(12 * scale));
-            caption(g, "앞면", front, (int) Math.round(102 * scale));
-            caption(g, "뒷면", back, (int) Math.round(102 * scale));
+            caption(g, caption, center, (int) Math.round(13 * scale));
         } finally { g.dispose(); }
     }
 

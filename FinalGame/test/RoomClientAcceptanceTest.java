@@ -16,8 +16,10 @@ import java.util.Map;
 import java.util.Random;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import javax.swing.JButton;
 import javax.swing.JComponent;
@@ -91,8 +93,9 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static void dungeonScreen(Path output) throws Exception {
+        var store = new ShopTestStore();
         var rooms = new RoomService<>(new AuthService(new MemoryUserStore()),
-                MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, new ShopTestStore(), RoomCodec.DUNGEON_VERSION);
+                MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, store, RoomCodec.DUNGEON_VERSION);
         var delayed = edt(DelayedTeammateScreen::new);
         try (Fixture fixture = new Fixture(output.resolve("dungeon"), rooms);
                 UiClient a = new UiClient(fixture, "랜덤 맵 A", false);
@@ -102,13 +105,39 @@ public final class RoomClientAcceptanceTest {
                 String account = client == a ? "dungeon_a" : client == b ? "dungeon_b" : "dungeon_c";
                 client.authenticate(true, account, "test-password-123");
                 await("v8 signup", () -> !client.view().busy() && client.view().message().contains("가입했습니다"));
-                client.authenticate(false, account, "test-password-123");
+                if (client == b) {
+                    var gate = new WardrobeGate();
+                    store.delayWardrobe.set(gate);
+                    try {
+                        b.authenticate(false, account, "test-password-123");
+                        check(gate.read().await(5, TimeUnit.SECONDS), "login has reached the wardrobe read");
+                        check(edt(() -> !button(b, "shop").getParent().isVisible()),
+                                "the main menu stays hidden until it can render with the wardrobe button");
+                    } finally { gate.release().countDown(); }
+                    await("wardrobe and main menu appear together", () -> edt(() ->
+                            button(b, "shop").getParent().isVisible() && button(b, "shop").isVisible() && button(b, "shop").isEnabled()));
+                } else { client.authenticate(false, account, "test-password-123"); }
                 await("v8 login", () -> browser(client));
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
                     checkButtonHighlight(componentImage(b, "shop"), 0xffeed2ac);
-                    b.click("shop");
-                    await("new account wardrobe loads", () -> !b.view().busy());
+                    edt(() -> {
+                        b.press("shop");
+                        check(!b.panel.session().view().busy() && previewDescription(b).endsWith("앞면"),
+                                "opening wardrobe shows the equipped outfit immediately with no additional server query");
+                        return null;
+                    });
+                    checkTopLeftVersion(b, "wardrobeVersion");
+                    checkWardrobeAccount(b, account);
+                    Rectangle front = characterBounds(componentImage(b, "costumePreview"));
+                    b.click("turnCostumePreview");
+                    check(previewDescription(b).endsWith("뒷면"), "the same character turns around");
+                    Rectangle rear = characterBounds(componentImage(b, "costumePreview"));
+                    check(front.height >= 100 && Math.abs(front.height - rear.height) < front.height / 40
+                            && Math.abs(front.getCenterX() - rear.getCenterX()) < front.height / 20.0
+                            && Math.abs(front.getMaxY() - rear.getMaxY()) < front.height / 40.0,
+                            "both directions keep the lobby-size scale, centre and foot anchor");
+                    b.click("turnCostumePreview");
                     check(b.view().achievements().equals(MatchStore.Achievements.EMPTY), "free colour needs no achievements");
                     check(edt(() -> ((JLabel) find(b.panel, "hoodieOption")).getText().equals("기본")
                             && ((JLabel) find(b.panel, "shellOption")).getText().equals("기본")
@@ -129,11 +158,14 @@ public final class RoomClientAcceptanceTest {
                     b.click("wardrobeTab");
                     edt(() -> { costumeKey(b, KeyEvent.VK_LEFT); return null; });
                     await("left wraps from basic to yellow", () -> previewDescription(b).startsWith("노란색"));
-                    b.click("hoodiePrevious");
-                    await("mint preview loads", () -> previewDescription(b).startsWith("민트색"));
+                    edt(() -> {
+                        b.press("hoodiePrevious");
+                        check(previewDescription(b).startsWith("민트색"), "a new style is painted on the same Swing event");
+                        return null;
+                    });
                     check(b.view().costumes().equipped().hoodie() == PlayerOutfit.Hoodie.BASIC,
                             "preview does not change the server outfit");
-                    b.click("applyStyle");
+                    edt(() -> { b.press("applyStyle"); checkWardrobeAccount(b, account); return null; });
                     await("mint applies for a new account", () -> !b.view().busy() && b.view().costumes().equipped().mintHoodie());
                     b.click("hoodiePrevious");
                     b.click("applyStyle");
@@ -313,6 +345,27 @@ public final class RoomClientAcceptanceTest {
             var preview = (JComponent) find(client.panel, "costumePreview");
             return java.util.Objects.toString(preview.getAccessibleContext().getAccessibleDescription(), "");
         });
+    }
+
+    private static void checkWardrobeAccount(UiClient client, String account) throws Exception {
+        edt(() -> {
+            var status = (JTextArea) find(client.panel, "status");
+            client.checkVisible(status, "status");
+            check(status.getText().startsWith(account + " · 로그인됨"), "the wardrobe preserves the login display during requests");
+            return null;
+        });
+    }
+
+    private static Rectangle characterBounds(BufferedImage image) {
+        var bounds = new Rectangle();
+        for (int y = image.getHeight() / 8; y < image.getHeight(); y++) {
+            for (int x = 0; x < image.getWidth(); x++) {
+                if (image.getRGB(x, y) == 0xff000000) { continue; }
+                if (bounds.isEmpty()) { bounds.setBounds(x, y, 1, 1); }
+                else { bounds.add(x + 1, y + 1); }
+            }
+        }
+        return bounds;
     }
 
     private static boolean hasColour(BufferedImage image, int colour) {
@@ -957,14 +1010,27 @@ public final class RoomClientAcceptanceTest {
         @Override public void showGame(VerifiedSnapshot view) { check(SwingUtilities.isEventDispatchThread(), "game EDT"); games++; }
         @Override public void leaveRoom() { check(SwingUtilities.isEventDispatchThread(), "leave EDT"); left++; sink = null; }
     }
+    private record WardrobeGate(CountDownLatch read, CountDownLatch release) {
+        WardrobeGate() { this(new CountDownLatch(1), new CountDownLatch(1)); }
+    }
+
     private static final class ShopTestStore implements MatchStore {
         private final java.util.Map<String, Wardrobe> wardrobes = new java.util.HashMap<>();
+        private final AtomicReference<WardrobeGate> delayWardrobe = new AtomicReference<>();
         private String firstAccount;
         @Override public Achievements achievements(String account) {
             if (firstAccount == null) { firstAccount = account; }
             return firstAccount.equals(account) ? new Achievements(5, 25, 1, 10, 15) : Achievements.EMPTY;
         }
-        @Override public Wardrobe wardrobe(String account) { return wardrobes.getOrDefault(account, Wardrobe.EMPTY); }
+        @Override public Wardrobe wardrobe(String account) {
+            var gate = delayWardrobe.getAndSet(null);
+            if (gate != null) {
+                gate.read().countDown();
+                try { check(gate.release().await(5, TimeUnit.SECONDS), "wardrobe read released by the test"); }
+                catch (InterruptedException e) { Thread.currentThread().interrupt(); throw new AssertionError(e); }
+            }
+            return wardrobes.getOrDefault(account, Wardrobe.EMPTY);
+        }
         @Override public Wardrobe change(String account, Item item, Change change) {
             Wardrobe before = wardrobe(account);
             var owned = new java.util.HashSet<>(before.owned());

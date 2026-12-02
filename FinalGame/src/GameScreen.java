@@ -30,7 +30,7 @@ public interface GameScreen {
     /** 서버가 방 채팅을 활성화한 뒤, 입력한 한 줄을 전송할 수 있게 한다. */
     default void enableChat(Predicate<String> send) { }
 
-    /** 로그인 또는 로비에서 호출한다. 완료되면 해당 외형의 모든 자세를 즉시 그릴 수 있다. */
+    /** 방에서 호출한다. 완료되면 해당 외형의 모든 게임 자세를 즉시 그릴 수 있다. */
     default java.util.concurrent.CompletableFuture<Void> prepareOutfit(PlayerOutfit outfit) {
         return java.util.concurrent.CompletableFuture.completedFuture(null);
     }

@@ -423,8 +423,8 @@ final class RoomMenuArt {
             g.fillRect(0, 0, SCENE_WIDTH, SCENE_HEIGHT);
         }
         LAMP_GLOW.paint(g, lamp.glowOpacity);
+        BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
         if (showBoogi) {
-            BOOGI_SHADOW.paint(g, lamp.shadowOpacity);
             if ((characterPainter == null || !characterPainter.test(g)) && BOOGI != null) { BOOGI.paint(g, gaze); }
         }
         lamp.sprite.paint(g);

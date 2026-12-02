@@ -32,6 +32,7 @@ final class MvpSprites {
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
     private final MvpBoogiSprites playerSprites;
+    private final Map<PlayerOutfit.Body, MvpBoogiSprites.IdlePreview> idlePreviews;
     private final Map<PlayerOutfit.Body, MvpBoogiSprites> outfitFrames = new ConcurrentHashMap<>();
     private final Map<PlayerOutfit.Body, CompletableFuture<Void>> preparations = new HashMap<>();
     private final BufferedImage[] crowns = new BufferedImage[4];
@@ -49,6 +50,12 @@ final class MvpSprites {
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
         playerSprites = composed;
+        Map<PlayerOutfit.Body, MvpBoogiSprites.IdlePreview> previews = Map.of();
+        if (playerSprites != null) {
+            try { previews = playerSprites.idlePreviews(); }
+            catch (IOException e) { logCostumeError(e); }
+        }
+        idlePreviews = previews;
         if (playerSprites != null) {
             for (int i = 0; i < goldenPaper.length; i++) {
                 BufferedImage original = paper(i * 80_000_000L);
@@ -142,6 +149,12 @@ final class MvpSprites {
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
         MvpBoogiSprites prepared = outfitFrames.get(outfit.body());
         return prepared == null ? player(pose) : prepared.frame(pose);
+    }
+
+    BufferedImage preview(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
+        var idle = idlePreviews.get(outfit.body());
+        if (idle == null) { return player(pose, outfit); }
+        return pose.facing() == MvpPlayerAnimation.Facing.UP ? idle.rear() : idle.front();
     }
 
     BufferedImage crown(MvpPlayerAnimation.Facing facing) { return crowns[facing.ordinal()]; }
