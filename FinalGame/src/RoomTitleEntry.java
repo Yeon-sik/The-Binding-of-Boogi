@@ -28,6 +28,7 @@ final class RoomTitleEntry extends JPanel {
     private final transient KeyEventDispatcher keys = this::handleKey;
     private final JFrame window;
     private final transient ClientAudio audio = new ClientAudio();
+    private final transient HitboxOption hitboxes = new HitboxOption();
     private RoomClientPanel menu;
     private long opened, moveAt;
     private boolean skipped;
@@ -49,6 +50,7 @@ final class RoomTitleEntry extends JPanel {
             @Override protected MvpSprites doInBackground() {
                 audio.volume.restore();
                 audio.start();
+                hitboxes.restore();
                 RoomMenuArt.preload();
                 return new MvpSprites();
             }
@@ -56,7 +58,7 @@ final class RoomTitleEntry extends JPanel {
                 if (isCancelled() || !window.isDisplayable()) { return; }
                 try {
                     var screen = new MvpGameScreen(System::nanoTime, true, get(), audio::play);
-                    menu = new RoomClientPanel(host, port, fingerprint, screen, version, audio);
+                    menu = new RoomClientPanel(host, port, fingerprint, screen, version, audio, hitboxes);
                     menu.showEntryTitle(false);
                     window.add(menu);
                     window.validate();

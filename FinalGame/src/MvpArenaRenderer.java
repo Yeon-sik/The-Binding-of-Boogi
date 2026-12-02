@@ -19,6 +19,8 @@ final class MvpArenaRenderer {
     private static final Color LABEL_LIGHT = new Color(236, 232, 207);
     private static final Color SELF = new Color(42, 200, 172);
     private static final Color OTHER = new Color(247, 188, 81);
+    private static final BasicStroke HITBOX_OUTLINE = new BasicStroke(3f);
+    private static final BasicStroke HITBOX_LINE = new BasicStroke(1f);
     private static final Color AURA_HALO = new Color(0x529365d8, true);
     private static final BufferedImage AURA_SPARK = sparkleSprite(0xffb882ef);
     private static final BufferedImage STEP_SPARK = sparkleSprite(0xff65dcd5);
@@ -241,6 +243,33 @@ final class MvpArenaRenderer {
             }
         }
         paintChatBubbles(g, world, room.width(), now);
+    }
+
+    static void paintHitboxes(Graphics2D graphics, GameSnapshot world) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            for (var player : world.players()) {
+                if (player.hp() > 0) {
+                    hitbox(g, player.x(), player.y(), MvpGameRules.PLAYER_SIZE, Color.CYAN);
+                }
+            }
+            for (var monster : world.monsters()) {
+                if (monster.hp() > 0) {
+                    int radius = (int) Math.round(MvpGameRules.monsterHitRadius(monster.kindId()));
+                    hitbox(g, monster.x() - radius, monster.y() - radius, 2 * radius, Color.ORANGE);
+                }
+            }
+        } finally { g.dispose(); }
+    }
+
+    private static void hitbox(Graphics2D g, int left, int top, int size, Color colour) {
+        g.setStroke(HITBOX_OUTLINE);
+        g.setColor(INK);
+        g.drawRect(left, top, size, size);
+        g.setStroke(HITBOX_LINE);
+        g.setColor(colour);
+        g.drawRect(left, top, size, size);
     }
 
     private void paintStageExit(Graphics2D g, MvpRoomGrid.Size room, int stage) {
