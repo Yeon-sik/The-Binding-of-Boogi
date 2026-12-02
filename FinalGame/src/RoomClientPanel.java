@@ -94,8 +94,9 @@ public final class RoomClientPanel extends JPanel {
     private final transient CostumeRow hoodieRow = new CostumeRow("상의", "hoodie");
     private final transient CostumeRow shellRow = new CostumeRow("등딱지", "shell");
     private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", true, null);
+    private final RoomMenuArt.MenuButton shopBack = backButton("shopBack");
     private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", false, null);
-    private final RoomMenuArt.MenuButton wardrobeTab = button("치장", "wardrobeTab", false, null);
+    private final RoomMenuArt.MenuButton achievementsBack = backButton("achievementsBack", Page.SETTINGS);
     private final JLabel[] goalCounts = new JLabel[MatchStore.Goal.values().length];
     private final RoomMenuArt.MenuButton[] goalActions = new RoomMenuArt.MenuButton[MatchStore.Goal.values().length];
     private final RoomMenuArt.MenuButton[] goalPreviews = new RoomMenuArt.MenuButton[MatchStore.Goal.values().length];
@@ -105,7 +106,6 @@ public final class RoomClientPanel extends JPanel {
     private CostumePart costumePart = CostumePart.HOODIE;
     private MatchStore.Item previewedReward;
     private transient java.util.concurrent.CompletableFuture<Void> roomFrames = java.util.concurrent.CompletableFuture.completedFuture(null);
-    private final JLabel achievements = label("", 10, RoomMenuArt.INK, SwingConstants.LEFT);
     private final RoomTableModel roomModel = new RoomTableModel();
     private final JTable roomTable = new RoomTable();
     private final JLabel roomCount = label("", 9, RoomMenuArt.MUTED, SwingConstants.LEFT);
@@ -189,11 +189,9 @@ public final class RoomClientPanel extends JPanel {
             }
         });
         achievementsTab.addActionListener(event -> {
-            draftStyle = null;
             previewedReward = null;
             showPage(Page.ACHIEVEMENTS);
         });
-        wardrobeTab.addActionListener(event -> showPage(Page.SHOP));
         applyStyle.addActionListener(event -> session.selectStyle(draftStyle));
         exit.addActionListener(event -> closeWindow());
         connectButton.addActionListener(event -> connect());
@@ -262,7 +260,6 @@ public final class RoomClientPanel extends JPanel {
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
         page.place(exit, 79, 213, 96, 20);
-        page.place(achievements, 27, 266, 415, 20);
         page.place(shopButton, 446, 265, 85, 23);
         return page;
     }
@@ -275,11 +272,10 @@ public final class RoomClientPanel extends JPanel {
         bindCostumeKey(page, KeyEvent.VK_DOWN, "nextCostumePart", () -> moveCostumePart(1));
         bindCostumeKey(page, KeyEvent.VK_LEFT, "previousCostume", () -> cycleCostume(-1));
         bindCostumeKey(page, KeyEvent.VK_RIGHT, "nextCostume", () -> cycleCostume(1));
-        page.place(title("치장"), 73, 112, 88, 18);
-        page.place(achievementsTab, 169, 112, 52, 17);
+        page.place(title("치장"), 73, 112, 148, 18);
         placeCostumeRow(page, hoodieRow, CostumePart.HOODIE, 150);
         placeCostumeRow(page, shellRow, CostumePart.SHELL, 177);
-        page.place(backButton("shopBack"), 73, 219, 55, 19);
+        page.place(shopBack, 73, 219, 55, 19);
         page.place(applyStyle, 163, 219, 58, 19);
         costumePreview.placeOn(page);
         return page;
@@ -315,8 +311,8 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage achievementsPage() {
         var page = paperPage(RoomMenuArt.Decorations.WARDROBE);
         page.setName("costumeAchievements");
-        page.place(title("업적"), 73, 111, 88, 16);
-        page.place(wardrobeTab, 169, 111, 52, 15);
+        placeVersion(page, "achievementsVersion");
+        page.place(title("업적"), 73, 111, 148, 16);
         for (var goal : MatchStore.Goal.values()) {
             int row = 128 + goal.ordinal() * 18;
             page.place(label(goal.label, 8, RoomMenuArt.INK, SwingConstants.LEFT), 73, row, 73, 9);
@@ -342,7 +338,7 @@ public final class RoomClientPanel extends JPanel {
             goalPreviews[goal.ordinal()] = preview;
             page.place(preview, 181, row + 8, 40, 10);
         }
-        page.place(backButton("achievementsBack"), 73, 221, 55, 18);
+        page.place(achievementsBack, 73, 221, 55, 18);
         rewardPreview.placeOn(page);
         return page;
     }
@@ -362,8 +358,10 @@ public final class RoomClientPanel extends JPanel {
 
     private RoomMenuArt.PaperPage settingsPage() {
         var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
+        placeVersion(page, "settingsVersion");
         page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 121, 140, 16);
-        page.place(settingsDisconnect, 79, 157, 134, 23);
+        page.place(achievementsTab, 79, 148, 134, 23);
+        page.place(settingsDisconnect, 79, 178, 134, 23);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
         back.addActionListener(event -> showPage(Page.HOME));
         page.place(back, 79, 213, 96, 20);
@@ -467,10 +465,14 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.MenuButton backButton(String name) {
+        return backButton(name, Page.HOME);
+    }
+
+    private RoomMenuArt.MenuButton backButton(String name, Page signedInPage) {
         var button = button("뒤로", name, false, RoomMenuArt.Button.BACK);
         button.addActionListener(event -> {
             if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
-            showPage(current.stage() == RoomClientSession.Stage.ROOMS ? Page.HOME : Page.AUTH);
+            showPage(current.stage() == RoomClientSession.Stage.ROOMS ? signedInPage : Page.AUTH);
         });
         return button;
     }
@@ -515,9 +517,9 @@ public final class RoomClientPanel extends JPanel {
                 case CREATE -> roomNameField.requestFocusInWindow();
                 case ROOMS -> searchField.requestFocusInWindow();
                 case LOBBY -> readyButton.requestFocusInWindow();
-                case SETTINGS -> settingsDisconnect.requestFocusInWindow();
-                case SHOP -> achievementsTab.requestFocusInWindow();
-                case ACHIEVEMENTS -> wardrobeTab.requestFocusInWindow();
+                case SETTINGS -> achievementsTab.requestFocusInWindow();
+                case SHOP -> (hoodieRow.previous.isEnabled() ? hoodieRow.previous : shopBack).requestFocusInWindow();
+                case ACHIEVEMENTS -> achievementsBack.requestFocusInWindow();
                 case GAME -> focusActiveGame();
             }
         });
@@ -644,11 +646,6 @@ public final class RoomClientPanel extends JPanel {
         boolean pingChanged = current == null || current.pingMillis() != view.pingMillis()
                 || !Objects.equals(current.roomId(), view.roomId());
         current = view;
-        MatchStore.Achievements stats = view.achievements();
-        achievements.setText(stats == null ? "" : "업적  ·  진입 " + stats.stageEntries()
-                + (view.teamStats() ? "  ·  팀 처치 " + stats.teamKills() + "  ·  방 이동 " + stats.teamRoomMoves()
-                        : "  ·  처치 " + stats.monsterKills())
-                + "  ·  클리어 " + stats.finalClears());
         boolean idle = !view.busy();
         MatchStore.Wardrobe costumes = view.costumes();
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && costumes != null);
@@ -734,7 +731,11 @@ public final class RoomClientPanel extends JPanel {
                 || activePage == Page.AUTH && recentAuth == AuthAction.SIGNUP) {
             message = view.message();
         }
-        if ((activePage == Page.HOME || activePage == Page.SHOP) && !view.username().isEmpty()) {
+        boolean showAccount = switch (activePage) {
+            case HOME, SHOP, SETTINGS, ACHIEVEMENTS -> true;
+            default -> false;
+        };
+        if (showAccount && !view.username().isEmpty()) {
             String account = view.username() + " · 로그인됨";
             message = message.isEmpty() ? account : account + "\n" + message;
         }
@@ -884,7 +885,11 @@ public final class RoomClientPanel extends JPanel {
         for (var goal : MatchStore.Goal.values()) {
             boolean known = stats != null && (!goal.team() || view.teamStats());
             String count = known ? Long.toString(goal.count(stats)) : "—";
-            goalCounts[goal.ordinal()].setText(count + " / " + goal.target + "회");
+            String unit = switch (goal) {
+                case TEAM_KILLS, PERSONAL_KILLS -> "마리";
+                default -> "회";
+            };
+            goalCounts[goal.ordinal()].setText(count + " / " + goal.target + unit);
             MatchStore.Item item = goal.reward();
             var action = goalActions[goal.ordinal()];
             boolean owned = costumes != null && costumes.owns(item);
