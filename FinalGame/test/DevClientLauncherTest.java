@@ -21,11 +21,28 @@ public final class DevClientLauncherTest {
         var mixer = new ClientAudio.Mixer();
         byte[] block = new byte[ClientAudio.FRAMES * 4];
         for (var cue : MvpSound.values()) {
-            mixer.render(1 << cue.ordinal(), block);
+            mixer.render(1 << cue.ordinal(), null, block);
             check(!java.util.Arrays.equals(block, new byte[block.length]), "audible packaged effect " + cue);
-            for (int i = 0; i < 75; i++) { mixer.render(0, block); }
+            for (int i = 0; i < 75; i++) { mixer.render(0, null, block); }
             check(java.util.Arrays.equals(block, new byte[block.length]), "one-shot effect ends " + cue);
         }
+        for (var scene : ClientAudio.Track.values()) {
+            short[] song = ClientAudio.load(scene.file);
+            int sample = 0;
+            // Render beyond the loop seam. Compare both channels to the distributed master once the fade settles.
+            for (int i = 0; i < song.length / (ClientAudio.FRAMES * 2) + 3; i++) {
+                mixer.render(0, scene, block);
+                for (int j = 0; j < block.length; j += 2) {
+                    int actual = (short) ((block[j] & 255) | (block[j + 1] << 8));
+                    if (i > 50 && actual != Math.round(song[sample] * 0.56f)) {
+                        throw new AssertionError("Broken loop or restarted track " + scene);
+                    }
+                    sample = (sample + 1) % song.length;
+                }
+            }
+        }
+        for (int i = 0; i < 60; i++) { mixer.render(0, null, block); }
+        check(java.util.Arrays.equals(block, new byte[block.length]), "scene fades to silence");
     }
 
     public static void main(String[] args) throws Exception {

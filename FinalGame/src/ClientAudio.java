@@ -15,7 +15,13 @@ final class ClientAudio implements AutoCloseable {
     static final int RATE = 24_000;
     private static final AudioFormat FORMAT = new AudioFormat(RATE, 16, 2, true, false);
     static final int FRAMES = 240;
+    enum Track {
+        LOBBY("lobby"), DUNGEON("dungeon");
+        final String file;
+        Track(String file) { this.file = file; }
+    }
     private final AtomicInteger pending = new AtomicInteger();
+    private volatile Track track = Track.LOBBY;
     private volatile boolean closed;
 
     void start() {
@@ -29,6 +35,8 @@ final class ClientAudio implements AutoCloseable {
         pending.getAndUpdate(value -> value | bit);
     }
 
+    void music(Track scene) { track = scene; }
+
     @Override public void close() { closed = true; }
 
     private void output() {
@@ -39,7 +47,7 @@ final class ClientAudio implements AutoCloseable {
                 line.open(FORMAT, block.length * 4);
                 line.start();
                 while (!closed) {
-                    mixer.render(pending.getAndSet(0), block);
+                    mixer.render(pending.getAndSet(0), track, block);
                     line.write(block, 0, block.length);
                 }
             }
@@ -63,7 +71,12 @@ final class ClientAudio implements AutoCloseable {
     }
 
     static final class Mixer {
+        private static final float FADE_STEP = 1f / (RATE * 0.48f);
         private final MvpSound[] effects = MvpSound.values();
+        private final Track[] tracks = Track.values();
+        private final short[][] songs = new short[tracks.length][];
+        private final int[] positions = new int[tracks.length];
+        private final float[] gains = new float[tracks.length];
         private final short[][] clips = new short[effects.length][];
         private final int[] cursors = new int[effects.length * 2];
         private final int[] nextVoice = new int[effects.length];
@@ -72,9 +85,10 @@ final class ClientAudio implements AutoCloseable {
         Mixer() throws IOException, UnsupportedAudioFileException {
             Arrays.fill(cursors, -1);
             for (var effect : effects) { clips[effect.ordinal()] = load(effect.file); }
+            for (var scene : tracks) { songs[scene.ordinal()] = load(scene.file); }
         }
 
-        void render(int requested, byte[] output) {
+        void render(int requested, Track scene, byte[] output) {
             Arrays.fill(sum, 0);
             for (int effect = 0; effect < effects.length; effect++) {
                 if ((requested & (1 << effect)) != 0) {
@@ -84,11 +98,30 @@ final class ClientAudio implements AutoCloseable {
                 mixVoice(clips[effect], 2 * effect);
                 mixVoice(clips[effect], 2 * effect + 1);
             }
+            for (int i = 0; i < sum.length; i++) { sum[i] = Math.round(sum[i] * 0.80f); }
+            for (var candidate : tracks) { mixMusic(candidate.ordinal(), candidate == scene); }
             for (int i = 0; i < sum.length; i++) {
-                int value = Math.clamp(Math.round(sum[i] * 0.80f), Short.MIN_VALUE, Short.MAX_VALUE);
+                int value = Math.clamp(sum[i], Short.MIN_VALUE, Short.MAX_VALUE);
                 output[i * 2] = (byte) value;
                 output[i * 2 + 1] = (byte) (value >> 8);
             }
+        }
+
+        private void mixMusic(int index, boolean selected) {
+            if (!selected && gains[index] == 0) { return; }
+            short[] song = songs[index];
+            int pos = positions[index];
+            float gain = gains[index];
+            for (int i = 0; i < sum.length; i += 2) {
+                gain = selected ? Math.min(1f, gain + FADE_STEP) : Math.max(0f, gain - FADE_STEP);
+                if (gain == 0) { pos = 0; break; }
+                float level = 0.56f * gain;
+                sum[i] += Math.round(song[pos++] * level);
+                sum[i + 1] += Math.round(song[pos++] * level);
+                if (pos == song.length) { pos = 0; }
+            }
+            positions[index] = pos;
+            gains[index] = gain;
         }
 
         private void mixVoice(short[] clip, int voice) {

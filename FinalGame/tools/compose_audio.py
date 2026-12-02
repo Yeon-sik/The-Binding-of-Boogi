@@ -42,15 +42,22 @@ def brushed_noise(t, seed, width):
 
 
 class Take:
-    def __init__(self, seconds):
+    def __init__(self, seconds, loop=False):
         self.samples = np.zeros((round(seconds * RATE), 2))
+        self.loop = loop
 
     def add(self, seconds, mono, level=1.0, pan=0.0):
+        angle = (pan + 1) * np.pi / 4
+        gains = level * np.array([np.cos(angle), np.sin(angle)])
         start = round(seconds * RATE)
+        if self.loop:
+            start %= len(self.samples)
         length = min(len(mono), len(self.samples) - start)
         if length > 0:
-            angle = (pan + 1) * np.pi / 4
-            self.samples[start:start + length] += mono[:length, None] * level * np.array([np.cos(angle), np.sin(angle)])
+            self.samples[start:start + length] += mono[:length, None] * gains
+        if self.loop and length < len(mono):
+            # Let the final note and its room reflections ring across the loop seam.
+            self.samples[:len(mono) - length] += mono[length:, None] * gains
 
     def save(self, name, peak):
         stereo = self.samples * (peak / np.max(np.abs(self.samples)))
@@ -109,6 +116,98 @@ def effects():
     cue.save("stairs", 0.48)
 
 
+def pluck(note, length, decay):
+    t = timeline(length)
+    phase = TAU * pitch(note) * t
+    strings = np.sin(phase) + 0.32 * np.sin(2 * phase) + 0.20 * np.exp(-t * 4) * np.sin(3 * phase)
+    return strings * envelope(t, 0.009, decay, 0.065)
+
+
+def felt(note, length):
+    t = timeline(length)
+    phase = TAU * pitch(note) * t
+    reed = 0.68 * np.sin(phase) + 0.24 * np.sin(phase * 1.003 + 0.1) + 0.08 * np.sin(phase * 3)
+    return reed * envelope(t, 0.22, length * 1.5, 0.34)
+
+
+def melody(take, at, note, length, level, pan):
+    tine = bell(note, length, length * 0.34)
+    take.add(at, tine, level, pan)
+    take.add(at + 0.123, tine, level * 0.19, -0.5)
+    take.add(at + 0.248, tine, level * 0.10, 0.55)
+
+
+def lobby():
+    # "등잔 아래": twelve bars in 3/4. The little D–A–C figure returns on the last page.
+    beat = 60 / 90
+    chords = [(50, 57, 65, 69), (46, 53, 62, 65), (53, 60, 64, 69), (45, 52, 61, 67),
+              (50, 57, 65, 72), (48, 55, 64, 67), (43, 50, 58, 65), (45, 52, 62, 67),
+              (46, 53, 62, 69), (53, 57, 64, 69), (45, 52, 61, 67), (50, 57, 62, 65)]
+    tune = [[(0, 74), (1.5, 69), (2, 72)], [(0, 77), (2, 74)],
+            [(0.5, 72), (1.5, 69)], [(0, 73), (1.5, 76), (2.5, 67)],
+            [(0, 74), (1, 77), (2, 81)], [(0, 79), (1.5, 76)],
+            [(0.5, 77), (1.5, 74), (2.5, 70)], [(0, 69), (2, 73)],
+            [(0, 74), (1.5, 69), (2, 72)], [(0, 77), (1, 76), (2.5, 72)],
+            [(0, 73), (1.5, 69), (2, 67)], [(0, 74), (2.5, 69)]]
+    song = Take(len(chords) * 3 * beat, loop=True)
+    for bar, (root, fifth, third, colour) in enumerate(chords):
+        down = bar * 3 * beat
+        song.add(down, pluck(root - 12, 2.45 * beat, 0.65), 0.66, -0.10)
+        song.add(down + beat, pluck(third, 1.18, 0.33), 0.26, -0.33)
+        song.add(down + 2 * beat, pluck(fifth, 0.96, 0.26), 0.23, 0.28)
+        song.add(down + 1.53 * beat, bell(colour, 0.52, 0.14), 0.13, 0.48)
+        song.add(down, felt(third - 12, 3.2 * beat), 0.16, -0.41)
+        song.add(down + 0.031, felt(colour - 12, 3.14 * beat), 0.13, 0.44)
+        for offset, note in tune[bar]:
+            melody(song, down + offset * beat, note, 1.35 if offset == 0 else 0.92,
+                   0.66 if offset == 0 else 0.51, 0.10)
+    song.save("lobby", 0.63)
+
+
+def drum(length, base, bend, decay):
+    t = timeline(length)
+    phase = TAU * (base * t + bend * (1 - np.exp(-t * 35)))
+    return np.sin(phase) * envelope(t, 0.003, decay)
+
+
+def dungeon():
+    # "먹빛 계단": sixteen bars in 4/4. The lobby motif moves down an octave over a broken bass pulse.
+    beat = 60 / 112
+    roots = (38, 38, 34, 36, 38, 41, 39, 33, 38, 36, 34, 33, 43, 39, 33, 33)
+    figures = [[(0.5, 62), (2, 57), (2.75, 60)], [], [(0, 65), (2.5, 62)], [(3, 60)],
+               [(0.5, 62), (1.25, 65), (2.75, 69)], [(1, 67), (3, 64)], [(0, 63), (2, 62)], [(2.5, 61)],
+               [(0.5, 74), (2, 69), (2.75, 72)], [(0, 67), (3, 64)], [(0, 65), (1.5, 62)], [],
+               [(0, 67), (1.75, 65), (3, 62)], [(1, 63), (2.5, 58)], [(0.5, 61), (2, 64)], [(1, 61), (3.5, 57)]]
+    song = Take(len(roots) * 4 * beat, loop=True)
+    kick = drum(0.23, 56, 2.9, 0.055)
+    rim = drum(0.12, 181, 1.1, 0.025)
+    for bar, root in enumerate(roots):
+        down = bar * 4 * beat
+        # A lopsided bass pattern with a shorter answering phrase in alternate bars.
+        for offset, interval, span in [(0, 0, 0.86), (1.5, 7, 0.37), (2, 0, 0.63),
+                                       (2.75 if bar % 2 == 0 else 3.5, 12, 0.42)]:
+            song.add(down + offset * beat, pluck(root + interval, span * beat, 0.24), 0.72, -0.09)
+        song.add(down, kick, 0.73)
+        song.add(down + (2.5 if bar % 4 == 3 else 2) * beat, kick, 0.49)
+        for offset in (1, 3):
+            song.add(down + offset * beat, rim, 0.35, 0.17)
+            t = timeline(0.12)
+            brush = brushed_noise(t, 100 + bar * 4 + offset, 5) * envelope(t, 0.002, 0.035)
+            song.add(down + offset * beat, brush, 0.49, -0.25)
+        for eighth in (1, 3, 5, 7):
+            t = timeline(0.11 if eighth == 7 else 0.058)
+            hat = brushed_noise(t, 200 + bar * 8 + eighth, 2) * envelope(t, 0.003, 0.014)
+            song.add(down + eighth * beat / 2, hat, 0.16, 0.35 if eighth % 4 == 1 else -0.35)
+        song.add(down, felt(root + 19, 4.2 * beat), 0.14, 0.46)
+        if bar % 4 == 3:
+            song.add(down + 3.25 * beat, drum(0.25, 102, 2.4, 0.06), 0.31, -0.3)
+        for offset, note in figures[bar]:
+            melody(song, down + offset * beat, note, 0.85, 0.48, 0.03)
+    song.save("dungeon", 0.69)
+
+
 if __name__ == "__main__":
     OUTPUT.mkdir(parents=True, exist_ok=True)
     effects()
+    lobby()
+    dungeon()
