@@ -9,7 +9,7 @@ param(
     [int]$MaxClients = 8,
     [string]$ServerFingerprint,
     [string]$IdentityDirectory,
-    [ValidateSet('5', '7', '8')]
+    [ValidateSet('5', '7', '8', '9')]
     [string]$ProtocolVersion,
     [string]$JdkHome
 )
@@ -37,6 +37,7 @@ switch ($Mode) {
         $runArgs += 'GameClient'
         if ($selectedProtocol -eq '5') { $runArgs += '--legacy' }
         if ($selectedProtocol -eq '7') { $runArgs += '--v7' }
+        if ($selectedProtocol -eq '9') { $runArgs += '--v9' }
     }
     'console' {
         if ($selectedProtocol -ne '5') { throw 'The legacy console requires -ProtocolVersion 5. Use -Mode client for v7 or v8.' }

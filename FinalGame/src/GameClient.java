@@ -269,6 +269,8 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
                 case "--console" -> console = true;
                 case "--legacy" -> legacy = true;
                 case "--v7" -> roomVersion = RoomCodec.VERSION;
+                case "--v8" -> roomVersion = RoomCodec.DUNGEON_VERSION;
+                case "--v9" -> roomVersion = RoomCodec.ITEM_VERSION;
                 default -> throw new IllegalArgumentException("지원하지 않는 클라이언트 옵션");
             }
         }

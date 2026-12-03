@@ -342,7 +342,7 @@ public final class RoomService<S> {
                     if (session.synced) { session.result(sync.id(), "ALREADY_SYNCED"); return; }
                     session.synced = true;
                     session.awaitingReplay = false;
-                    session.inventory = sync.inventory() && version.equals(RoomCodec.DUNGEON_VERSION);
+                    session.inventory = sync.inventory() && RoomCodec.dungeonProtocol(version);
                     room.replay(session);
                     session.result(sync.id(), "OK", RoomCodec.CHAT_CAPABILITY);
                 }

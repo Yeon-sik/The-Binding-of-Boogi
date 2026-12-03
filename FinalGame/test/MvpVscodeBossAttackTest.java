@@ -6,12 +6,13 @@ public final class MvpVscodeBossAttackTest {
 
     public static void main(String[] args) {
         positionSelection();
+        repetitionLimit();
         timelinesAndDirections();
         frozenShotAndDodge();
         groundDamage(MvpVscodeBossAttack.Pattern.CABLE_SLAM);
         groundDamage(MvpVscodeBossAttack.Pattern.CABLE_SWEEP);
         deathAndIsolation();
-        System.out.println("ALL VS CODE BOSS TESTS PASSED: position selection, triple volley, faster timelines, dodging, ground damage and cleanup");
+        System.out.println("ALL VS CODE BOSS TESTS PASSED: position selection, repeat limit, triple volley, extended ground warnings, dodging, damage and stage-two Claude");
     }
 
     private static void positionSelection() {
@@ -44,9 +45,44 @@ public final class MvpVscodeBossAttackTest {
         check(attack.tryStart(44, 400, 180, 400, 290)
                 && MvpVscodeBossAttack.timeline(attack.pose(44)).pattern() == MvpVscodeBossAttack.Pattern.CABLE_SWEEP,
                 "The next attack is selected from the player's new position");
-        check(attack.tryStart(72, 400, 180, 50, 180)
-                && MvpVscodeBossAttack.timeline(attack.pose(72)).pattern() == MvpVscodeBossAttack.Pattern.ERROR_SHOT,
+        check(!attack.tryStart(75, 400, 180, 50, 180) && attack.tryStart(76, 400, 180, 50, 180)
+                && MvpVscodeBossAttack.timeline(attack.pose(76)).pattern() == MvpVscodeBossAttack.Pattern.ERROR_SHOT,
                 "Moving away switches straight back to projectiles without a fixed cycle");
+    }
+
+    private static void repetitionLimit() {
+        for (var wanted : MvpVscodeBossAttack.Pattern.values()) {
+            var attack = new MvpVscodeBossAttack(0);
+            int tx = wanted == MvpVscodeBossAttack.Pattern.ERROR_SHOT ? 50
+                    : wanted == MvpVscodeBossAttack.Pattern.CABLE_SLAM ? 220 : 400;
+            int ty = wanted == MvpVscodeBossAttack.Pattern.CABLE_SWEEP ? 290 : 180;
+            long tick = 16;
+            for (int i = 0; i < 2; i++) {
+                check(attack.tryStart(tick, 400, 180, tx, ty), "The same action may start twice");
+                check(MvpVscodeBossAttack.timeline(attack.pose(tick)).pattern() == wanted, "Position preference is retained for two attacks");
+                for (int retry = 0; retry < 5; retry++) {
+                    check(!attack.tryStart(tick + 1, 400, 180, tx, ty), "Rejected starts do not count as attacks");
+                }
+                tick += wanted.duration + MvpVscodeBossAttack.COOLDOWN_TICKS;
+            }
+            if (wanted == MvpVscodeBossAttack.Pattern.ERROR_SHOT) {
+                check(!attack.tryStart(tick, 400, 180, tx, ty) && attack.pose(tick) == null,
+                        "A third ranged volley gives way to approaching rather than an unreachable ground attack");
+                check(attack.tryStart(tick + 1, 400, 180, 220, 180)
+                        && MvpVscodeBossAttack.timeline(attack.pose(tick + 1)).pattern() == MvpVscodeBossAttack.Pattern.CABLE_SLAM,
+                        "A different action starts as soon as a reachable target is available");
+            } else {
+                check(attack.tryStart(tick, 400, 180, tx, ty), "An alternative attack can start without extra waiting");
+                var alternative = MvpVscodeBossAttack.timeline(attack.pose(tick)).pattern();
+                check(alternative == (wanted == MvpVscodeBossAttack.Pattern.CABLE_SWEEP
+                        ? MvpVscodeBossAttack.Pattern.CABLE_SLAM : MvpVscodeBossAttack.Pattern.ERROR_SHOT),
+                        "The third attack changes to another reachable pattern");
+                tick += alternative.duration + MvpVscodeBossAttack.COOLDOWN_TICKS;
+                check(attack.tryStart(tick, 400, 180, tx, ty)
+                        && MvpVscodeBossAttack.timeline(attack.pose(tick)).pattern() == wanted,
+                        "An intervening action resets the repetition count");
+            }
+        }
     }
 
     private static void timelinesAndDirections() {
@@ -55,31 +91,35 @@ public final class MvpVscodeBossAttackTest {
             int dx = facing == GameSnapshot.Facing.LEFT ? -180 : facing == GameSnapshot.Facing.RIGHT ? 180 : 0;
             int dy = facing == GameSnapshot.Facing.UP ? -180 : facing == GameSnapshot.Facing.DOWN ? 180 : 0;
             check(attack.tryStart(16, 400, 180, 400 + dx, 180 + dy), "Medium-range targets select a directional slam");
-            var before = MvpVscodeBossAttack.ground(attack.pose(29), 400, 180);
+            var before = MvpVscodeBossAttack.ground(attack.pose(33), 400, 180);
             check(before.size() == 16 && before.stream().noneMatch(MvpVscodeBossAttack.Ground::damaging),
                     "All fan positions are visible as warnings before the strike");
-            check(MvpVscodeBossAttack.ground(attack.pose(26), 400, 180).stream().noneMatch(MvpVscodeBossAttack.Ground::damaging)
-                    && MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(26))) == 3,
-                    "At the former 500ms strike time the boss still holds a harmless warning pose");
-            var strike = MvpVscodeBossAttack.ground(attack.pose(30), 400, 180);
+            check(MvpVscodeBossAttack.ground(attack.pose(30), 400, 180).stream().noneMatch(MvpVscodeBossAttack.Ground::damaging)
+                    && MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(30))) == 3,
+                    "At the former 700ms strike time the boss still holds a harmless warning pose");
+            var strike = MvpVscodeBossAttack.ground(attack.pose(34), 400, 180);
             var center = strike.getFirst();
             check(center.damaging() && strike.stream().filter(MvpVscodeBossAttack.Ground::damaging).count() == 1,
                     "The first impact precedes the outer rings");
             check(center.x() == MvpVscodeBossAttack.impactX(400, facing)
                     && center.y() == MvpVscodeBossAttack.impactY(180), "Each direction uses the correct hand impact anchor");
-            check(MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(30))) == 4,
-                    "The slam body and ground strike together after 700ms");
-            var rings = MvpVscodeBossAttack.ground(attack.pose(33), 400, 180);
+            check(MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(34))) == 4,
+                    "The slam body and ground strike together after 900ms");
+            var rings = MvpVscodeBossAttack.ground(attack.pose(37), 400, 180);
             check(rings.size() == 16 && rings.stream().allMatch(MvpVscodeBossAttack.Ground::damaging), "The three outer rings follow at 50ms intervals");
             var far = rings.get(12);
             check(Math.abs(far.x() - (center.x() + dx / 180.0 * 174 * 1.5)) < 0.001
                     && Math.abs(far.y() - (center.y() + dy / 180.0 * 174 * 1.5)) < 0.001,
                     "Fan rotation points toward the locked cardinal direction");
-            check(attack.tryStart(49, 400, 180, 400, 290), "The next close target selects a sweep");
-            check(MvpVscodeBossAttack.ground(attack.pose(58), 400, 180).stream().noneMatch(MvpVscodeBossAttack.Ground::damaging)
-                    && MvpVscodeBossAttack.ground(attack.pose(59), 400, 180).getFirst().damaging(),
+            check(attack.tryStart(53, 400, 180, 400, 290), "The next close target selects a sweep");
+            check(MvpVscodeBossAttack.ground(attack.pose(63), 400, 180).stream().noneMatch(MvpVscodeBossAttack.Ground::damaging)
+                    && MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(63))) == 3,
+                    "At the former 500ms sweep time the warning and ready pose remain harmless");
+            check(MvpVscodeBossAttack.ground(attack.pose(66), 400, 180).stream().noneMatch(MvpVscodeBossAttack.Ground::damaging)
+                    && MvpVscodeBossAttack.ground(attack.pose(67), 400, 180).getFirst().damaging()
+                    && MvpVscodeBossAttack.bodyFrame(MvpVscodeBossAttack.timeline(attack.pose(67))) == 4,
                     "Sweep warning and impact have separate damage windows");
-            check(MvpVscodeBossAttack.ground(attack.pose(65), 400, 180).isEmpty(), "A recovered sweep has no lingering damage band");
+            check(MvpVscodeBossAttack.ground(attack.pose(73), 400, 180).isEmpty(), "A recovered sweep has no lingering damage band");
         }
         check(MvpVscodeBossAttack.timeline(new GameSnapshot.MonsterAttack(GameSnapshot.Facing.DOWN, 999)) == null,
                 "Unknown timeline indices do not become arbitrary ground effects");
@@ -172,6 +212,9 @@ public final class MvpVscodeBossAttackTest {
         MvpStageExitTest.useExit(first, "P1");
         for (int i = 0; i < 40; i++) { first.step(); }
         check(game(first).stageId() == 2 && game(first).bullets().isEmpty(), "No boss attack survives a stage change");
+        enterBossRoom(first);
+        check(boss(first).kindId().equals(MvpClaudeBossAttack.KIND_ID) && boss(first).maxHp() == 600,
+                "Even the VS Code practice stairs lead to Claude on floor two");
     }
 
     static GameModuleDriver<MvpGameModule.State> startedBoss() { return startedBoss(MvpGameModule.bossPractice()); }
@@ -179,15 +222,20 @@ public final class MvpVscodeBossAttackTest {
     private static GameModuleDriver<MvpGameModule.State> startedBoss(MvpGameModule module) {
         var driver = new GameModuleDriver<>(module, MvpGameModule.RANDOM_PLAN.setup("R1", "4".repeat(32), List.of("P1", "P2"), 0));
         driver.setReady("P1", true); driver.setReady("P2", true);
+        enterBossRoom(driver);
+        check(boss(driver).kindId().equals(MvpVscodeBossAttack.KIND_ID), "The first practice boss is VS Code");
+        return driver;
+    }
+
+    private static void enterBossRoom(GameModuleDriver<MvpGameModule.State> driver) {
         int targetY = MvpRoomGrid.DUNGEON.centerY() - 14;
         boolean aligned = false;
         for (int i = 0; i < 160 && game(driver).roomVisit().roomId().equals("START"); i++) {
             if (Math.abs(player(driver).y() - targetY) <= 12) { aligned = true; }
             move(driver, aligned ? 1 : 0, aligned ? 0 : Integer.signum(targetY - player(driver).y()));
         }
-        check(game(driver).roomVisit().roomId().equals("BOSS") && boss(driver).kindId().equals(MvpVscodeBossAttack.KIND_ID),
+        check(game(driver).roomVisit().roomId().equals("BOSS"),
                 "Practice mode enters a real boss room through a real doorway");
-        return driver;
     }
 
     private static void waitFor(GameModuleDriver<MvpGameModule.State> driver, MvpVscodeBossAttack.Pattern wanted) {

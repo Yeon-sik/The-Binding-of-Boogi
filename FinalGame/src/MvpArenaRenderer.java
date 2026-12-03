@@ -92,15 +92,17 @@ final class MvpArenaRenderer {
         var doors = Map.copyOf(doorMotions);
         reset();
         doorMotions.putAll(doors);
-        if (before == null || before.phase() != GameSnapshot.Phase.RUNNING || sprites.bossDeath(0) == null) { return; }
+        if (before == null || before.phase() != GameSnapshot.Phase.RUNNING) { return; }
         before.monsters().stream().filter(monster -> monster.kindId().equals(MvpGameRules.CHASER)
-                || monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)).findFirst()
-                .ifPresent(monster -> bossDefeat = new BossDefeat(monster.x(), monster.y() + monsterFeetOffset(monster), now));
+                || monster.kindId().equals(MvpVscodeBossAttack.KIND_ID) || monster.kindId().equals(MvpClaudeBossAttack.KIND_ID)).findFirst()
+                .ifPresent(monster -> bossDefeat = new BossDefeat(monster.x(), monster.y() + monsterFeetOffset(monster), now,
+                        monster.kindId().equals(MvpClaudeBossAttack.KIND_ID)));
     }
 
     int bossDefeatMillisRemaining(long now) {
         if (bossDefeat == null) { return 0; }
-        long remaining = MvpSprites.BOSS_DEATH_DURATION_NANOS - Math.max(0, now - bossDefeat.startedAt());
+        long duration = bossDefeat.claude() ? MvpClaudeBossAttack.DEATH_DURATION_MS * 1_000_000L : MvpSprites.BOSS_DEATH_DURATION_NANOS;
+        long remaining = duration - Math.max(0, now - bossDefeat.startedAt());
         return (int) Math.ceilDiv(Math.max(0, remaining), 1_000_000L);
     }
 
@@ -129,7 +131,7 @@ final class MvpArenaRenderer {
                 previous.monsters().stream().filter(old -> old.entityId().equals(monster.entityId()) && monster.hp() < old.hp())
                         .findFirst().ifPresent(old -> pose.hitAt = now);
             }
-            if (monster.attack() != null) {
+            if (monster.attack() != null && !(monster.kindId().equals(MvpClaudeBossAttack.KIND_ID) && MvpClaudeBossAttack.idle(monster.attack()))) {
                 pose.direction = monster.attack().facing();
                 pose.stopMonsterWalk(now);
             } else if (previous != null) {
@@ -209,8 +211,10 @@ final class MvpArenaRenderer {
         if (dungeon != null && (dungeon.stageExitOpen(world.phase()) || bossRoom && world.phase() == GameSnapshot.Phase.TRANSITION)) {
             paintStageExit(g, room, world.stageId());
         }
+        if (!world.itemOffers().isEmpty()) { MvpItemArt.offers(g, sprites, world, self, room); }
         for (var monster : world.monsters()) {
             if (monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)) { paintBossGround(g, monster, room); }
+            if (monster.kindId().equals(MvpClaudeBossAttack.KIND_ID) && sprites.claudeArt() != null) { sprites.claudeArt().paintGround(g, monster, room); }
         }
         for (var pickup : world.pickups()) {
             int radius = MvpGameRules.GOLD_RADIUS;
@@ -225,9 +229,10 @@ final class MvpArenaRenderer {
         for (var bullet : world.bullets()) {
             if (!bullet.hostile() || bullet.facing() == GameSnapshot.Facing.UP) { paintBullet(g, bullet, world, now); }
         }
-        for (var monster : world.monsters()) { paintMonster(g, monster, dungeon, bossRoom, now); }
+        for (var monster : world.monsters()) { paintMonster(g, monster, dungeon, bossRoom, now, world.tick(), room); }
         if (bossRoom && bossDefeat != null) {
-            MvpSprites.BossFrame frame = sprites.bossDeath(now - bossDefeat.startedAt());
+            MvpSprites.BossFrame frame = bossDefeat.claude() && sprites.claudeArt() != null
+                    ? sprites.claudeArt().death(now - bossDefeat.startedAt()) : sprites.bossDeath(now - bossDefeat.startedAt());
             int feet = bossDefeat.feet();
             shadow(g, bossDefeat.x(), feet);
             paintActor(g, frame.image(), bossDefeat.x(), feet, frame.footY(), BOSS_SPRITE_SCALE);
@@ -246,6 +251,15 @@ final class MvpArenaRenderer {
             g.drawOval(cx - 19, feet - 8, 38, 13);
             MvpPlayerAnimation.Pose pose = playerPose(player, self, world.phase(), now);
             PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
+            if (player.hp() > 0 && player.items().contains(MvpItemCatalog.Item.NAMELESS_TEAMMATE.id)) {
+                g.setComposite(AlphaComposite.SrcOver.derive(0.4f));
+                paintOutfit(g, outfit, new MvpPlayerAnimation.Pose(pose.facing(), pose.walkFrame(), -1),
+                        Math.clamp(cx - 30, 8, room.width() - 8), feet, MvpGameRules.ACTOR_SPRITE_SCALE * 0.75);
+                g.setComposite(AlphaComposite.SrcOver);
+            }
+            if (player.shield() > 0 && player.hp() > 0) {
+                g.setColor(new Color(244, 207, 121, 180)); g.drawOval(cx - 35, feet - 75, 70, 84);
+            }
             if (player.hp() == 0 || awayDeadline != null) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
             paintRewardEffects(g, outfit, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE, now);
             if (!paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)) {
@@ -544,6 +558,12 @@ final class MvpArenaRenderer {
     }
 
     private void paintBullet(Graphics2D g, GameSnapshot.Bullet bullet, GameSnapshot world, long now) {
+        boolean claudeShot = bullet.hostile() && world.monsters().stream().anyMatch(monster ->
+                monster.entityId().equals(bullet.ownerId()) && monster.kindId().equals(MvpClaudeBossAttack.KIND_ID));
+        if (claudeShot && sprites.claudeArt() != null) {
+            g.drawImage(sprites.claudeArt().projectile(), bullet.x() - 18, bullet.y() - 12, 36, 27, null);
+            return;
+        }
         boolean bossShot = bullet.hostile() && world.monsters().stream().anyMatch(monster ->
                 monster.entityId().equals(bullet.ownerId()) && monster.kindId().equals(MvpVscodeBossAttack.KIND_ID));
         BufferedImage image = bossShot ? (sprites.vscodeArt() == null ? null : sprites.vscodeArt().projectile())
@@ -558,13 +578,18 @@ final class MvpArenaRenderer {
         }
     }
 
-    private void paintMonster(Graphics2D g, GameSnapshot.Monster monster, MvpDungeonView dungeon, boolean bossRoom, long now) {
+    private void paintMonster(Graphics2D g, GameSnapshot.Monster monster, MvpDungeonView dungeon, boolean bossRoom, long now, long tick, MvpRoomGrid.Size room) {
         Pose pose = poses.getOrDefault(monster.entityId(), new Pose(now));
         int feet = monster.y() + monsterFeetOffset(monster);
         shadow(g, monster.x(), feet);
         MvpSprites.BossFrame boss = null;
         boolean vscode = monster.kindId().equals(MvpVscodeBossAttack.KIND_ID);
-        if (bossRoom || vscode) {
+        boolean claude = monster.kindId().equals(MvpClaudeBossAttack.KIND_ID);
+        if (claude && sprites.claudeArt() != null) {
+            sprites.claudeArt().paintOrbit(g, monster, tick, false);
+            boss = sprites.claudeArt().body(monster, now < pose.walkUntil, pose.direction, tick,
+                    pose.hitAt == Long.MIN_VALUE ? -1 : now - pose.hitAt);
+        } else if (bossRoom || vscode) {
             if (vscode && sprites.vscodeArt() != null) { boss = sprites.vscodeArt().body(monster.attack()); }
             if (boss == null && pose.hitAt != Long.MIN_VALUE) { boss = sprites.bossHit(now - pose.hitAt); }
             if (boss == null) { boss = sprites.boss(now < pose.walkUntil, now - pose.walkStartedAt); }
@@ -572,6 +597,10 @@ final class MvpArenaRenderer {
         if (boss != null) {
             paintActor(g, boss.image(), monster.x(), feet, boss.footY(), BOSS_SPRITE_SCALE);
             if (vscode && sprites.vscodeArt() != null) { sprites.vscodeArt().paintImpact(g, monster); }
+            if (claude && sprites.claudeArt() != null) {
+                sprites.claudeArt().paintEffects(g, monster, room);
+                sprites.claudeArt().paintOrbit(g, monster, tick, true);
+            }
         } else {
             BufferedImage image = monsterImage(monster, dungeon, pose, now);
             if (image != null) {
@@ -582,10 +611,11 @@ final class MvpArenaRenderer {
                 g.fillOval(monster.x() - size / 2, feet - size, size, size);
             }
         }
-        if (!vscode) { health(g, monster.x() - 18, monster.y() + 20, 36, monster.hp(), monster.maxHp(), new Color(181, 68, 66)); }
+        if (!vscode && !claude) { health(g, monster.x() - 18, monster.y() + 20, 36, monster.hp(), monster.maxHp(), new Color(181, 68, 66)); }
     }
 
     private static int monsterFeetOffset(GameSnapshot.Monster monster) {
+        if (monster.kindId().equals(MvpClaudeBossAttack.KIND_ID)) { return (int) MvpClaudeBossAttack.FEET_OFFSET; }
         return monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)
                 ? (int) Math.round(MvpVscodeBossAttack.FEET_OFFSET) : MvpGameRules.MONSTER_FEET_OFFSET;
     }
@@ -825,7 +855,7 @@ final class MvpArenaRenderer {
         g.drawString(text, x - g.getFontMetrics().stringWidth(text) / 2, baseline);
     }
 
-    private record BossDefeat(int x, int feet, long startedAt) { }
+    private record BossDefeat(int x, int feet, long startedAt, boolean claude) { }
     private record DoorMotion(boolean open, long changedAt) { }
     private record ChatBubble(String text, long receivedAt) { }
     private record SignalMark(TeamSignal signal, long receivedAt) { }

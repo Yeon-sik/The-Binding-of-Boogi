@@ -16,7 +16,8 @@ final class MvpVscodeBossAttack {
     static final double SHOT_RADIUS = 8;
     static final int GROUND_DAMAGE = 15;
     static final int WINDUP_TICKS = 10;
-    private static final int SLAM_WINDUP_TICKS = 14;
+    private static final int SLAM_WINDUP_TICKS = 18;
+    private static final int SWEEP_WINDUP_TICKS = 14;
     static final int COOLDOWN_TICKS = 10;
     static final double SLAM_RANGE = 260;
     private static final int FRAME_STRIDE = 32;
@@ -33,10 +34,16 @@ final class MvpVscodeBossAttack {
     };
 
     enum Pattern {
-        ERROR_SHOT(18), CABLE_SLAM(23), CABLE_SWEEP(18);
+        ERROR_SHOT(18), CABLE_SLAM(27), CABLE_SWEEP(22);
         final int duration;
         Pattern(int duration) { this.duration = duration; }
-        int windupTicks() { return this == CABLE_SLAM ? SLAM_WINDUP_TICKS : WINDUP_TICKS; }
+        int windupTicks() {
+            return switch (this) {
+                case ERROR_SHOT -> WINDUP_TICKS;
+                case CABLE_SLAM -> SLAM_WINDUP_TICKS;
+                case CABLE_SWEEP -> SWEEP_WINDUP_TICKS;
+            };
+        }
     }
     enum Effect { SLAM_WARNING, SLAM_WAVE, SWEEP_WARNING, SWEEP_WAVE }
     record Timeline(Pattern pattern, GameSnapshot.Facing facing, int elapsed) { }
@@ -65,6 +72,8 @@ final class MvpVscodeBossAttack {
     private long startedAt;
     private long readyAt;
     private Pattern pattern;
+    private Pattern previousPattern;
+    private int consecutiveAttacks;
     private GameSnapshot.Facing facing;
     private List<Shot> shots = List.of();
 
@@ -74,7 +83,15 @@ final class MvpVscodeBossAttack {
 
     boolean tryStart(long tick, int x, int y, double targetX, double targetY) {
         if (active(tick) || tick < readyAt) { return false; }
-        pattern = choosePattern(x, y, targetX, targetY);
+        Pattern next = choosePattern(x, y, targetX, targetY);
+        if (next == previousPattern && consecutiveAttacks >= 2) {
+            // 원거리에서는 닿지 않는 바닥 공격 대신 접근해 다른 공격의 거리를 만든다.
+            if (next == Pattern.ERROR_SHOT) { return false; }
+            next = next == Pattern.CABLE_SWEEP ? Pattern.CABLE_SLAM : Pattern.ERROR_SHOT;
+        }
+        consecutiveAttacks = next == previousPattern ? consecutiveAttacks + 1 : 1;
+        previousPattern = next;
+        pattern = next;
         double dx = targetX - x;
         double dy = targetY - y;
         facing = pattern == Pattern.CABLE_SWEEP ? GameSnapshot.Facing.DOWN
@@ -123,7 +140,7 @@ final class MvpVscodeBossAttack {
     static int bodyFrame(Timeline time) {
         int extraWindup = time.pattern().windupTicks() - WINDUP_TICKS;
         for (int frame = 0; frame < BODY_END_TICKS.length - 1; frame++) {
-            // 내려찍기는 준비 자세를 더 유지하고, 내려치는 모션부터 실제 피해와 함께 진행한다.
+            // 근접 공격은 준비 자세를 더 유지하고, 공격 모션부터 실제 피해와 함께 진행한다.
             int end = BODY_END_TICKS[frame] + (frame >= 3 ? extraWindup : 0);
             if (time.elapsed() < end) { return frame; }
         }

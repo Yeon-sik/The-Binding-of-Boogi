@@ -123,6 +123,8 @@ final class MatchLedger {
             case GameDomainEvent.StageStarted ignored -> "STAGE_STARTED";
             case GameDomainEvent.DungeonRoomDiscovered ignored -> "DUNGEON_ROOM_DISCOVERED";
             case GameDomainEvent.DungeonRoomCleared ignored -> "DUNGEON_ROOM_CLEARED";
+            case GameDomainEvent.DungeonRoomReset ignored -> "DUNGEON_ROOM_RESET";
+            case GameDomainEvent.ItemAcquired ignored -> "ITEM_ACQUIRED";
             case GameDomainEvent.MonsterSpawned ignored -> "MONSTER_SPAWNED";
             case GameDomainEvent.MonsterKilled ignored -> "MONSTER_KILLED";
             case GameDomainEvent.PlayerDown ignored -> "PLAYER_DOWN";
@@ -147,6 +149,10 @@ final class MatchLedger {
                 }
                 case GameDomainEvent.DungeonRoomDiscovered e -> visit(out, e.visit());
                 case GameDomainEvent.DungeonRoomCleared e -> visit(out, e.visit());
+                case GameDomainEvent.DungeonRoomReset e -> visit(out, e.visit());
+                case GameDomainEvent.ItemAcquired e -> {
+                    string(out, e.playerId()); string(out, e.sourceId()); string(out, e.itemId()); out.writeLong(e.paidGold());
+                }
                 case GameDomainEvent.MonsterSpawned e -> {
                     string(out, e.entityId());
                     string(out, e.kindId());
@@ -178,6 +184,8 @@ final class MatchLedger {
                 }
                 case "DUNGEON_ROOM_DISCOVERED" -> new GameDomainEvent.DungeonRoomDiscovered(stage, visit(in));
                 case "DUNGEON_ROOM_CLEARED" -> new GameDomainEvent.DungeonRoomCleared(stage, visit(in));
+                case "DUNGEON_ROOM_RESET" -> new GameDomainEvent.DungeonRoomReset(stage, visit(in));
+                case "ITEM_ACQUIRED" -> new GameDomainEvent.ItemAcquired(stage, string(in), string(in), string(in), in.readLong());
                 case "MONSTER_SPAWNED" -> new GameDomainEvent.MonsterSpawned(stage, string(in), string(in),
                         in.readInt(), in.readInt(), in.readInt());
                 case "MONSTER_KILLED" -> new GameDomainEvent.MonsterKilled(stage, string(in), string(in));

@@ -23,6 +23,7 @@ import javax.swing.SwingUtilities;
  */
 public final class TeamFeatureTest {
     private static final String PASSWORD = "team-feature-pass";
+    private static final String PROTOCOL = System.getProperty("test.team.protocol", RoomCodec.DUNGEON_VERSION);
     /** 50 ms 틱 기준 3초. 재접속은 그 안에, 만료 검사는 그 뒤에 일어난다. */
     private static final long GRACE_TICKS = 60;
     private static int accounts;
@@ -39,7 +40,7 @@ public final class TeamFeatureTest {
             spectatorWatchesWithoutPlaying(fixture);
             clientSessionReconnects(fixture);
         }
-        System.out.println("ALL TEAM FEATURE TESTS PASSED: 6 groups");
+        System.out.println("ALL TEAM FEATURE TESTS PASSED: 6 groups, protocol " + PROTOCOL);
     }
 
     private static void codec() {
@@ -269,7 +270,7 @@ public final class TeamFeatureTest {
                 Client b = fixture.player(true)) {
             a.signIn("gui_reconnect");
             watcher.signIn("gui_watcher");
-            check(a.view().teamSupported(), "v8 server announces reconnect and team features at login");
+            check(a.view().teamSupported(), "Server announces reconnect and team features at login");
             a.edt(() -> a.session.createRoom("세션 재접속"));
             a.await("team events after creating a room", view -> view.teamEvents() && !view.busy());
             String room = a.view().roomId();
@@ -336,7 +337,7 @@ public final class TeamFeatureTest {
         private Fixture(Path output) throws Exception {
             Files.createDirectories(output);
             RoomService<?> rooms = new RoomService<>(new AuthService(new MemoryUserStore()), new StubGameModule(),
-                    StubGameModule.PLAN, MatchStore.TRANSIENT, RoomCodec.DUNGEON_VERSION, GRACE_TICKS);
+                    StubGameModule.PLAN, MatchStore.TRANSIENT, PROTOCOL, GRACE_TICKS);
             server = new GameServer("127.0.0.1", 0, 16, output.resolve("identity"), rooms);
             thread = new Thread(() -> {
                 try { server.serve(); } catch (IOException e) { throw new AssertionError(e); }
@@ -376,7 +377,7 @@ public final class TeamFeatureTest {
 
         private UiSession(int port, String fingerprint) throws Exception {
             edt(() -> {
-                session = new RoomClientSession(RoomCodec.DUNGEON_VERSION, view -> {
+                session = new RoomClientSession(PROTOCOL, view -> {
                     latest.set(view);
                     if (view.reconnecting()) { sawReconnecting.set(true); }
                 }, (player, text) -> { });
@@ -499,9 +500,9 @@ public final class TeamFeatureTest {
                 socket.startHandshake();
                 reader = new BoundedLineReader(socket);
                 writer = new BufferedWriter(new OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8));
-                send("HELLO|" + RoomCodec.DUNGEON_VERSION);
+                send("HELLO|" + PROTOCOL);
                 String[] welcome = RoomCodec.fields(reader.readLine(5000));
-                check(welcome.length == 3 && welcome[0].equals("WELCOME"), "v8 welcome");
+                check(welcome.length == 3 && welcome[0].equals("WELCOME") && welcome[1].equals(PROTOCOL), "Protocol welcome");
             } catch (Exception | AssertionError e) {
                 socket.close();
                 throw e;

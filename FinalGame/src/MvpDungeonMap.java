@@ -36,6 +36,12 @@ public final class MvpDungeonMap {
     static final DungeonLayout BOSS_PRACTICE_LAYOUT = new DungeonLayout(List.of(
             new DungeonLayout.Cell(START, DungeonLayout.Kind.START, 0, 0, -1),
             new DungeonLayout.Cell(BOSS, DungeonLayout.Kind.BOSS, 1, 0, 0)));
+    static final DungeonLayout ITEM_PRACTICE_LAYOUT = new DungeonLayout(List.of(
+            new DungeonLayout.Cell(START, DungeonLayout.Kind.START, 1, 1, -1),
+            new DungeonLayout.Cell("GOLD", DungeonLayout.Kind.GOLD, 2, 1, 0),
+            new DungeonLayout.Cell("SHOP", DungeonLayout.Kind.SHOP, 1, 2, 0),
+            new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 1, 0),
+            new DungeonLayout.Cell(BOSS, DungeonLayout.Kind.BOSS, 0, 2, 3)));
 
     private MvpDungeonMap() { }
 

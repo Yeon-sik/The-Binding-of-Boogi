@@ -50,9 +50,15 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 ```powershell
 .\FinalGame\run-mvp-preview.ps1 -RoomTemplate STONE_COURT
 .\FinalGame\run-mvp-preview.ps1 -Boss
+.\FinalGame\run-mvp-preview.ps1 -Claude
+.\FinalGame\run-mvp-preview.ps1 -Items
 ```
 
-첫 명령은 석재 일반방, 두 번째는 VS Code 보스방을 바로 연다. `계속하기`를 누른 뒤 WASD로 이동하고 방향키로 공격한다. 옵션 없이 실행하면 랜덤 던전을 연습한다. [방 배치 작성](docs/ROOM_LAYOUTS.md), [VS Code 보스 패턴](docs/VSCODE_BOSS.md)
+순서대로 석재 일반방, VS Code 보스방, 클로드 보스방을 바로 연다. `계속하기`를 누른 뒤 WASD로 이동하고 방향키로 공격한다. 옵션 없이 실행하면 랜덤 던전을 연습한다. [방 배치 작성](docs/ROOM_LAYOUTS.md), [VS Code 보스 패턴](docs/VSCODE_BOSS.md), [클로드 보스 패턴](docs/CLAUDE_BOSS.md)
+
+`-Items`는 황금방에서 시작하는 아이템 연습이다. 가까운 내 보상에 `E`를 누르면 세 개 중 하나를 받는다. 상점에서도 `E`로 상품·포션을 사고, `Q`로 포션을 사용한다. 보유 아이템은 미니맵 아래에 표시한다.
+
+실제 네트워크 아이템 모드는 서버와 클라이언트 모두 `-ProtocolVersion 9`로 실행한다. 기존 기본값 8은 그대로 유지한다. [20종 효과·획득·v9 설정](docs/ITEMS.md)
 
 ## v7과 v5 실행
 

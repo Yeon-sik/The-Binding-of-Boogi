@@ -41,5 +41,5 @@ public interface GameModule<S> {
      * STALE_MATCH·STALE_STAGE·STALE_ROOM은 A가 handle 호출 전에 요청의 경기·스테이지·방 방문 회차를
      * 현재 경기·스냅샷과 비교해 판정한다. B는 나머지를 반환한다.
      */
-    enum GameError { NOT_MEMBER, STALE_MATCH, STALE_STAGE, STALE_ROOM, NOT_PLAYING, PLAYER_DOWN, COOLDOWN, SHOP_UNAVAILABLE }
+    enum GameError { NOT_MEMBER, STALE_MATCH, STALE_STAGE, STALE_ROOM, NOT_PLAYING, PLAYER_DOWN, COOLDOWN, SHOP_UNAVAILABLE, ITEM_UNAVAILABLE }
 }

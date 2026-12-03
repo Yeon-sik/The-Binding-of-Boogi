@@ -1,8 +1,8 @@
 /** 직선 탄도의 표시 시계. 도착 간격과 무관하게 서버 틱당 이동량을 사용한다. */
 final class MvpBulletFlight {
     private static final int MAX_LEAD_TICKS = 4;
-    private final long firstTick;
-    private final int firstX, firstY;
+    private long firstTick;
+    private int firstX, firstY, lastX, lastY;
     private long lastTick, anchorTime;
     private double anchorTick, speed = 1, vx, vy, limit;
 
@@ -11,6 +11,7 @@ final class MvpBulletFlight {
         firstTick = lastTick = tick;
         firstX = shot.x();
         firstY = shot.y();
+        lastX = firstX; lastY = firstY;
         anchorTick = tick;
         anchorTime = now;
         if (shooter != null) {
@@ -26,12 +27,23 @@ final class MvpBulletFlight {
 
     void confirm(GameSnapshot.Bullet shot, long tick, long now, MvpRoomTemplate template, MvpRoomGrid.Size room) {
         if (tick <= lastTick) { return; }
+        double stepX = (double) (shot.x() - lastX) / (tick - lastTick);
+        double stepY = (double) (shot.y() - lastY) / (tick - lastTick);
+        if (vx * stepX + vy * stepY < -0.01) {
+            firstTick = tick; firstX = shot.x(); firstY = shot.y();
+            vx = stepX; vy = stepY;
+            anchorTick = tick; anchorTime = now; speed = 1;
+            lastTick = tick; lastX = shot.x(); lastY = shot.y();
+            updateLimit(shot, template, room);
+            return;
+        }
         double shown = displayTick(now);
         vx = (double) (shot.x() - firstX) / (tick - firstTick);
         vy = (double) (shot.y() - firstY) / (tick - firstTick);
         anchorTick = shown;
         anchorTime = now;
         lastTick = tick;
+        lastX = shot.x(); lastY = shot.y();
         double lag = tick - shown;
         speed = Math.abs(lag) <= 1 ? 1 : Math.clamp(1 + lag * 0.1, 0.8, 1.35);
         updateLimit(shot, template, room);
