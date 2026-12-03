@@ -244,7 +244,6 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 fighter.hp = Math.min(fighter.items.stats().maxHp(), fighter.hp + SHOP_HEAL);
             }
             case GameInput.Interact ignored -> {
-                if (!itemsMode(state.mode)) { return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE); }
                 return interact(state, fighter);
             }
             case GameInput.Move move -> fighter.movement.update(move, state.tick);
@@ -288,7 +287,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         } else if (state.phase == GameSnapshot.Phase.RUNNING) {
             MvpRoomTemplate template = state.dungeon == null ? MvpRoomTemplate.OPEN
                     : MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).template();
-            boolean enteredStageExit = movePlayers(state, template);
+            movePlayers(state, template);
             collectGold(state);
             firePendingShots(state);
             fireCompanions(state);
@@ -304,12 +303,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                     if (!state.dungeon.clearedRooms().contains(current.roomId())) {
                         clearDungeonRoom(state, events);
                     }
-                    if (enteredStageExit) {
-                        clearStage(state, events);
-                    } else { tryDoor(state, events); }
+                    tryDoor(state, events);
                 }
             } else if (state.monsters.isEmpty()) {
-                clearStage(state, events);
+                clearStage(state, nextTick, events);
             }
         }
         return StepResult.accepted(state, events);
@@ -353,6 +350,14 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     private static StepResult<State> interact(State state, Fighter fighter) {
         if (state.dungeon == null) { return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE); }
         String room = state.dungeon.current().roomId();
+        if (MvpStageExit.available(state.phase, MvpDungeonMap.room(state.rooms, room).kind(),
+                state.dungeon.clearedRooms().contains(room)) && MvpStageExit.inRange(state.roomSize, fighter.x, fighter.y)) {
+            var events = new ArrayList<GameDomainEvent>();
+            // 입력은 틱을 진행하기 전에 처리한다. 전환 시간은 다음 공개 스냅샷부터 센다.
+            clearStage(state, state.tick + 1, events);
+            return StepResult.accepted(state, events);
+        }
+        if (!itemsMode(state.mode)) { return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE); }
         var offers = state.itemOffers.getOrDefault(room, List.of());
         var nearest = offers.stream().filter(offer -> offer.availableTo(fighter.id))
                 .min(java.util.Comparator.comparingDouble(offer -> Math.hypot(offer.x() - centerX(fighter), offer.y() - centerY(fighter))));
@@ -492,7 +497,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         events.add(new GameDomainEvent.MonsterSpawned(state.stageId, monster.id, monster.kind, x, y, monster.maxHp));
     }
 
-    private static void clearStage(State state, List<GameDomainEvent> events) {
+    private static void clearStage(State state, long transitionTick, List<GameDomainEvent> events) {
         events.add(new GameDomainEvent.StageCleared(state.stageId));
         if (state.stageId == state.stages.size()) {
             finishMatch(state, GameSnapshot.Phase.CLEARED);
@@ -500,7 +505,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         } else {
             state.phase = GameSnapshot.Phase.TRANSITION;
             clearControls(state);
-            state.nextStageTick = state.tick + MvpGameRules.TRANSITION_TICKS;
+            state.nextStageTick = transitionTick + MvpGameRules.TRANSITION_TICKS;
         }
     }
 
@@ -599,18 +604,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         }
     }
 
-    private static boolean movePlayers(State state, MvpRoomTemplate template) {
+    private static void movePlayers(State state, MvpRoomTemplate template) {
         boolean inertia = state.mode == Mode.RANDOM || itemsMode(state.mode) || state.mode == Mode.BOSS_PRACTICE || state.mode == Mode.CLAUDE_PRACTICE;
-        boolean exitOpen = state.dungeon != null && MvpStageExit.available(state.phase,
-                MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId()).kind(),
-                state.dungeon.clearedRooms().contains(state.dungeon.current().roomId()));
-        boolean enteredExit = false;
         int size = MvpGameRules.PLAYER_SIZE;
         for (Fighter fighter : state.fighters.values()) {
             if (fighter.hp == 0) { continue; }
             GameInput.Move move = fighter.movement.next(state.tick);
-            int oldX = fighter.x;
-            int oldY = fighter.y;
             // 문 진입은 남은 속도와 별도로 현재 이동 입력을 확인한다.
             fighter.lastMove = move;
             fighter.velocity = fighter.velocity.next(move == null ? 0 : move.dx(), move == null ? 0 : move.dy(), inertia,
@@ -622,13 +621,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             if (!template.blocksMovement(x, fighter.y, size)) { fighter.x = x; }
             if (!template.blocksMovement(fighter.x, y, size)) { fighter.y = y; }
             fighter.velocity = fighter.velocity.hitWall(fighter.x != targetX, fighter.y != targetY);
-            // 처치한 틱, 계단 위에 서 있기, 입력을 놓은 뒤의 관성은 진입으로 처리하지 않는다.
-            if (exitOpen && move != null && (move.dx() != 0 || move.dy() != 0)
-                    && MvpStageExit.entered(state.roomSize, oldX, oldY, fighter.x, fighter.y)) {
-                enteredExit = true;
-            }
         }
-        return enteredExit;
     }
 
     private static void firePendingShots(State state) {

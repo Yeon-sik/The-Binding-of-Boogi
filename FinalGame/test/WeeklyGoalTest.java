@@ -1075,19 +1075,24 @@ public final class WeeklyGoalTest {
         private void useStageExit() throws IOException {
             long start = view.game().tick();
             var size = MvpRoomGrid.sizeOf(view.game());
-            boolean leaveFirst = MvpStageExit.contains(size, self(view.game()).x(), self(view.game()).y());
             while (view.game().phase() == GameSnapshot.Phase.RUNNING && view.game().tick() - start < 180) {
                 GameSnapshot game = view.game();
                 var player = self(game);
-                if (leaveFirst && !MvpStageExit.contains(size, player.x(), player.y())) { leaveFirst = false; }
                 int dx = MvpStageExit.centerX(size) - player.x() - MvpGameRules.PLAYER_SIZE / 2;
                 int dy = MvpStageExit.centerY(size) - player.y() - MvpGameRules.PLAYER_SIZE / 2;
-                inputFrom(view, leaveFirst ? new GameInput.Move(-1, 0)
-                        : new GameInput.Move(Math.abs(dx) > 6 ? Integer.signum(dx) : 0, Math.abs(dy) > 6 ? Integer.signum(dy) : 0));
+                if (Math.abs(dx) <= 6 && Math.abs(dy) <= 6) { break; }
+                inputFrom(view, new GameInput.Move(Math.abs(dx) > 6 ? Integer.signum(dx) : 0,
+                        Math.abs(dy) > 6 ? Integer.signum(dy) : 0));
                 await(() -> view.game().tick() > game.tick());
             }
+            var player = self(view.game());
+            check(view.game().phase() == GameSnapshot.Phase.RUNNING && MvpStageExit.inRange(size, player.x(), player.y()),
+                    "Walking onto the stairs leaves the network match running");
+            inputFrom(view, new GameInput.Move(0, 0));
+            inputFrom(view, new GameInput.Interact());
+            await(() -> view.game().phase() != GameSnapshot.Phase.RUNNING);
             check(view.game().phase() == GameSnapshot.Phase.TRANSITION || view.game().phase() == GameSnapshot.Phase.CLEARED,
-                    "the server accepts deliberate stair entry for both players");
+                    "the server advances both players when one interacts with the stairs");
         }
 
         private void goThrough(MvpDungeonMap.Direction direction, String target) throws IOException {
