@@ -788,13 +788,13 @@ final class MvpArenaRenderer {
                     : room.visited() ? new Color(176, 146, 107) : new Color(72, 82, 72));
             g.fillRect(x, y, cellWidth, cellHeight);
             g.setStroke(new BasicStroke(current ? 2 : 1));
-            g.setColor(switch (room.kind()) {
+            g.setColor(!room.visited() ? new Color(227, 222, 192) : switch (room.kind()) {
                 case GOLD, BOSS -> new Color(255, 202, 106);
                 case SHOP -> new Color(215, 188, 241);
                 default -> new Color(227, 222, 192);
             });
             g.drawRect(x, y, cellWidth, cellHeight);
-            String marker = switch (room.kind()) {
+            String marker = !room.visited() ? "?" : switch (room.kind()) {
                 case START -> "S";
                 case NORMAL -> room.id().substring(room.id().length() - 1);
                 case SHOP -> "상";
