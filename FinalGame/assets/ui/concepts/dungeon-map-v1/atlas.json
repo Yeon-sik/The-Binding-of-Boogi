@@ -95,14 +95,20 @@
       9,
       8
     ],
-    "link-vertical": [
+    "marker-unknown": [
       200,
+      278,
+      9,
+      8
+    ],
+    "link-vertical": [
+      213,
       278,
       3,
       7
     ],
     "link-horizontal": [
-      207,
+      220,
       278,
       7,
       3
@@ -124,6 +130,7 @@
     "marker-shop": "parts/marker-shop.png",
     "marker-boss": "parts/marker-boss.png",
     "marker-normal": "parts/marker-normal.png",
+    "marker-unknown": "parts/marker-unknown.png",
     "marker-check": "parts/marker-check.png"
   },
   "schemaVersion": 1,
@@ -171,6 +178,7 @@
     "kindMarkers",
     "text"
   ],
+  "unvisitedFrame": "marker-unknown",
   "kindFrames": {
     "START": "marker-entrance",
     "NORMAL": "marker-normal",

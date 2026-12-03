@@ -25,7 +25,7 @@ final class MvpMapArt {
         var parts = new HashMap<String, BufferedImage>();
         for (String id : new String[] {"paper-compact", "paper-expanded", "room-cleared", "room-visited", "room-unvisited",
                 "room-current-0", "room-current-1", "room-current-2", "link-horizontal", "link-vertical",
-                "marker-entrance", "marker-normal", "marker-gold", "marker-shop", "marker-boss", "marker-check"}) {
+                "marker-entrance", "marker-normal", "marker-gold", "marker-shop", "marker-boss", "marker-check", "marker-unknown"}) {
             BufferedImage image = loader.apply(ROOT + id + ".png");
             if (image == null) { return null; }
             parts.put(id, image);
@@ -72,7 +72,7 @@ final class MvpMapArt {
                 String state = room.id().equals(dungeon.currentRoomId()) ? "current-" + currentFrame(now)
                         : room.cleared() ? "cleared" : room.visited() ? "visited" : "unvisited";
                 part(g, "room-" + state, x, y, scale);
-                String marker = switch (room.kind()) {
+                String marker = !room.visited() ? "unknown" : switch (room.kind()) {
                     case START -> "entrance"; case NORMAL -> "normal"; case GOLD -> "gold"; case SHOP -> "shop"; case BOSS -> "boss";
                 };
                 part(g, "marker-" + marker, x + 5 * scale, y + 4 * scale, scale);

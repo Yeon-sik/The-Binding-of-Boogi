@@ -27,11 +27,12 @@ GLYPHS = {
     "shop": ("..#####..", "...###...", "..#####..", ".#######.", ".##...##.", ".###.###.", "..#####..", "...###..."),
     "boss": ("..#####..", ".#######.", "###.#.###", "##..#..##", ".#######.", "..#.#.#..", "..#####..", "...#.#..."),
     "normal": (".........", ".........", "...###...", "...###...", "...###...", ".........", ".........", "........."),
+    "unknown": ("...###...", "..#...#..", "......#..", ".....#...", "....#....", ".........", "....#....", "........."),
     "check": (".........", ".......#.", "......##.", ".#...##..", ".##.##...", "..###....", "...#.....", "........."),
 }
 MARK_COLORS = {"entrance": (193, 205, 182, 255), "gold": (223, 181, 92, 255),
                "shop": (190, 165, 203, 255), "boss": (225, 172, 143, 255),
-               "normal": (181, 160, 144, 255), "check": (156, 185, 143, 255)}
+               "normal": (181, 160, 144, 255), "unknown": (181, 160, 144, 255), "check": (156, 185, 143, 255)}
 THEMES = {
     "entrance": {"stone": (89, 77, 83, 255), "light": (125, 112, 112, 255), "mid": (109, 97, 100, 255),
                  "shade": (59, 48, 57, 255), "wood": (69, 48, 48, 255), "woodLight": (100, 70, 61, 255),
@@ -351,7 +352,8 @@ def compose_map(parts, expanded=False, phase=0):
         x, y = room["x"] * 23, room["y"] * 18
         state = "current-" + str(phase) if room["state"] == "current" else room["state"]
         paste("room-" + state, (x, y))
-        paste("marker-" + room["kind"], (x + 5, y + 4))
+        kind = "unknown" if room["state"] == "unvisited" else room["kind"]
+        paste("marker-" + kind, (x + 5, y + 4))
     if expanded:
         for i, (kind, label) in enumerate((("entrance", "입구"), ("gold", "황금방"), ("shop", "상점"), ("boss", "보스"))):
             x = 21 + i * 74
@@ -531,6 +533,7 @@ def export(rebuild=False):
                       "markerOffset": [5, 4], "textIsSeparate": True,
                       "linkOffsets": {"horizontal": [17, 6], "vertical": [8, 13]},
                       "drawOrder": ["links", "roomStates", "kindMarkers", "text"],
+                      "unvisitedFrame": "marker-unknown",
                       "kindFrames": {"START": "marker-entrance", "NORMAL": "marker-normal", "GOLD": "marker-gold",
                                      "SHOP": "marker-shop", "BOSS": "marker-boss"},
                       "layout": {"compact": {"position": [790, 23], "gridOrigin": [14, 30], "scale": 1},

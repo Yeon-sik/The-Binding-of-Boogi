@@ -31,6 +31,7 @@ public final class MvpDoorsMapScreenTest {
                 nativeAssets(sprites);
                 doorOpening(sprites, output);
                 mapConnections(sprites, output);
+                unknownRooms(sprites);
                 keyboard(output);
                 teamControls(output);
             } catch (java.io.IOException error) { throw new AssertionError(error); }
@@ -155,10 +156,51 @@ public final class MvpDoorsMapScreenTest {
     }
 
     private static BufferedImage mapImage(MvpMapArt art, MvpDungeonView map, long now) {
-        var image = new BufferedImage(140, 129, BufferedImage.TYPE_INT_ARGB);
+        return mapImage(art, map, now, false);
+    }
+
+    private static BufferedImage mapImage(MvpMapArt art, MvpDungeonView map, long now, boolean expanded) {
+        var image = new BufferedImage(expanded ? MvpMapArt.EXPANDED_WIDTH : MvpMapArt.COMPACT_WIDTH,
+                expanded ? MvpMapArt.EXPANDED_HEIGHT : MvpMapArt.COMPACT_HEIGHT, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
-        try { art.paint(g, map, 1, now, 0, 0, false); } finally { g.dispose(); }
+        try { art.paint(g, map, 1, now, 0, 0, expanded); } finally { g.dispose(); }
         return image;
+    }
+
+    private static void unknownRooms(MvpSprites sprites) {
+        var layout = new DungeonLayout(List.of(
+                new DungeonLayout.Cell("A", DungeonLayout.Kind.NORMAL, 1, 1, -1),
+                new DungeonLayout.Cell("GOLD", DungeonLayout.Kind.GOLD, 2, 1, 0),
+                new DungeonLayout.Cell("SHOP", DungeonLayout.Kind.SHOP, 1, 2, 0),
+                new DungeonLayout.Cell("BOSS", DungeonLayout.Kind.BOSS, 1, 0, 0)));
+        var before = GameSnapshot.Dungeon.beginStage(new GameSnapshot.RoomVisit("A", 1), null, layout);
+        var visit = before.clearCurrent().enter(new GameSnapshot.RoomVisit("GOLD", 2));
+        var returnToStart = visit.clearCurrent().enter(new GameSnapshot.RoomVisit("A", 3));
+        for (boolean expanded : new boolean[] {false, true}) {
+            int scale = expanded ? 2 : 1;
+            int goldX = (expanded ? 117 : 48) + 28 * scale;
+            int y = (expanded ? 79 : 48) + 22 * scale;
+            var hidden = drawRoomMarkers(sprites, before, expanded);
+            for (int dy = 0; dy < 8 * scale; dy++) {
+                for (int dx = 0; dx < 9 * scale; dx++) {
+                    int pixel = hidden.getRGB(goldX + dx, y + dy);
+                    check(pixel == hidden.getRGB(goldX - 23 * scale + dx, y + 18 * scale + dy)
+                            && pixel == hidden.getRGB(goldX - 23 * scale + dx, y - 18 * scale + dy),
+                            "All three special rooms use the same unvisited marker");
+                }
+            }
+            int pixelX = goldX + 4 * scale;
+            check(hidden.getRGB(pixelX, y) == 0xffb5a090, "An unvisited room draws the question mark");
+            check(drawRoomMarkers(sprites, visit, expanded).getRGB(pixelX, y) == 0xffdfb55c,
+                    "Entering the room reveals its gold marker");
+            check(drawRoomMarkers(sprites, returnToStart, expanded).getRGB(pixelX, y) == 0xffdfb55c,
+                    "The revealed marker remains visible after leaving the room");
+        }
+    }
+
+    private static BufferedImage drawRoomMarkers(MvpSprites sprites, GameSnapshot.Dungeon dungeon, boolean expanded) {
+        var game = new GameSnapshot(0, GameSnapshot.Phase.RUNNING, 1, List.of(), List.of(), List.of(), dungeon);
+        return mapImage(sprites.mapArt(), MvpDungeonView.from(game), 0, expanded);
     }
 
     private static void keyboard(Path output) throws java.io.IOException {
