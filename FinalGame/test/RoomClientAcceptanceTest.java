@@ -7,6 +7,7 @@ import java.awt.event.ActionEvent;
 import java.awt.event.InputEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.awt.event.MouseWheelEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -26,6 +27,7 @@ import javax.swing.JComponent;
 import javax.swing.JFrame;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
+import javax.swing.JScrollPane;
 import javax.swing.JTable;
 import javax.swing.JTextArea;
 import javax.swing.JTextField;
@@ -592,6 +594,11 @@ public final class RoomClientAcceptanceTest {
             return null;
         });
         await("room list refresh", () -> browser(b) && b.view().rooms().size() == 2);
+        edt(() -> {
+            layout(b.panel);
+            check(!roomScroll(b).getVerticalScrollBar().isVisible(), "two rooms fit without a scrollbar");
+            return null;
+        });
         capture(b, output.resolve("rooms.png"));
         capture(a, output.resolve("create.png"));
         System.out.println("[PASS] actual v7 GUI connect, signup, duplicate accounts/sessions and login");
@@ -610,8 +617,14 @@ public final class RoomClientAcceptanceTest {
         check(edt(() -> ((JTextField) find(b.panel, "roomName")).isEnabled()
                 && ((JTextField) find(b.panel, "roomName")).getText().equals("작성 중인 방 이름")), "live directory preserves in-progress room name");
         b.click("createBack"); b.click("startJoin");
+        roomScrollGestures(b);
+        capture(b, output.resolve("room-scrollbar.png"));
         b.set("roomSearch", "no-such-room");
-        check(edt(() -> table(b).getRowCount() == 0 && !button(b, "joinRoom").isEnabled()), "empty search disables join");
+        check(edt(() -> {
+            layout(b.panel);
+            return table(b).getRowCount() == 0 && !button(b, "joinRoom").isEnabled()
+                    && !roomScroll(b).getVerticalScrollBar().isVisible();
+        }), "empty search hides the scrollbar and disables join");
         capture(b, output.resolve("search-empty.png"));
         b.set("roomSearch", "연습");
         check(edt(() -> table(b).getRowCount() == 1), "Korean room-name search");
@@ -927,6 +940,29 @@ public final class RoomClientAcceptanceTest {
     }
     private static boolean entered(UiClient client) throws Exception { return edt(client.panel::acceptsGameInput); }
     private static JTable table(UiClient client) { return (JTable) find(client.panel, "roomTable"); }
+    private static JScrollPane roomScroll(UiClient client) { return (JScrollPane) table(client).getParent().getParent(); }
+
+    private static void roomScrollGestures(UiClient client) throws Exception {
+        edt(() -> {
+            layout(client.panel);
+            var scroll = roomScroll(client);
+            var bar = scroll.getVerticalScrollBar();
+            check(table(client).getRowCount() == 3 && bar.isVisible(), "an extra room displays the scrollbar");
+            scroll.dispatchEvent(new MouseWheelEvent(scroll, MouseEvent.MOUSE_WHEEL, 0, 0, 8, 8, 0, false,
+                    MouseWheelEvent.WHEEL_UNIT_SCROLL, 3, 1));
+            check(bar.getValue() + bar.getVisibleAmount() == bar.getMaximum(), "the wheel reaches the last room");
+            bar.setValue(0);
+            int x = bar.getWidth() / 2, start = bar.getHeight() / 4, end = bar.getHeight() - 1;
+            bar.dispatchEvent(new MouseEvent(bar, MouseEvent.MOUSE_PRESSED, 0, InputEvent.BUTTON1_DOWN_MASK,
+                    x, start, 1, false, MouseEvent.BUTTON1));
+            bar.dispatchEvent(new MouseEvent(bar, MouseEvent.MOUSE_DRAGGED, 0, InputEvent.BUTTON1_DOWN_MASK,
+                    x, end, 0, false, MouseEvent.NOBUTTON));
+            bar.dispatchEvent(new MouseEvent(bar, MouseEvent.MOUSE_RELEASED, 0, 0, x, end, 1, false, MouseEvent.BUTTON1));
+            check(bar.getValue() + bar.getVisibleAmount() == bar.getMaximum(), "dragging the thumb reaches the last room");
+            return null;
+        });
+    }
+
     private static JButton button(UiClient client, String name) { return (JButton) find(client.panel, name); }
     private static Component find(Container root, String name) {
         for (Component component : root.getComponents()) {
