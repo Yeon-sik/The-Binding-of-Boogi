@@ -127,15 +127,15 @@ public final class MvpDungeonScreenTest {
         sent.clear(); clock.set(100_000_000L); screen.pulse();
         check(sent.isEmpty() && screen.displayedGame().players().getFirst().x() == 48,
                 "Room visit change clears keys and snaps interpolation even within the same stage");
-        check(label(screen.component(), "dungeonLabel").contains("일반방 2"), "Current room label follows the dungeon snapshot");
+        check(roomCaption(screen.component()).contains("일반방 2"), "Current room label follows the dungeon snapshot");
         screen.showDungeon(envelope(12, 500), metadata(12, "FIGHT_1", 1));
-        check(label(screen.component(), "dungeonLabel").contains("일반방 2"), "Older visit cannot overwrite the room on a newer game tick");
+        check(roomCaption(screen.component()).contains("일반방 2"), "Older visit cannot overwrite the room on a newer game tick");
         try {
             screen.showDungeon(envelope(12, 48), metadata(13, "FIGHT_2", 2));
             throw new AssertionError("Mismatched dungeon tick was accepted");
         } catch (IllegalArgumentException expected) { /* 서로 다른 시점의 사본을 섞지 않는다. */ }
         screen.leaveRoom();
-        check(label(screen.component(), "dungeonLabel").isEmpty(), "Leaving clears room and minimap data");
+        check(roomCaption(screen.component()).isEmpty(), "Leaving clears room and minimap data");
         System.out.println("PASS room context, key/interpolation reset and stale metadata guards");
     }
 
@@ -147,7 +147,7 @@ public final class MvpDungeonScreenTest {
         save(screen, artifacts.resolve("locked.png"));
         fight(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING
-                && label(screen.component(), "dungeonLabel").contains("정리 완료"), "Normal room clears without a stage transition");
+                && roomCaption(screen.component()).contains("정리 완료"), "Normal room clears without a stage transition");
         save(screen, artifacts.resolve("open.png"));
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         save(screen, artifacts.resolve("room2.png"));
@@ -177,15 +177,17 @@ public final class MvpDungeonScreenTest {
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
         BufferedImage door = save(screen, artifacts.resolve("descent-00.png"));
+        BufferedImage playerHud = hudPart(screen, "localPlayerHud"), controlsHud = hudPart(screen, "movementKeys");
         for (int i = 1; i <= 40; i++) {
             clock.addAndGet(50_000_000L); screen.pulse(); local.step();
             if (i == 7) { save(screen, artifacts.resolve("descent-07.png")); }
             if (i == 24) {
                 BufferedImage stairs = save(screen, artifacts.resolve("descent-24.png"));
                 check(different(door, stairs, 350, 190, 450, 280) > 80000, "Stairwell replaces the play area");
-                check(different(door, stairs, 0, 0, 960, 54) == 0 && different(door, stairs, 0, 650, 960, 30) == 0,
-                        "HUD and controls keep their exact pixels during the descent");
-                check(different(door, stairs, 16, 87, 168, 58) == 0, "The minimap paper and floor label remain visible");
+                check(different(playerHud, hudPart(screen, "localPlayerHud"), 0, 0, playerHud.getWidth(), playerHud.getHeight()) == 0
+                        && different(controlsHud, hudPart(screen, "movementKeys"), 0, 0, controlsHud.getWidth(), controlsHud.getHeight()) == 0,
+                        "Overlay player HUD and controls retain their pixels during the descent");
+                check(different(door, stairs, 795, 27, 120, 20) == 0, "The top-right map paper and floor label remain visible");
                 clock.addAndGet(1_100_000_000L); screen.pulse();
                 BufferedImage delayed = save(screen, artifacts.resolve("descent-late.png"));
                 check(different(stairs, delayed, 350, 260, 450, 220) > 6000, "Steps keep moving while the next snapshot is late");
@@ -211,8 +213,19 @@ public final class MvpDungeonScreenTest {
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.CLEARED && label(screen.component(), "phaseLabel").equals("클리어"),
                 "Keyboard -> local game -> both stages -> final screen");
-        check(screen.resultAnimationMillisRemaining() == 0, "The exit does not replay the completed defeat animation");
-        save(screen, artifacts.resolve("cleared.png"));
+        check(screen.resultAnimationMillisRemaining() == MvpEndingScene.DURATION_MS,
+                "The final exit starts the ending after the completed boss defeat");
+        BufferedImage cleared = save(screen, artifacts.resolve("cleared.png"));
+        var endingHud = hudPart(screen, "localPlayerHud");
+        clock.addAndGet(2_190_000_000L);
+        screen.pulse();
+        save(screen, artifacts.resolve("ending-campus.png"));
+        clock.addAndGet(3_010_000_000L);
+        screen.pulse();
+        var title = save(screen, artifacts.resolve("ending-title.png"));
+        check(different(cleared, title, 350, 190, 340, 260) > 40_000, "The campus replaces the final room");
+        check(different(endingHud, hudPart(screen, "localPlayerHud"), 0, 0, endingHud.getWidth(), endingHud.getHeight()) == 0
+                && different(cleared, title, 795, 27, 120, 20) == 0, "The player HUD and minimap survive the ending");
         local.restart();
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
                 "Restart discards the old visited and cleared map");
@@ -319,6 +332,24 @@ public final class MvpDungeonScreenTest {
         return image;
     }
 
+    private static BufferedImage hudPart(MvpGameScreen screen, String name) {
+        JComponent part = named(screen.component(), name);
+        BufferedImage image = new BufferedImage(part.getWidth(), part.getHeight(), BufferedImage.TYPE_INT_RGB);
+        Graphics2D g = image.createGraphics();
+        try { part.printAll(g); } finally { g.dispose(); }
+        return image;
+    }
+
+    private static JComponent named(Container root, String name) {
+        for (Component child : root.getComponents()) {
+            if (name.equals(child.getName())) { return (JComponent) child; }
+            if (child instanceof Container nested) {
+                JComponent found = named(nested, name); if (found != null) { return found; }
+            }
+        }
+        return null;
+    }
+
     private static int different(BufferedImage first, BufferedImage second, int x, int y, int width, int height) {
         int changed = 0;
         for (int row = y; row < y + height; row++) {
@@ -331,6 +362,10 @@ public final class MvpDungeonScreenTest {
 
     private static void layout(Container parent) {
         parent.doLayout(); for (Component child : parent.getComponents()) { if (child instanceof Container nested) { layout(nested); } }
+    }
+
+    private static String roomCaption(Container root) {
+        return named(root, "gameArena").getAccessibleContext().getAccessibleDescription();
     }
 
     private static String label(Container root, String name) {

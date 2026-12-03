@@ -28,10 +28,16 @@ public final class DevClientLauncherTest {
         }
         for (var scene : ClientAudio.Track.values()) {
             short[] song = ClientAudio.load(scene.file);
+            check(song.length >= 90 * ClientAudio.RATE * 2, "long-form arrangement " + scene);
+            for (int channel = 0; channel < 2; channel++) {
+                check(Math.abs(song[channel] - song[song.length - 2 + channel]) < 1600, "continuous loop edge " + scene);
+            }
             int sample = 0;
+            byte[] opening = null;
             // Render beyond the loop seam. Compare both channels to the distributed master once the fade settles.
             for (int i = 0; i < song.length / (ClientAudio.FRAMES * 2) + 3; i++) {
                 mixer.render(0, scene, 0, 60, block);
+                if (i == 54) { opening = block.clone(); }
                 for (int j = 0; j < block.length; j += 2) {
                     int actual = (short) ((block[j] & 255) | (block[j + 1] << 8));
                     if (i > 50 && actual != Math.round(song[sample] * 0.60f)) {
@@ -40,6 +46,9 @@ public final class DevClientLauncherTest {
                     sample = (sample + 1) % song.length;
                 }
             }
+            for (int i = 0; i < 60; i++) { mixer.render(0, null, 0, 60, block); }
+            for (int i = 0; i <= 54; i++) { mixer.render(0, scene, 0, 60, block); }
+            check(!java.util.Arrays.equals(block, opening), "a returning scene resumes its own score " + scene);
         }
         for (int i = 0; i < 60; i++) { mixer.render(0, null, 0, 60, block); }
         check(java.util.Arrays.equals(block, new byte[block.length]), "scene fades to silence");
@@ -50,8 +59,14 @@ public final class DevClientLauncherTest {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length == 2 && args[0].equals("--live-update")) {
+            var build = new DevClientLauncher.GitHubBuilds(Path.of(args[1])).latest();
+            System.out.println(build.runId() + "\t" + build.commit());
+            return;
+        }
         Path bundled = Path.of(args[0]).toAbsolutePath();
         Path cache = Path.of(args[1]);
+        latestBuildLookup();
         packagedSounds();
         SwingUtilities.invokeAndWait(() -> new RoomClientPanel("127.0.0.1", 5000, "", new MvpGameScreen()));
         if (DevClientLauncherTest.class.getClassLoader().getResource("GameServer.class") != null) {
@@ -110,6 +125,27 @@ public final class DevClientLauncherTest {
                 && DevClientLauncher.githubError(1, "dial tcp: no such host").contains("네트워크"), "specific GitHub errors");
         SwingUtilities.invokeAndWait(() -> checkScreen(cache));
         System.out.println("PASS: startup stages, Korean errors, screen, client JAR, cache reuse, checksum rejection, offline fallback and repair");
+    }
+
+    private static void latestBuildLookup() throws Exception {
+        var calls = new ArrayList<String>();
+        var recent = DevClientLauncher.latestBuild(parameters -> {
+            calls.add(parameters);
+            return "42\t" + SECOND + "\n";
+        });
+        check(calls.equals(List.of("per_page=100")) && recent.equals(new DevClientLauncher.Build("42", SECOND)),
+                "a recent successful publication wins without querying the stale server filter");
+        calls.clear();
+        var older = DevClientLauncher.latestBuild(parameters -> {
+            calls.add(parameters);
+            return calls.size() == 1 ? "" : "3\t" + FIRST;
+        });
+        check(calls.equals(List.of("per_page=100", "branch=main&event=push&status=success&per_page=1"))
+                && older.equals(new DevClientLauncher.Build("3", FIRST)), "look beyond a page full of unrelated runs");
+        try {
+            DevClientLauncher.latestBuild(parameters -> "");
+            throw new AssertionError("a missing successful main push must not select another build");
+        } catch (IOException expected) { check(expected.getMessage().contains("main"), "identify the missing main build"); }
     }
 
     private static void checkScreen(Path output) {

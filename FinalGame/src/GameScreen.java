@@ -15,6 +15,9 @@ public interface GameScreen {
     /** 게임 HUD에 방 나가기 버튼을 둘 공간이 있으면 배치한다. */
     default boolean placeRoomAction(JComponent action) { return false; }
 
+    /** 로컬 표시 설정. 전투 규칙과 서버 입력에는 영향을 주지 않는다. */
+    default void showHitboxes(boolean enabled) { }
+
     /** 방 참가 직후 한 번. selfPlayerId로 자기 캐릭터를 구분한다. */
     void enterRoom(String selfPlayerId, GameInputSink input);
 
@@ -67,6 +70,9 @@ public interface GameScreen {
 
     /** 결과 모션이 남아 있으면 대기실로 돌아가기까지 기다릴 밀리초를 반환한다. */
     default int resultAnimationMillisRemaining() { return 0; }
+
+    /** 사용자가 승리 연출을 건너뛰면 대기실 화면을 즉시 다시 판단한다. */
+    default void onResultSkipped(Runnable refresh) { }
 
     /** 방 퇴장·연결 종료. 유지 입력·보간·표시 상태를 모두 비우고 sink를 더 쓰지 않는다. */
     void leaveRoom();

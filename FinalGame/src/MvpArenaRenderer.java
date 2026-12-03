@@ -19,12 +19,13 @@ final class MvpArenaRenderer {
     private static final Color LABEL_LIGHT = new Color(236, 232, 207);
     private static final Color SELF = new Color(42, 200, 172);
     private static final Color OTHER = new Color(247, 188, 81);
+    private static final BasicStroke HITBOX_OUTLINE = new BasicStroke(3f);
+    private static final BasicStroke HITBOX_LINE = new BasicStroke(1f);
     private static final Color AURA_HALO = new Color(0x529365d8, true);
     private static final BufferedImage AURA_SPARK = sparkleSprite(0xffb882ef);
     private static final BufferedImage STEP_SPARK = sparkleSprite(0xff65dcd5);
     private static final int ROOM_BORDER = MvpRoomArt.BORDER;
     private static final int DOOR_DEPTH = 30;
-    private static final int ROOM_LABEL_HEIGHT = 30;
     private static final int PLAYER_SPRITE_FOOT_Y = 60;
     private static final double BOSS_SPRITE_SCALE = MvpVscodeBossAttack.SPRITE_SCALE;
     private static final long WALK_HOLD_NANOS = 100_000_000L;
@@ -45,10 +46,7 @@ final class MvpArenaRenderer {
     private final List<SignalMark> signals = new ArrayList<>();
     /** 재접속을 기다리는 참가자와 유예가 끝나는 표시 시각. */
     private Map<String, Long> awayUntil = Map.of();
-    private String connectionNotice;
-    private boolean connectionWarning;
     private final Map<MvpDungeonMap.Direction, DoorMotion> doorMotions = new HashMap<>();
-    private boolean expandedMap;
     private Map<String, PlayerOutfit> outfits = Map.of();
 
     void setOutfits(Map<String, PlayerOutfit> players) { outfits = Map.copyOf(players); }
@@ -79,31 +77,21 @@ final class MvpArenaRenderer {
         awayUntil = Map.copyOf(next);
     }
 
-    void connectionNotice(String text, boolean warning) {
-        connectionNotice = text;
-        connectionWarning = warning;
-    }
-
     void clearTeam() {
         signals.clear();
         awayUntil = Map.of();
-        connectionNotice = null;
     }
 
     void reset() {
-        poses.clear(); bullets.clear(); doorMotions.clear(); signals.clear(); expandedMap = false;
+        poses.clear(); bullets.clear(); doorMotions.clear(); signals.clear();
         previous = null; bossDefeat = null; localDx = 0; localDy = 0; localAim = null;
     }
-
-    void expandedMap(boolean expanded) { expandedMap = expanded; }
 
     void resetForBossClear(long now) {
         GameSnapshot before = previous;
         var doors = Map.copyOf(doorMotions);
-        boolean wasExpanded = expandedMap;
         reset();
         doorMotions.putAll(doors);
-        expandedMap = wasExpanded;
         if (before == null || before.phase() != GameSnapshot.Phase.RUNNING || sprites.bossDeath(0) == null) { return; }
         before.monsters().stream().filter(monster -> monster.kindId().equals(MvpGameRules.CHASER)
                 || monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)).findFirst()
@@ -213,18 +201,6 @@ final class MvpArenaRenderer {
         }
         DungeonLayout.Kind roomKind = dungeon == null ? DungeonLayout.Kind.NORMAL : dungeon.currentRoom().kind();
         boolean bossRoom = roomKind == DungeonLayout.Kind.BOSS;
-        g.setColor(switch (roomKind) {
-            case SHOP -> new Color(92, 66, 112);
-            case GOLD -> new Color(108, 83, 42);
-            case BOSS -> new Color(114, 63, 54);
-            default -> new Color(56, 88, 77);
-        });
-        int roomLabelTop = roomLabelTop(dungeon);
-        g.fillRoundRect(room.centerX() - 78, roomLabelTop, 156, ROOM_LABEL_HEIGHT, 4, 4);
-        g.setFont(sprites.font(12));
-        g.setColor(LABEL_LIGHT);
-        centered(g, world == null ? "과제 탈출" : dungeon == null ? "STAGE " + world.stageId()
-                : world.stageId() + " · " + dungeon.currentRoom().label(), room.centerX(), roomLabelTop + 20);
         if (world == null) { overlay(g, room, "게임 대기 중", "두 플레이어가 준비하면 시작합니다."); return; }
         if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP
                 && world.players().stream().anyMatch(p -> p.potions() >= 0)) {
@@ -283,13 +259,10 @@ final class MvpArenaRenderer {
                 name += " · 연결 끊김 " + Math.max(0, (awayDeadline - now + 999_999_999L) / 1_000_000_000L) + "초";
             }
             paintPlayerName(g, name, cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
-            health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
         paintSignals(g, world, room, now);
-        paintBossHealth(g, world, room);
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
             switch (world.phase()) {
-                case CLEARED -> overlay(g, room, "과제 제출 완료", "모든 스테이지를 클리어했습니다.");
                 case FAILED -> overlay(g, room, "과제에 파묻혔습니다", "다시 준비하고 도전하세요.");
                 case ABORTED -> overlay(g, room, "경기 종료", "플레이어 이탈 또는 연결 종료로 취소되었습니다.");
                 case RUNNING -> {
@@ -300,14 +273,6 @@ final class MvpArenaRenderer {
             }
         }
         paintChatBubbles(g, world, room.width(), now);
-        if (expandedMap && dungeon != null && sprites.mapArt() != null) {
-            g.setColor(new Color(16, 13, 23, 185));
-            int margin = MvpDoorArt.VIEW_MARGIN;
-            g.fillRect(-margin, -margin, room.width() + margin * 2, room.height() + margin * 2);
-            sprites.mapArt().paint(g, dungeon, world.stageId(), now,
-                    room.centerX() - MvpMapArt.EXPANDED_WIDTH / 2, room.centerY() - MvpMapArt.EXPANDED_HEIGHT / 2, true);
-        }
-        paintConnectionNotice(g, room, roomLabelTop + ROOM_LABEL_HEIGHT + 8);
     }
 
     /** 신호는 3초 동안 표시한다. 집중은 대상 몬스터, 도와줘는 보낸 참가자를 따라간다. */
@@ -372,14 +337,31 @@ final class MvpArenaRenderer {
         g.setStroke(stroke);
     }
 
-    private void paintConnectionNotice(Graphics2D g, MvpRoomGrid.Size room, int top) {
-        if (connectionNotice == null) { return; }
-        g.setFont(sprites.font(13));
-        int width = g.getFontMetrics().stringWidth(connectionNotice) + 32;
-        g.setColor(connectionWarning ? new Color(92, 38, 42, 235) : new Color(26, 74, 66, 235));
-        g.fillRoundRect(room.centerX() - width / 2, top, width, 28, 8, 8);
-        g.setColor(connectionWarning ? new Color(255, 196, 170) : new Color(200, 255, 236));
-        centered(g, connectionNotice, room.centerX(), top + 19);
+    static void paintHitboxes(Graphics2D graphics, GameSnapshot world) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+            for (var player : world.players()) {
+                if (player.hp() > 0) {
+                    hitbox(g, player.x(), player.y(), MvpGameRules.PLAYER_SIZE, Color.CYAN);
+                }
+            }
+            for (var monster : world.monsters()) {
+                if (monster.hp() > 0) {
+                    int radius = (int) Math.round(MvpGameRules.monsterHitRadius(monster.kindId()));
+                    hitbox(g, monster.x() - radius, monster.y() - radius, 2 * radius, Color.ORANGE);
+                }
+            }
+        } finally { g.dispose(); }
+    }
+
+    private static void hitbox(Graphics2D g, int left, int top, int size, Color colour) {
+        g.setStroke(HITBOX_OUTLINE);
+        g.setColor(INK);
+        g.drawRect(left, top, size, size);
+        g.setStroke(HITBOX_LINE);
+        g.setColor(colour);
+        g.drawRect(left, top, size, size);
     }
 
     private void paintStageExit(Graphics2D g, MvpRoomGrid.Size room, int stage) {
@@ -504,11 +486,6 @@ final class MvpArenaRenderer {
         return text.offsetByCodePoints(0, start);
     }
 
-    private static int roomLabelTop(MvpDungeonView dungeon) {
-        boolean upperDoor = dungeon != null && dungeon.currentRoom().exits().containsKey(MvpDungeonMap.Direction.UP);
-        return upperDoor ? DOOR_DEPTH + 8 : 14;
-    }
-
     private void paintPotionStand(Graphics2D g, int x, int y) {
         g.setColor(new Color(36, 34, 49)); g.fillRect(x - 62, y - 42, 124, 80);
         g.setColor(new Color(127, 110, 132)); g.drawRect(x - 62, y - 42, 124, 80);
@@ -631,16 +608,11 @@ final class MvpArenaRenderer {
         } finally { fallback.dispose(); }
     }
 
-    private void paintBossHealth(Graphics2D g, GameSnapshot world, MvpRoomGrid.Size room) {
-        world.monsters().stream().filter(monster -> monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)).findFirst().ifPresent(monster -> {
-            int width = 260;
-            int left = room.centerX() - width / 2;
-            int top = room.height() + 58;
-            g.setColor(new Color(30, 22, 30, 230)); g.fillRect(left - 8, top - 22, width + 16, 33);
-            g.setFont(sprites.font(11)); g.setColor(new Color(238, 218, 188));
-            centered(g, "VS CODE   " + monster.hp() + " / " + monster.maxHp(), room.centerX(), top - 7);
-            health(g, left, top, width, monster.hp(), monster.maxHp(), new Color(181, 68, 66));
-        });
+    void paintEndingPlayer(Graphics2D g, String id, int x, int feet, double scale, int step, long now) {
+        PlayerOutfit outfit = outfits.getOrDefault(id, PlayerOutfit.DEFAULT);
+        var pose = new MvpPlayerAnimation.Pose(MvpPlayerAnimation.Facing.DOWN, step, -1);
+        paintRewardEffects(g, outfit, x, feet, scale, now);
+        paintOutfit(g, outfit, pose, x, feet, scale);
     }
 
     void paintOutfitPreview(Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) {

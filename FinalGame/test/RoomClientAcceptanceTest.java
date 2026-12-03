@@ -42,6 +42,7 @@ public final class RoomClientAcceptanceTest {
         menuLayers();
         openingTitle();
         audioLevels();
+        hitboxSetting();
         costumeEntranceTiming();
         lampFlicker();
         cancelledButtonPress();
@@ -293,9 +294,10 @@ public final class RoomClientAcceptanceTest {
                     "both clients retain the two accounts' equipped slots in game");
             for (UiClient client : List.of(a, b)) {
                 edt(() -> {
-                    JLabel label = (JLabel) find(client.panel, "dungeonLabel");
-                    client.checkVisible(label, "dungeonLabel");
-                    check(label.getText().equals("시작방 · 문 열림"), "verified room reaches the gameplay HUD");
+                    var arena = (JComponent) find(client.panel, "gameArena");
+                    client.checkVisible(arena, "gameArena");
+                    check("시작방 · 문 열림".equals(arena.getAccessibleContext().getAccessibleDescription())
+                            && find(client.panel, "dungeonLabel") == null, "room status belongs only to the field");
                     JLabel ping = (JLabel) find(client.panel, "pingLabel");
                     client.checkVisible(ping, "pingLabel");
                     check(ping.getText().equals("(" + client.view().pingMillis() + " ms)"), "HUD shows the measured ping in ms");
@@ -504,6 +506,7 @@ public final class RoomClientAcceptanceTest {
             String text = "한글 | 채팅 " + i;
             sent.add(sender.view().selfPlayerId() + ": " + text);
             edt(() -> {
+                gameKey(sender, KeyEvent.VK_ENTER, false);
                 JTextField input = chatInput(sender);
                 sender.checkVisible(input, "gameChatInput");
                 input.setText(text);
@@ -511,7 +514,7 @@ public final class RoomClientAcceptanceTest {
                 check(input.getText().isEmpty(), "queued chat clears the compose field");
                 return null;
             });
-            List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 7), sent.size()));
+            List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 4), sent.size()));
             await("both peers show the latest messages in server order",
                     () -> displayedChat(a).equals(expected) && displayedChat(b).equals(expected));
         }
@@ -652,6 +655,14 @@ public final class RoomClientAcceptanceTest {
         await("verified stub clear", () -> terminal(a, GameSnapshot.Phase.CLEARED) && terminal(b, GameSnapshot.Phase.CLEARED)
                 && a.view().lobby().phase() == LobbySnapshot.Phase.WAITING);
         check(match.equals(a.view().game().matchId()), "stage transition preserves match identity");
+        check(edt(() -> !button(b, "ready").getParent().isVisible()), "victory cutscene holds the game card");
+        edt(() -> {
+            JComponent game = (JComponent) find(b.panel, "mvpGameScreen");
+            var action = game.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+            game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, "skip"));
+            return null;
+        });
+        await("skipping the ending returns immediately to the ready room", () -> edt(() -> button(b, "ready").getParent().isVisible()));
         a.click("ready"); b.click("ready");
         await("restart", () -> running(a, 1) && running(b, 1) && !match.equals(a.view().game().matchId())
                 && a.view().lobby().phase() == LobbySnapshot.Phase.PLAYING);
@@ -693,6 +704,29 @@ public final class RoomClientAcceptanceTest {
         await("the lamp turns off after disconnect", () -> lampPixel(a, "username") == 0xff53566a);
         capture(a, output.resolve("settings-disconnected.png"));
         System.out.println("[PASS] menu and settings navigation, return and disconnect");
+    }
+
+    private static void hitboxSetting() throws Exception {
+        var node = java.util.prefs.Preferences.userRoot().node("NetworkGame/test/hitboxes-" + java.util.UUID.randomUUID());
+        try {
+            edt(() -> {
+                var option = new HitboxOption();
+                option.restore(node);
+                var screen = new ProbeScreen();
+                var panel = new RoomClientPanel("127.0.0.1", 5000, "", screen, RoomCodec.DUNGEON_VERSION, new ClientAudio(), option);
+                var toggle = (JButton) find(panel, "toggleHitboxes");
+                check(!toggle.isSelected() && !screen.hitboxes, "disabling by default");
+                toggle.doClick(0);
+                check(toggle.getText().contains("켜짐") && screen.hitboxes, "settings applies hitboxes to the game screen");
+                var restored = new HitboxOption();
+                restored.restore(node);
+                check(restored.enabled(), "next client restores the saved choice");
+                toggle.doClick(0);
+                restored.restore(node);
+                check(!restored.enabled() && !screen.hitboxes && !toggle.isSelected(), "disabling is saved and applied");
+                return null;
+            });
+        } finally { node.removeNode(); }
     }
 
     private static void audioLevels() throws Exception {
@@ -1074,6 +1108,8 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static final class ProbeScreen implements GameScreen {
+        private boolean hitboxes;
+        @Override public void showHitboxes(boolean enabled) { hitboxes = enabled; }
         private final JPanel component = new JPanel();
         private int entered;
         private int left;

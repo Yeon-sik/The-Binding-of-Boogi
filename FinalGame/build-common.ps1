@@ -179,7 +179,7 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
         Copy-Item -LiteralPath (Join-Path $spriteRoot $relativePath) -Destination $destination
     }
-    foreach ($partsFolder in @('sprites/pixel-grid-v2/room-doors-v1/parts', 'ui/concepts/dungeon-map-v1/parts')) {
+    foreach ($partsFolder in @('sprites/pixel-grid-v2/room-doors-v1/parts', 'ui/concepts/dungeon-map-v1/parts', 'ui/concepts/ingame-chat-v1/parts')) {
         $sourceParts = Join-Path $ProjectRoot "assets/$partsFolder"
         $targetParts = Join-Path $OutputPath "assets/$partsFolder"
         New-Item -ItemType Directory -Force -Path $targetParts | Out-Null

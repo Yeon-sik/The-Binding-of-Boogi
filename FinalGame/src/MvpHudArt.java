@@ -6,14 +6,16 @@ import java.awt.image.BufferedImage;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 
-/** HUD 시트에 있는 금화 명판의 가장자리와 픽셀 무늬를 원래 크기로 이어 붙인다. */
+/** 승인된 HUD 시트의 플레이어 명판, 등껍질, 금화와 보스 체력바를 조립한다. */
 final class MvpHudArt {
-    private static final int EDGE = 8, SHELLS = 3;
+    private static final int EDGE = 8, SHELLS = 5;
+    private final BufferedImage sheet;
     private final BufferedImage[][] tiles = new BufferedImage[3][3];
     private final Icon coin;
     private final Icon[] health = new Icon[SHELLS * 2 + 1];
 
     MvpHudArt(BufferedImage sheet) {
+        this.sheet = sheet;
         if (sheet == null || sheet.getWidth() < 272 || sheet.getHeight() < 209) {
             coin = null; return;
         }
@@ -25,12 +27,12 @@ final class MvpHudArt {
         }
         coin = new ImageIcon(sheet.getSubimage(67, 191, 16, 16));
         for (int halves = 0; halves < health.length; halves++) {
-            BufferedImage strip = new BufferedImage(16 * SHELLS, 18, BufferedImage.TYPE_INT_ARGB);
+            BufferedImage strip = new BufferedImage(22 * (SHELLS - 1) + 16, 18, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = strip.createGraphics();
             try {
                 for (int slot = 0; slot < SHELLS; slot++) {
                     int left = switch (Math.clamp(halves - slot * 2, 0, 2)) { case 2 -> 2; case 1 -> 23; default -> 44; };
-                    g.drawImage(sheet, slot * 16, 0, (slot + 1) * 16, 18, left, 191, left + 16, 209, null);
+                    g.drawImage(sheet, slot * 22, 0, slot * 22 + 16, 18, left, 191, left + 16, 209, null);
                 }
             } finally { g.dispose(); }
             health[halves] = new ImageIcon(strip);
@@ -42,6 +44,31 @@ final class MvpHudArt {
     Icon shells(int hp, int maxHp) {
         int halves = (int) Math.ceil(Math.clamp(hp / (double) maxHp, 0, 1) * SHELLS * 2);
         return health[halves];
+    }
+
+    void player(Graphics2D g, boolean local) {
+        frame(g, local ? 2 : 174, 2, 170, 43, 0, 0);
+        frame(g, 354, 136, 29, 26, 9, 8);
+    }
+
+    void gold(Graphics2D g) {
+        frame(g, 208, 51, 64, 25, 0, 0);
+        frame(g, 67, 191, 16, 16, 7, 3);
+    }
+
+    void boss(Graphics2D g, GameSnapshot.Monster boss, int center, int bottom) {
+        int left = center - 173;
+        frame(g, 2, 96, 151, 21, center - 76, bottom - 42);
+        frame(g, 2, 135, 346, 24, left, bottom - 24);
+        int width = (int) Math.ceil(321.0 * boss.hp() / boss.maxHp());
+        frame(g, 2, 165, width, 10, left + 12, bottom - 17);
+        frame(g, 158, 94, 21, 21, left - 11, bottom - 23);
+    }
+
+    private void frame(Graphics2D g, int x, int y, int width, int height, int left, int top) {
+        if (sheet != null && width > 0) {
+            g.drawImage(sheet, left, top, left + width, top + height, x, y, x + width, y + height, null);
+        }
     }
 
     BufferedImage panel(int width, int height) {
