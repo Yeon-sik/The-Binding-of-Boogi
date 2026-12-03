@@ -43,7 +43,7 @@ public final class MvpGameScreen implements GameScreen {
     private static final int CHAT_VISIBLE_LINES = 4;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final String SPECTATOR_HINT = "관전 중  ·  조작 없이 경기를 봅니다";
-    private static final String MAP_HINT = "Tab  접기 / 일반 / 확대";
+    private static final String MAP_HINT = "Tab  지도 크기 · M  표시 / 숨기기";
     private static final long SIGNAL_COOLDOWN = 600_000_000L;
     private static final long RECONNECTED_NOTICE_NANOS = 2_500_000_000L;
     private static final Color BACKGROUND = new Color(25, 22, 33);
@@ -100,7 +100,7 @@ public final class MvpGameScreen implements GameScreen {
     private boolean hitboxes;
     private boolean chatOpen;
     private int chatScroll;
-    private boolean mapKeyHeld;
+    private final LinkedHashSet<Integer> mapKeysHeld = new LinkedHashSet<>();
     private long lastMove;
     private long lastAttack;
     private long matchGold;
@@ -186,14 +186,23 @@ public final class MvpGameScreen implements GameScreen {
         root.add(canvas); // The arena is the back layer; HUD controls retain normal Swing focus and IME input.
         bindKeys();
         FocusAdapter focus = new FocusAdapter() {
-            @Override public void focusLost(FocusEvent event) { clearInput(true); closeMap(); }
+            @Override public void focusLost(FocusEvent event) {
+                clearInput(true);
+                mapKeysHeld.clear();
+                collapseMap();
+            }
         };
         canvas.addFocusListener(focus); root.addFocusListener(focus);
         timer = new Timer(FRAME_DELAY_MS, ignored -> pulse());
         root.addHierarchyListener(event -> {
             if ((event.getChangeFlags() & HierarchyEvent.SHOWING_CHANGED) == 0) { return; }
             if (root.isShowing() && self != null && animate) { timer.start(); }
-            else { clearInput(true); closeMap(); timer.stop(); }
+            else {
+                clearInput(true);
+                mapKeysHeld.clear();
+                collapseMap();
+                timer.stop();
+            }
         });
     }
 
@@ -281,7 +290,7 @@ public final class MvpGameScreen implements GameScreen {
         long now = clock.getAsLong();
         if (notice != null) {
             clearInput(false);
-            closeMap();
+            collapseMap();
             reconnectedUntil = 0;
         } else if (self != null) {
             reconnectedUntil = now + RECONNECTED_NOTICE_NANOS;
@@ -309,7 +318,7 @@ public final class MvpGameScreen implements GameScreen {
         if (roomId != null && !roomId.equals(next.roomId())) { clearGame(); }
         roomId = next.roomId();
         lobby = next;
-        if (lobby.phase() == LobbySnapshot.Phase.WAITING) { clearInput(true); closeMap(); }
+        if (lobby.phase() == LobbySnapshot.Phase.WAITING) { clearInput(true); collapseMap(); }
         lobbyLabel.setText(lobby.phase() == LobbySnapshot.Phase.PLAYING ? "" : lobby.members().stream()
                 .map(member -> member.playerId() + (member.ready() ? " 준비" : " 대기")).collect(Collectors.joining("  /  ")));
         updateLabels();
@@ -352,7 +361,7 @@ public final class MvpGameScreen implements GameScreen {
                 next.game(), self, now);
         if (roomChanged || latest.game().phase() != next.game().phase()) {
             clearInput(false);
-            closeMap();
+            collapseMap();
             presentation.reset();
             if (bossDefeated) {
                 renderer.resetForBossClear(now);
@@ -477,7 +486,7 @@ public final class MvpGameScreen implements GameScreen {
 
     private void openChat() {
         if (chatSender == null) { return; }
-        clearInput(true); closeMap();
+        clearInput(true); collapseMap();
         chatOpen = true; chatScroll = 0;
         chatInput.setVisible(true);
         root.revalidate(); root.doLayout(); footer.doLayout(); root.repaint();
@@ -553,46 +562,33 @@ public final class MvpGameScreen implements GameScreen {
 
     private void clearGame() {
         clearInput(false);
-        closeMap();
+        mapKeysHeld.clear();
         mapMode = MapMode.COMPACT;
         latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); descent.reset();
         ending.reset();
     }
 
     private void bindKeys() {
-        for (boolean release : new boolean[] {false, true}) {
-            KeyStroke stroke = KeyStroke.getKeyStroke(KeyEvent.VK_TAB, 0, release);
-            String action = release ? "map-key-up" : "toggle-map";
-            root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, action);
-            root.getInputMap(JComponent.WHEN_FOCUSED).put(stroke, action);
-            root.getActionMap().put(action, new AbstractAction() {
-                private static final long serialVersionUID = 1L;
-                @Override public void actionPerformed(ActionEvent event) {
-                    if (release) { mapKeyHeld = false; return; }
-                    if (mapKeyHeld) { return; }
-                    mapKeyHeld = true;
-                    if (chatOpen || textEntryFocused() || connectionNotice != null) { return; }
-                    if (dungeon == null || latest == null || latest.game().phase() != GameSnapshot.Phase.RUNNING) { return; }
-                    MapMode next = switch (mapMode) {
-                        case HIDDEN -> MapMode.COMPACT;
-                        case COMPACT -> MapMode.EXPANDED;
-                        case EXPANDED -> MapMode.HIDDEN;
-                    };
-                    if (next == MapMode.EXPANDED) { clearInput(true); }
-                    mapMode = next;
-                    root.repaint();
-                }
-            });
+        for (int key : new int[] {KeyEvent.VK_TAB, KeyEvent.VK_M}) {
+            for (boolean release : new boolean[] {false, true}) {
+                KeyStroke stroke = KeyStroke.getKeyStroke(key, 0, release);
+                String action = "map-" + key + (release ? "-release" : "-press");
+                root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, action);
+                root.getInputMap(JComponent.WHEN_FOCUSED).put(stroke, action);
+                root.getActionMap().put(action, new AbstractAction() {
+                    private static final long serialVersionUID = 1L;
+                    @Override public void actionPerformed(ActionEvent event) { mapKeyChanged(key, release); }
+                });
+            }
         }
         KeyStroke escape = KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0);
-        root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(escape, "close-map");
-        root.getInputMap(JComponent.WHEN_FOCUSED).put(escape, "close-map");
-        root.getActionMap().put("close-map", new AbstractAction() {
+        root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(escape, "close-chat-or-skip-ending");
+        root.getInputMap(JComponent.WHEN_FOCUSED).put(escape, "close-chat-or-skip-ending");
+        root.getActionMap().put("close-chat-or-skip-ending", new AbstractAction() {
             private static final long serialVersionUID = 1L;
             @Override public void actionPerformed(ActionEvent event) {
                 if (chatOpen) { closeChat(); }
                 else if (ending.skip(clock.getAsLong())) { resultSkipped.run(); }
-                else { closeMap(); }
             }
         });
         KeyStroke enter = KeyStroke.getKeyStroke(KeyEvent.VK_ENTER, 0);
@@ -633,10 +629,25 @@ public final class MvpGameScreen implements GameScreen {
         }
     }
 
-    private void closeMap() {
-        if (mapMode == MapMode.EXPANDED) { mapMode = MapMode.COMPACT; }
-        mapKeyHeld = false;
+    private void mapKeyChanged(int key, boolean release) {
+        if (release) { mapKeysHeld.remove(key); return; }
+        if (!mapKeysHeld.add(key) || chatOpen || textEntryFocused() || connectionNotice != null) { return; }
+        if (dungeon == null || latest == null || latest.game().phase() != GameSnapshot.Phase.RUNNING) { return; }
+        if (key == KeyEvent.VK_M) {
+            mapMode = mapMode == MapMode.HIDDEN ? MapMode.COMPACT : MapMode.HIDDEN;
+        } else {
+            if (mapMode == MapMode.HIDDEN) { return; }
+            if (mapMode == MapMode.COMPACT) { clearInput(true); }
+            mapMode = mapMode == MapMode.COMPACT ? MapMode.EXPANDED : MapMode.COMPACT;
+        }
         root.repaint();
+    }
+
+    private void collapseMap() {
+        if (mapMode == MapMode.EXPANDED) {
+            mapMode = MapMode.COMPACT;
+            root.repaint();
+        }
     }
 
     boolean mapExpanded() { return mapMode == MapMode.EXPANDED; }
@@ -1075,13 +1086,13 @@ public final class MvpGameScreen implements GameScreen {
     private void paintMap(Graphics2D g, GameSnapshot world, long now, int width, int height) {
         if (mapMode == MapMode.COMPACT) {
             sprites.mapArt().paint(g, dungeon, world.stageId(), now, width - 169, 23, false);
-            g.setFont(sprites.font(9)); g.setColor(MUTED); g.drawString("Tab  지도 크기", width - 153, 164);
+            g.setFont(sprites.font(9)); g.setColor(MUTED); g.drawString("Tab  확대 · M  숨기기", width - 153, 164);
         } else if (mapMode == MapMode.EXPANDED) {
             g.setColor(new Color(16, 13, 23, 205)); g.fillRect(0, 0, width, height);
             sprites.mapArt().paint(g, dungeon, world.stageId(), now,
                     (width - MvpMapArt.EXPANDED_WIDTH) / 2, (height - MvpMapArt.EXPANDED_HEIGHT) / 2, true);
         } else {
-            g.setFont(sprites.font(9)); g.setColor(MUTED); g.drawString("Tab  지도 펼치기", width - 150, 37);
+            g.setFont(sprites.font(9)); g.setColor(MUTED); g.drawString("M  지도 보기", width - 150, 37);
         }
     }
 

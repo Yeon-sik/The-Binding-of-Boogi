@@ -83,7 +83,7 @@ final class MvpMapArt {
                 g.setColor(MUTED);
                 String floor = "지하 " + stage + "층";
                 g.drawString(floor, 305 - g.getFontMetrics().stringWidth(floor), 23);
-                String hint = "Tab / Esc  닫기";
+                String hint = "Tab  기본 지도 · M  숨기기";
                 g.drawString(hint, (EXPANDED_WIDTH - g.getFontMetrics().stringWidth(hint)) / 2, 237);
                 String[] markers = {"entrance", "gold", "shop", "boss"};
                 String[] labels = {"입구", "황금방", "상점", "보스"};

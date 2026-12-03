@@ -46,7 +46,7 @@ public final class MvpViewportScreenTest {
         ImageIO.write(render(root), "png", output.resolve("hud-normal-" + size.width + "x" + size.height + ".png").toFile());
         key(screen, java.awt.event.KeyEvent.VK_TAB);
         ImageIO.write(render(root), "png", output.resolve("hud-expanded-" + size.width + "x" + size.height + ".png").toFile());
-        key(screen, java.awt.event.KeyEvent.VK_TAB);
+        key(screen, java.awt.event.KeyEvent.VK_M);
         BufferedImage painted = render(arena);
         Rectangle bounds = paintedBounds(painted);
         double occupied = Math.max((double) bounds.width / arena.getWidth(), (double) bounds.height / arena.getHeight());
@@ -138,7 +138,7 @@ public final class MvpViewportScreenTest {
         JComponent root = screen.component();
         root.setSize(1120, 672); layout(root);
         for (var mode : List.of(MvpGameScreen.MapMode.COMPACT, MvpGameScreen.MapMode.EXPANDED, MvpGameScreen.MapMode.HIDDEN)) {
-            check(screen.mapMode() == mode, "Tab selects the expected map");
+            check(screen.mapMode() == mode, "Map shortcuts select the expected map");
             var off = render(root);
             screen.showHitboxes(true);
             var on = render(root);
@@ -146,7 +146,7 @@ public final class MvpViewportScreenTest {
                     "Hitboxes are visible in combat and hidden under the expanded map: " + mode);
             screen.showHitboxes(false);
             check(samePixels(off, render(root)), "Turning hitboxes off restores the original HUD");
-            key(screen, java.awt.event.KeyEvent.VK_TAB);
+            key(screen, mode == MvpGameScreen.MapMode.COMPACT ? java.awt.event.KeyEvent.VK_TAB : java.awt.event.KeyEvent.VK_M);
         }
         screen.leaveRoom();
     }

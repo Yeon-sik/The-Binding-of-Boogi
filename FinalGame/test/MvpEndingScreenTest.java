@@ -1,6 +1,7 @@
 import java.awt.Component;
 import java.awt.Container;
 import java.awt.Rectangle;
+import java.awt.event.KeyEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -8,6 +9,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
 import javax.swing.JComponent;
+import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
 public final class MvpEndingScreenTest {
@@ -70,7 +72,8 @@ public final class MvpEndingScreenTest {
         screen.showGame(frame(3, GameSnapshot.Phase.CLEARED));
         int[] skips = {0};
         screen.onResultSkipped(() -> skips[0]++);
-        root.getActionMap().get("close-map").actionPerformed(null);
+        Object escape = root.getInputMap(JComponent.WHEN_FOCUSED).get(KeyStroke.getKeyStroke(KeyEvent.VK_ESCAPE, 0));
+        root.getActionMap().get(escape).actionPerformed(null);
         screen.showGame(frame(4, GameSnapshot.Phase.CLEARED));
         check(skips[0] == 1 && screen.resultAnimationMillisRemaining() == 0, "skip survives duplicate terminal snapshot");
     }

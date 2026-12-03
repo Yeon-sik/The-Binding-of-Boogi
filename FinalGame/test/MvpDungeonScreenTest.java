@@ -212,7 +212,7 @@ public final class MvpDungeonScreenTest {
         check(screen.mapExpanded(), "The expansion action opens the map on the new floor");
         BufferedImage expanded = save(screen, artifacts.resolve("descent-expanded-map.png"));
         check(different(arrival, expanded, 0, 0, 960, 680) == 0, "The expanded map stays behind the transition");
-        key(screen, KeyEvent.VK_ESCAPE, false);
+        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
         clock.addAndGet(200_000_000L); screen.pulse();
         save(screen, artifacts.resolve("descent-reveal.png"));
         clock.addAndGet(MvpStageDescent.OPEN_NANOS); screen.pulse();
