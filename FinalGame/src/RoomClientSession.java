@@ -15,21 +15,36 @@ import javax.swing.Timer;
 /** 연결·요청·방 상태. 공개 메서드와 상태 변경은 EDT에서만 실행한다. */
 final class RoomClientSession {
     private static final long PING_INTERVAL_NANOS = 5_000_000_000L;
+    /** 서버 유예(45초)보다 조금 짧게 시도한다. 서버가 끊김을 늦게 감지해도 티켓으로 이전 연결을 정리한다. */
+    private static final long RECONNECT_WINDOW_NANOS = 40_000_000_000L;
+    private static final long RECONNECT_RETRY_NANOS = 2_000_000_000L;
 
     enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
     private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
-        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2 }
+        SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2,
+        RESUME, RECONNECT, SPECTATE, SUBSCRIBE_TEAM }
     private record Pending(long id, Action action, String argument, long started) { }
     record View(Stage stage, boolean busy, boolean error, String message, String username,
             List<RoomCodec.RoomInfo> rooms, String roomId, String roomName, String selfPlayerId,
             LobbySnapshot lobby, VerifiedSnapshot game, boolean chatEnabled, MatchStore.Wardrobe costumes,
             boolean wardrobe, RoomCodec.WardrobeFormat wardrobeFormat, Map<String, PlayerOutfit> outfits,
-            MatchStore.Achievements achievements, boolean teamStats, long matchGold, long pingMillis) {
+            MatchStore.Achievements achievements, boolean teamStats, long matchGold, long pingMillis,
+            boolean spectator, String spectatorId, boolean teamSupported, boolean teamEvents,
+            int reconnectSeconds, Presence presence) {
         boolean styles() { return wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY; }
+        boolean reconnecting() { return reconnectSeconds > 0; }
+    }
+
+    /** 연결이 끊겨 자리를 유예 중인 참가자와 수신 시점의 남은 초. version은 새 PRESENCE를 받을 때마다 바뀐다. */
+    record Presence(long version, Map<String, Integer> seconds) {
+        static final Presence NONE = new Presence(0, Map.of());
+        Presence { seconds = Map.copyOf(seconds); }
     }
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
+    private final Consumer<TeamSignal> signalListener;
+    private final Set<Long> abandoned = new LinkedHashSet<>();
     private final Timer maintenance = new Timer(1000, event -> maintain());
     private final Set<Long> gameRequests = new LinkedHashSet<>();
     private GameClient client;
@@ -59,20 +74,45 @@ final class RoomClientSession {
     private boolean wardrobe;
     private RoomCodec.WardrobeFormat wardrobeFormat = RoomCodec.WardrobeFormat.LEGACY;
     private Map<String, PlayerOutfit> outfits = Map.of();
+    private String host;
+    private int port;
+    private String fingerprint;
+    /** 서버가 RESUME으로 발급한 재접속 티켓. 연결이 바뀔 때마다 새로 받는다. */
+    private String ticket;
+    private boolean teamSupported;
+    private boolean teamEvents;
+    private boolean spectator;
+    private String spectatorId;
+    private boolean resumed;
+    /** 방에서 나온 이유. 다음 방 목록 응답과 함께 한 번 보여 준다. */
+    private String roomsNotice;
+    private boolean reconnecting;
+    private long reconnectUntil;
+    private long nextReconnect;
+    private Presence presence = Presence.NONE;
 
     private final String version;
 
     RoomClientSession(String version, Consumer<View> listener, BiConsumer<String, String> chatListener) {
+        this(version, listener, chatListener, signal -> { });
+    }
+
+    RoomClientSession(String version, Consumer<View> listener, BiConsumer<String, String> chatListener,
+            Consumer<TeamSignal> signalListener) {
         this.version = version;
         this.listener = listener;
         this.chatListener = chatListener;
+        this.signalListener = signalListener;
     }
 
     View view() {
         requireEdt();
-        return new View(stage, stage == Stage.CONNECTING || pending != null, error, message, username,
+        int reconnectSeconds = reconnecting
+                ? (int) Math.max(1, Math.ceil((reconnectUntil - System.nanoTime()) / 1_000_000_000.0)) : 0;
+        return new View(stage, stage == Stage.CONNECTING || pending != null || reconnecting, error, message, username,
                 rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, wardrobeFormat,
-                outfits, achievements, teamStats, matchGold, pingMillis);
+                outfits, achievements, teamStats, matchGold, pingMillis, spectator, spectatorId, teamSupported,
+                teamEvents, reconnectSeconds, presence);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -82,14 +122,21 @@ final class RoomClientSession {
         if (!fingerprint.matches("[0-9a-fA-F]{64}")) {
             fail("서버 지문 설정이 필요합니다. 실행 시 ServerFingerprint를 지정하세요."); return;
         }
-        ConnectionEvents events = new ConnectionEvents(++generation);
-        client = new GameClient(host.strip(), port, fingerprint, version, events::frame, events::closed);
-        events.source = client;
+        this.host = host.strip();
+        this.port = port;
+        this.fingerprint = fingerprint;
         stage = Stage.CONNECTING;
-        welcomed = false;
         message = "서버에 안전하게 연결하는 중입니다…";
         error = false;
+        open();
         changed();
+    }
+
+    private void open() {
+        ConnectionEvents events = new ConnectionEvents(++generation);
+        client = new GameClient(host, port, fingerprint, version, events::frame, events::closed);
+        events.source = client;
+        welcomed = false;
         Thread.ofVirtual().name("RoomClientConnect").start(() -> {
             try { events.source.connect(); events.post(new Notice(null, null, true)); }
             catch (IOException e) { events.closed(e.getMessage()); }
@@ -114,6 +161,15 @@ final class RoomClientSession {
         welcomed = false;
         requestId = 0;
         pingMillis = -1;
+        reconnecting = false;
+        abandoned.clear();
+        signOut();
+        message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
+        changed();
+    }
+
+    /** 계정에 묶인 상태를 비운다. 연결은 유지할 수도 있다. */
+    private void signOut() {
         username = "";
         costumes = null;
         achievements = null;
@@ -121,9 +177,9 @@ final class RoomClientSession {
         wardrobe = false;
         wardrobeFormat = RoomCodec.WardrobeFormat.LEGACY;
         rooms = List.of();
+        ticket = null;
+        teamSupported = false;
         clearRoom();
-        message = reason == null ? "서버 연결이 종료되었습니다. 다시 연결하세요." : reason;
-        changed();
     }
 
     void authenticate(boolean signup, String account, String password) {
@@ -180,14 +236,29 @@ final class RoomClientSession {
         begin(Action.JOIN_ROOM, room.roomId(), "|" + room.roomId());
     }
 
+    /** 경기 상태만 받아 보는 관전. 참가자와 준비·입력에는 포함되지 않는다. */
+    void spectateRoom(RoomCodec.RoomInfo room) {
+        requireEdt();
+        if (stage != Stage.ROOMS || pending != null || !teamSupported) { return; }
+        if (room.members() == 0) { fail("관전할 참가자가 없는 방입니다. 다른 방을 선택하세요."); return; }
+        roomName = room.name();
+        begin(Action.SPECTATE, room.roomId(), "|" + room.roomId());
+    }
+
     void leaveRoom() {
         requireEdt();
+        if (reconnecting) {
+            error = false;
+            disconnect("재접속을 취소했습니다. 유예 시간 안에 다시 로그인하면 경기로 돌아갑니다.");
+            return;
+        }
         if (stage == Stage.LOBBY && pending == null) { begin(Action.LEAVE_ROOM, "", "|" + roomId); }
     }
 
     void toggleReady() {
         requireEdt();
-        if (stage != Stage.LOBBY || pending != null || lobby == null || lobby.phase() != LobbySnapshot.Phase.WAITING) { return; }
+        if (stage != Stage.LOBBY || pending != null || spectator || lobby == null
+                || lobby.phase() != LobbySnapshot.Phase.WAITING) { return; }
         boolean ready = lobby.members().stream().filter(member -> member.playerId().equals(selfPlayerId))
                 .findFirst().orElseThrow().ready();
         String teammate = "";
@@ -202,16 +273,27 @@ final class RoomClientSession {
 
     boolean sendInput(GameInput input) {
         requireEdt();
-        if (client == null || stage != Stage.LOBBY || game == null || pending != null
+        if (client == null || reconnecting || spectator || stage != Stage.LOBBY || game == null || pending != null
                 || game.game().phase() != GameSnapshot.Phase.RUNNING
                 || input instanceof GameInput.BuyHeal && achievements == null) { return false; }
         long id = ++requestId;
         return sendGameRequest(id, RoomCodec.input(id, game, input));
     }
 
+    /** 위치와 대상은 서버가 정하므로 종류만 보낸다. 쓰러진 뒤에도 팀원에게 도움을 요청할 수 있다. */
+    boolean sendSignal(TeamSignal.Kind kind) {
+        requireEdt();
+        if (client == null || reconnecting || spectator || !teamEvents || stage != Stage.LOBBY || game == null
+                || pending != null || game.game().phase() != GameSnapshot.Phase.RUNNING) { return false; }
+        long id = ++requestId;
+        if (!sendGameRequest(id, "SIGNAL|" + id + "|" + roomId + "|" + kind.name())) { return false; }
+        if (error) { error = false; changed(); }
+        return true;
+    }
+
     boolean sendChat(String text) {
         requireEdt();
-        if (client == null || !chatEnabled || pending != null) { return false; }
+        if (client == null || reconnecting || !chatEnabled || pending != null) { return false; }
         long id = ++requestId;
         String frame;
         try {
@@ -248,8 +330,13 @@ final class RoomClientSession {
             case SET_READY -> "준비 상태를 변경하는 중입니다…";
             case SYNC_REQUEST, SYNC_ITEMS -> "대기실 상태를 확인하는 중입니다…";
             case SUBSCRIBE_CHAT -> "채팅을 연결하는 중입니다…";
+            case SUBSCRIBE_TEAM -> "팀 신호를 연결하는 중입니다…";
+            case RESUME -> "진행 중인 경기를 확인하는 중입니다…";
+            case RECONNECT -> "경기에 다시 연결하는 중입니다…";
+            case SPECTATE -> "관전할 방에 들어가는 중입니다…";
         };
         if (!client.send(action + "|" + pending.id() + suffix)) {
+            if (reconnecting) { dropAttempt(); return; }
             error = true;
             disconnect("요청을 보낼 수 없습니다. 서버에 다시 연결하세요.");
             return;
@@ -262,7 +349,7 @@ final class RoomClientSession {
         switch (fields[0]) {
             case "WELCOME" -> {
                 RoomCodec.requireLength(fields, 3);
-                if (welcomed || stage != Stage.CONNECTING || !fields[1].equals(version)) { throw invalid(); }
+                if (welcomed || stage != Stage.CONNECTING && !reconnecting || !fields[1].equals(version)) { throw invalid(); }
                 ContractIds.uuid(fields[2], "session ID");
                 welcomed = true;
             }
@@ -311,21 +398,43 @@ final class RoomClientSession {
             }
             case "OUTFITS" -> {
                 RoomCodec.requireLength(fields, 3);
-                if (!wardrobe || !fields[1].equals(roomId)) { throw invalid(); }
+                if (!wardrobe || roomId == null || !fields[1].equals(roomId)) { throw invalid(); }
                 Map<String, PlayerOutfit> roster = new HashMap<>();
                 for (String entry : fields[2].split(",", -1)) {
                     String[] pair = entry.split(":", -1);
                     RoomCodec.requireLength(pair, 2);
                       if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1], wardrobeFormat)) != null) { throw invalid(); }
                 }
-                if (!roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
+                if (!spectator && !roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
                 outfits = Map.copyOf(roster);
                 changed();
             }
             case "ROOM_CHAT" -> {
                 RoomCodec.requireLength(fields, 4);
                 if (!chatEnabled || !fields[2].equals(roomId)) { throw invalid(); }
-                chatListener.accept(ContractIds.player(fields[1]), RoomCodec.decodeChat(fields[3]));
+                chatListener.accept(RoomCodec.chatSource(fields[1], teamEvents), RoomCodec.decodeChat(fields[3]));
+            }
+            case "PRESENCE" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!teamEvents || !fields[1].equals(roomId)) { throw invalid(); }
+                Map<String, Integer> away = new HashMap<>();
+                for (RoomCodec.Away entry : RoomCodec.presence(frame)) { away.put(entry.playerId(), entry.seconds()); }
+                presence = new Presence(presence.version() + 1, away);
+                changed();
+            }
+            case "SIGNAL" -> {
+                RoomCodec.requireLength(fields, 7);
+                if (!teamEvents || !fields[1].equals(roomId)) { throw invalid(); }
+                signalListener.accept(RoomCodec.signal(frame));
+            }
+            case "SPECTATE_END" -> {
+                RoomCodec.requireLength(fields, 2);
+                if (!spectator || !fields[1].equals(roomId)) { throw invalid(); }
+                abandonPending();
+                clearRoom();
+                stage = Stage.ROOMS;
+                roomsNotice = "참가자가 모두 나가 관전을 마쳤습니다.";
+                refreshRooms();
             }
             case "ERROR" -> {
                 RoomCodec.requireLength(fields, 2);
@@ -345,6 +454,19 @@ final class RoomClientSession {
     private void result(String[] fields) {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
+        if (abandoned.remove(id)) { return; }
+        // 팀 기능 이전 서버는 RESUME·RECONNECT를 모르므로 요청 ID 0의 BAD_FORMAT으로 답한다.
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.RESUME) {
+            pending = null;
+            teamSupported = false;
+            refreshRooms();
+            return;
+        }
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.RECONNECT) {
+            pending = null;
+            reconnectRejected("INVALID_TICKET");
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.SYNC_ITEMS) {
             begin(Action.SYNC_REQUEST, "", "|" + roomId);
             return;
@@ -376,7 +498,7 @@ final class RoomClientSession {
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.SHOP_VIEW
                 && pending.argument().equals("login")) {
             pending = null;
-            refreshRooms();
+            afterLogin();
             return;
         }
         if (pending == null || id != pending.id()) {
@@ -386,6 +508,12 @@ final class RoomClientSession {
         Pending completed = pending;
         pending = null;
         if (!fields[2].equals("OK")) {
+            switch (completed.action()) {
+                case RESUME -> { teamSupported = false; refreshRooms(); return; }
+                case RECONNECT -> { reconnectRejected(fields[2]); return; }
+                case SUBSCRIBE_TEAM -> { message = roomMessage(); changed(); return; }
+                default -> { }
+            }
             joiningLobby = null;
             fail(reason(fields[2]));
             return;
@@ -420,7 +548,7 @@ final class RoomClientSession {
                         } else { message = ""; }
                     }
                     case SET_STYLE -> message = "";
-                    default -> refreshRooms();
+                    default -> { if (completed.argument().equals("login")) { afterLogin(); } else { refreshRooms(); } }
                 }
             }
             case SHOP_VIEW -> {
@@ -428,11 +556,45 @@ final class RoomClientSession {
                 RoomCodec.requireLength(values, 2);
                 if (!values[1].equals("0") && !values[1].equals("1")) { throw invalid(); }
                 costumes = new MatchStore.Wardrobe(values[1].equals("1"));
-                refreshRooms();
+                if (completed.argument().equals("login")) { afterLogin(); } else { refreshRooms(); }
+            }
+            case RESUME -> {
+                teamSupported = true;
+                String[] values = fields[3].split(",", -1);
+                ticket = ContractIds.uuid(values[0], "reconnect ticket");
+                if (values.length == 1) { refreshRooms(); }
+                else {
+                    RoomCodec.requireLength(values, 4);
+                    roomName = RoomCodec.decodeRoomName(values[3]);
+                    enterMatchRoom(ContractIds.room(values[1]), ContractIds.player(values[2]));
+                }
+            }
+            case RECONNECT -> {
+                String[] values = fields[3].split(",", -1);
+                RoomCodec.requireLength(values, 5);
+                ContractIds.uuid(values[0], "account ID");
+                if (!values[2].equals(roomId) || !values[3].equals(selfPlayerId)) { throw invalid(); }
+                ticket = ContractIds.uuid(values[1], "reconnect ticket");
+                reconnecting = false;
+                error = false;
+                // 서버는 SYNC 응답에서 원장을 처음부터 다시 보낸다. 마지막 화면은 그때까지 유지한다.
+                replica = new RoomMatchReplica(roomId);
+                resumed = true;
+                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+            }
+            case SPECTATE -> {
+                roomId = completed.argument();
+                spectatorId = RoomCodec.spectator(fields[3]);
+                spectator = true;
+                replica = new RoomMatchReplica(roomId);
+                stage = Stage.LOBBY;
+                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
             }
             case LIST_ROOMS -> {
                 rooms = RoomCodec.roomList(fields[3]);
-                message = "입장할 방을 선택하거나 새 방을 만드세요.";
+                message = roomsNotice == null ? "입장할 방을 선택하거나 새 방을 만드세요." : roomsNotice;
+                error = roomsNotice != null;
+                roomsNotice = null;
             }
             case CREATE_ROOM, JOIN_ROOM -> {
                 if (completed.action() == Action.CREATE_ROOM) {
@@ -457,12 +619,42 @@ final class RoomClientSession {
             }
             case SYNC_REQUEST, SYNC_ITEMS -> {
                 if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
-                else { message = "대기실 상태가 갱신되었습니다."; }
+                else { subscribeTeam(); }
             }
-            case SUBSCRIBE_CHAT -> { chatEnabled = true; message = "대기실 상태가 갱신되었습니다."; }
+            case SUBSCRIBE_CHAT -> { chatEnabled = true; subscribeTeam(); }
+            case SUBSCRIBE_TEAM -> {
+                if (!RoomCodec.TEAM_CAPABILITY.equals(fields[3])) { throw invalid(); }
+                teamEvents = true;
+                message = roomMessage();
+            }
             case SET_READY -> message = "대기실 상태가 갱신되었습니다.";
         }
         changed();
+    }
+
+    /** 로그인 직후. 팀 기능을 지원하는 서버에는 유예 중인 경기 자리가 있는지 먼저 묻는다. */
+    private void afterLogin() {
+        if (RoomCodec.DUNGEON_VERSION.equals(version)) { begin(Action.RESUME, "", ""); }
+        else { refreshRooms(); }
+    }
+
+    private void enterMatchRoom(String room, String player) {
+        roomId = room;
+        selfPlayerId = player;
+        resumed = true;
+        replica = new RoomMatchReplica(roomId);
+        stage = Stage.LOBBY;
+        begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+    }
+
+    private void subscribeTeam() {
+        if (teamSupported) { begin(Action.SUBSCRIBE_TEAM, "", "|" + roomId); }
+        else { message = roomMessage(); }
+    }
+
+    private String roomMessage() {
+        if (spectator) { return "관전을 시작했습니다. 참가자의 경기 화면을 함께 봅니다."; }
+        return resumed ? "진행 중이던 경기로 돌아왔습니다." : "대기실 상태가 갱신되었습니다.";
     }
 
     private void finishAchievements(String source) {
@@ -480,7 +672,7 @@ final class RoomClientSession {
     }
 
     private void acceptLobby(LobbySnapshot incoming) {
-        if (!incoming.roomId().equals(roomId) || incoming.members().stream()
+        if (roomId == null || !incoming.roomId().equals(roomId) || !spectator && incoming.members().stream()
                 .noneMatch(member -> member.playerId().equals(selfPlayerId))) { throw invalid(); }
         lobby = incoming;
     }
@@ -489,13 +681,92 @@ final class RoomClientSession {
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
+        teamEvents = false;
+        spectator = false;
+        spectatorId = null;
+        resumed = false;
+        presence = Presence.NONE;
         outfits = Map.of();
         matchGold = 0;
         gameRequests.clear();
     }
 
+    /** 응답을 기다리던 요청의 결과가 늦게 와도 연결 오류로 보지 않는다. */
+    private void abandonPending() {
+        if (pending != null) {
+            abandoned.add(pending.id());
+            if (abandoned.size() > 16) { abandoned.remove(abandoned.iterator().next()); }
+            pending = null;
+        }
+    }
+
+    /** 진행 중 경기의 참가자만 자동으로 다시 연결한다. 서버는 그 자리를 유예 시간 동안 남겨 둔다. */
+    private boolean canReconnect() {
+        return stage == Stage.LOBBY && ticket != null && !spectator && roomId != null && selfPlayerId != null
+                && lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING;
+    }
+
+    private void startReconnect() {
+        long now = System.nanoTime();
+        closeAttempt();
+        reconnecting = true;
+        reconnectUntil = now + RECONNECT_WINDOW_NANOS;
+        nextReconnect = now;
+        requestId = 0;
+        pingMillis = -1;
+        abandoned.clear();
+        gameRequests.clear();
+        teamEvents = false;
+        error = true;
+        message = "서버 연결이 끊겼습니다. 경기 자리를 유지한 채 다시 연결하는 중입니다…";
+        maintenance.start();
+        maintainReconnect(now);
+    }
+
+    private void closeAttempt() {
+        generation++;
+        GameClient previous = client;
+        client = null;
+        pending = null;
+        welcomed = false;
+        if (previous != null) { previous.close(); }
+    }
+
+    /** 이번 시도를 버리고 잠시 뒤 새 연결로 다시 시도한다. */
+    private void dropAttempt() {
+        closeAttempt();
+        changed();
+    }
+
+    private void maintainReconnect(long now) {
+        if (now - reconnectUntil >= 0) {
+            disconnect("서버에 다시 연결하지 못했습니다. 유예 시간 안에 다시 로그인하면 경기로 돌아갑니다.");
+            return;
+        }
+        if (pending != null && now - pending.started() > 10_000_000_000L) { closeAttempt(); }
+        if (client == null && now - nextReconnect >= 0) {
+            nextReconnect = now + RECONNECT_RETRY_NANOS;
+            requestId = 0;
+            open();
+        }
+        changed();
+    }
+
+    /** 유예 시간이 지났거나 다른 곳에서 로그인해 자리를 이어받을 수 없다. 연결은 유지하고 로그인부터 다시 한다. */
+    private void reconnectRejected(String code) {
+        reconnecting = false;
+        signOut();
+        stage = Stage.AUTH;
+        lastPing = System.nanoTime() - PING_INTERVAL_NANOS;
+        error = true;
+        message = code.equals("ALREADY_LOGGED_IN") ? reason(code)
+                : "재접속 유예 시간이 지나 경기가 종료되었습니다. 다시 로그인하세요.";
+        changed();
+    }
+
     private void maintain() {
         long now = System.nanoTime();
+        if (reconnecting) { maintainReconnect(now); return; }
         if (pending != null && now - pending.started() > 10_000_000_000L) {
             error = true;
             disconnect("서버 응답이 늦어 연결을 종료했습니다. 다시 연결하세요.");
@@ -504,7 +775,11 @@ final class RoomClientSession {
         if (client == null) { return; }
         if (now - lastPing >= PING_INTERVAL_NANOS) {
             lastPing = now;
-            if (!client.send("PING")) { disconnect("서버 연결이 종료되었습니다. 다시 연결하세요."); return; }
+            if (!client.send("PING")) {
+                if (canReconnect()) { startReconnect(); }
+                else { disconnect("서버 연결이 종료되었습니다. 다시 연결하세요."); }
+                return;
+            }
         }
         long measured = client.pingMillis();
         if (pingMillis != measured) {
@@ -536,6 +811,11 @@ final class RoomClientSession {
             case "BAD_FORMAT", "BAD_ARGUMENT" -> "입력 형식이 올바르지 않습니다. 입력 내용을 확인하세요.";
             case "NOT_AUTHENTICATED" -> "로그인이 필요합니다. 서버에 다시 연결하세요.";
             case "NOT_MEMBER", "ALREADY_IN_ROOM" -> "방 상태가 변경되었습니다. 서버에 다시 연결하세요.";
+            case "NO_TARGET" -> "집중 공격할 몬스터가 없습니다.";
+            case "NOT_PLAYING" -> "경기 중에만 신호를 보낼 수 있습니다.";
+            case "SPECTATOR" -> "관전 중에는 할 수 없습니다.";
+            case "SPECTATORS_FULL" -> "관전 인원이 가득 찼습니다. 다른 방을 선택하세요.";
+            case "NOTHING_TO_WATCH" -> "관전할 참가자가 없는 방입니다. 목록을 새로고침하세요.";
             default -> "요청을 처리하지 못했습니다. 다시 시도하거나 서버에 재연결하세요. (" + code + ")";
         };
     }
@@ -579,11 +859,19 @@ final class RoomClientSession {
                         if (notice.frame() != null) { receive(notice.frame()); }
                         else if (notice.connected()) {
                             if (!welcomed) { throw invalid(); }
-                            stage = Stage.AUTH;
-                            message = "로그인하거나 새 계정을 만드세요.";
                             lastPing = System.nanoTime() - PING_INTERVAL_NANOS;
                             maintenance.start();
+                            if (reconnecting) {
+                                begin(Action.RECONNECT, "", "|" + ticket);
+                                continue;
+                            }
+                            stage = Stage.AUTH;
+                            message = "로그인하거나 새 계정을 만드세요.";
                             changed();
+                        } else if (reconnecting) {
+                            dropAttempt();
+                        } else if (canReconnect()) {
+                            startReconnect();
                         } else {
                             error = true;
                             String reason = stage == Stage.CONNECTING

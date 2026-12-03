@@ -267,7 +267,10 @@ public final class WeeklyGoalTest {
                     "both clients can revisit the defeated boss without another spawn or kill");
         }
         Files.writeString(artifacts.resolve("stage-" + stage + "-boss-exit.frame"), RoomCodec.snapshot(active.view));
-        active.useStageExit();
+        GameSnapshot cleared = active.view.game();
+        Client exiting = active.self(cleared).hp() > 0 ? active : partner;
+        check(exiting.self(cleared).hp() > 0, "a surviving player can take the unlocked stairs");
+        exiting.useStageExit();
     }
 
     private static void walkTo(Client active, Client partner, Client isolated, String target) throws IOException {

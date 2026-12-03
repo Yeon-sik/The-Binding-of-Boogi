@@ -117,7 +117,7 @@ function Get-GameRailwayClientSettings {
 function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
     param([string]$ProjectRoot)
     $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'DungeonLayout', 'GameDomainEvent',
-        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'PlayerOutfit', 'GameInputSink', 'StubGameModule') # src의 A/B 공동 파일이다.
+        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'PlayerOutfit', 'GameInputSink', 'TeamSignal', 'StubGameModule') # src의 A/B 공동 파일이다.
     $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
     $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
     $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })

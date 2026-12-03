@@ -17,9 +17,13 @@ final class RoomCodec {
     static final int MAX_ROOMS = 16;
     static final int MAX_PICKUPS = 16;
     static final String CHAT_CAPABILITY = "CHAT";
+    /** SUBSCRIBE_TEAM 결과. 이 값을 받은 클라이언트에만 PRESENCE·SIGNAL·관전자 채팅을 보낸다. */
+    static final String TEAM_CAPABILITY = "SIGNAL,PRESENCE,SPECTATE";
+    static final int MAX_SPECTATORS = 4;
+    private static final java.util.regex.Pattern SPECTATOR = java.util.regex.Pattern.compile("S[1-9][0-9]{0,8}");
 
     sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
-            SubscribeChat, Chat, Shop, SelectStyle, Achievements {
+            SubscribeChat, Chat, Shop, SelectStyle, Achievements, Resume, Reconnect, SubscribeTeam, Signal, Spectate {
         long id();
     }
 
@@ -45,6 +49,21 @@ final class RoomCodec {
     record SelectStyle(long id, PlayerOutfit.Body body) implements Request { }
     record SubscribeChat(long id, String roomId) implements Request { }
     record Chat(long id, String roomId, String message) implements Request { }
+    /** 로그인 직후 재접속 티켓을 받고, 유예 중인 경기 자리가 있으면 돌아간다. */
+    record Resume(long id) implements Request { }
+    /** 비밀번호 없이 티켓으로 유예 중인 경기 자리에 다시 연결한다. */
+    record Reconnect(long id, String ticket) implements Request { }
+    record SubscribeTeam(long id, String roomId) implements Request { }
+    record Signal(long id, String roomId, TeamSignal.Kind kind) implements Request { }
+    record Spectate(long id, String roomId) implements Request { }
+
+    /** 재접속을 기다리는 참가자와 남은 초. */
+    record Away(String playerId, int seconds) {
+        Away {
+            ContractIds.player(playerId);
+            if (seconds < 0 || seconds > 3600) { throw badFormat(); }
+        }
+    }
 
     record RoomInfo(String roomId, String name, int members, LobbySnapshot.Phase phase) {
         RoomInfo {
@@ -103,6 +122,14 @@ final class RoomCodec {
                 yield new Sync(id, ContractIds.room(f[2]), f[0].equals("SYNC_ITEMS"));
             }
             case "SUBSCRIBE_CHAT" -> { requireLength(f, 3); yield new SubscribeChat(id, ContractIds.room(f[2])); }
+            case "RESUME" -> { requireLength(f, 2); yield new Resume(id); }
+            case "RECONNECT" -> { requireLength(f, 3); yield new Reconnect(id, ContractIds.uuid(f[2], "resume ticket")); }
+            case "SUBSCRIBE_TEAM" -> { requireLength(f, 3); yield new SubscribeTeam(id, ContractIds.room(f[2])); }
+            case "SIGNAL" -> {
+                requireLength(f, 4);
+                yield new Signal(id, ContractIds.room(f[2]), TeamSignal.Kind.valueOf(f[3]));
+            }
+            case "SPECTATE" -> { requireLength(f, 3); yield new Spectate(id, ContractIds.room(f[2])); }
             case "ROOM_CHAT" -> {
                 requireLength(f, 4);
                 yield new Chat(id, ContractIds.room(f[2]), decodeChat(f[3]));
@@ -253,6 +280,54 @@ final class RoomCodec {
     }
 
     static String decodeChat(String field) { return chatText(text(field)); }
+
+    static String decodeRoomName(String field) { return roomName(text(field)); }
+
+    static String spectator(String id) {
+        if (id == null || !SPECTATOR.matcher(id).matches()) { throw badFormat(); }
+        return id;
+    }
+
+    static boolean isSpectator(String id) { return id != null && SPECTATOR.matcher(id).matches(); }
+
+    /** 채팅 발신자. 관전자 ID는 팀 기능을 구독한 클라이언트만 받는다. */
+    static String chatSource(String id, boolean spectators) {
+        return spectators && isSpectator(id) ? id : ContractIds.player(id);
+    }
+
+    static String presenceFrame(String roomId, List<Away> away) {
+        if (away.size() > 2) { throw badFormat(); }
+        return checkedFrame("PRESENCE|" + ContractIds.room(roomId) + "|" + away.stream()
+                .map(entry -> entry.playerId() + ":" + entry.seconds()).collect(Collectors.joining(";")));
+    }
+
+    static List<Away> presence(String frame) {
+        String[] f = fields(frame);
+        requireLength(f, 3);
+        if (!f[0].equals("PRESENCE")) { throw badFormat(); }
+        List<Away> away = Arrays.stream(rows(f[2], 2)).map(row -> {
+            String[] entry = row.split(":", -1);
+            requireLength(entry, 2);
+            return new Away(entry[0], integer(entry[1]));
+        }).toList();
+        ContractIds.distinct(away.stream().map(Away::playerId).toList(), "away player IDs");
+        return away;
+    }
+
+    static String signalFrame(String roomId, TeamSignal signal) {
+        return checkedFrame("SIGNAL|" + ContractIds.room(roomId) + "|" + signal.playerId() + "|" + signal.kind()
+                + "|" + signal.x() + "|" + signal.y() + "|" + (signal.targetId() == null ? "" : signal.targetId()));
+    }
+
+    static TeamSignal signal(String frame) {
+        String[] f = fields(frame);
+        requireLength(f, 7);
+        if (!f[0].equals("SIGNAL")) { throw badFormat(); }
+        int x = integer(f[4]);
+        int y = integer(f[5]);
+        if (x < -64 || y < -64 || x > 4096 || y > 4096) { throw badFormat(); }
+        return new TeamSignal(f[2], TeamSignal.Kind.valueOf(f[3]), x, y, f[6].isEmpty() ? null : f[6]);
+    }
 
     private static String chatText(String message) {
         if (!NetworkSecurity.validFrame(message) || message.isBlank()

@@ -76,8 +76,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private long nextHurtTick;
         private GameInput.Attack pendingShot;
         private GameInput.Move lastMove;
+        /** 재접속 유예 중. 움직이지 않고 피해를 받지 않으며 몬스터의 추적·탄환 대상에서 빠진다. */
+        private boolean away;
 
         private Fighter(String id) { this.id = id; }
+
+        private boolean targetable() { return hp > 0 && !away; }
 
         private void stopMovement() {
             movement.clear();
@@ -225,6 +229,17 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 fighter.nextShotTick = attackTick + MvpGameRules.SHOT_COOLDOWN;
             }
         }
+        return StepResult.accepted(state, List.of());
+    }
+
+    @Override
+    public StepResult<State> presence(State state, ActorContext actor, boolean away) {
+        Fighter fighter = state.fighters.get(actor.playerId());
+        if (fighter == null) { return StepResult.rejected(state, GameError.NOT_MEMBER); }
+        fighter.away = away;
+        // 끊기기 직전의 이동·발사 입력이 유예 중에 남아 캐릭터를 움직이지 않게 한다.
+        fighter.stopMovement();
+        fighter.pendingShot = null;
         return StepResult.accepted(state, List.of());
     }
 
@@ -533,7 +548,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             List<GameDomainEvent> events) {
         Fighter hit = null;
         for (Fighter fighter : state.fighters.values()) {
-            if (fighter.hp == 0) { continue; }
+            if (!fighter.targetable()) { continue; }
             double time = collisionTime(bullet.x, bullet.y, endX, endY,
                     centerX(fighter), centerY(fighter), MvpGameRules.PLAYER_SIZE / 2.0 + bullet.radius);
             if (time >= 0 && time < first) { first = time; hit = fighter; }
@@ -580,7 +595,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             Fighter nearest = null;
             double distance = Double.POSITIVE_INFINITY;
             for (Fighter fighter : state.fighters.values()) {
-                if (fighter.hp == 0) { continue; }
+                if (!fighter.targetable()) { continue; }
                 double candidate = Math.hypot(centerX(fighter) - monster.x, centerY(fighter) - monster.y);
                 if (candidate < distance) { nearest = fighter; distance = candidate; }
             }
@@ -662,7 +677,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         MvpDungeonMap.Direction direction = null;
         double closest = Double.POSITIVE_INFINITY;
         for (Fighter fighter : state.fighters.values()) {
-            if (fighter.hp == 0) { continue; }
+            if (!fighter.targetable()) { continue; }
             double x = centerX(fighter);
             double y = centerY(fighter);
             double distance = Math.hypot(x - monster.x, y - monster.y);
@@ -684,7 +699,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     }
 
     private static void hurt(State state, Fighter fighter, int damage, String reason, List<GameDomainEvent> events) {
-        if (state.tick < fighter.nextHurtTick) { return; }
+        if (fighter.away || state.tick < fighter.nextHurtTick) { return; }
         fighter.hp = Math.max(0, fighter.hp - damage);
         fighter.nextHurtTick = state.tick + MvpGameRules.HURT_COOLDOWN;
         if (fighter.hp == 0) {
