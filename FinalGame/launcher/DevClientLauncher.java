@@ -260,15 +260,31 @@ public final class DevClientLauncher {
         catch (IOException ignored) { /* The installed or bundled client remains available. */ }
     }
 
-    private record GitHubBuilds(Path cache) implements BuildSource {
+    interface RunsQuery {
+        String find(String parameters) throws IOException, InterruptedException;
+    }
+
+    static Build latestBuild(RunsQuery query) throws IOException, InterruptedException {
+        String result = query.find("per_page=100").strip();
+        if (result.isEmpty()) {
+            // A busy PR queue can fill the recent page before the last successful publication.
+            result = query.find("branch=main&event=push&status=success&per_page=1").strip();
+        }
+        if (result.isEmpty()) { throw new IOException("GitHub에 성공한 main 빌드가 없습니다."); }
+        String[] fields = result.split("\\s+");
+        if (fields.length != 2) { throw new IOException("GitHub 응답에서 빌드 번호와 커밋을 읽을 수 없습니다."); }
+        return new Build(fields[0], fields[1]);
+    }
+
+    record GitHubBuilds(Path cache) implements BuildSource {
+        private static final String SELECT_BUILD = ".workflow_runs | map(select(.event == \"push\" and .head_branch == \"main\""
+                + " and .conclusion == \"success\")) | max_by(.run_number) | select(. != null) | [.id, .head_sha] | @tsv";
+
         @Override public Build latest() throws IOException, InterruptedException {
-            String result = run(45, "api", "--hostname", "github.com",
-                    "repos/" + REPOSITORY + "/actions/workflows/client-dev.yml/runs?branch=main&event=push&status=success&per_page=1",
-                    "--jq", ".workflow_runs[0] | select(. != null) | [.id, .head_sha] | @tsv").strip();
-            if (result.isEmpty()) { throw new IOException("GitHub에 성공한 main 빌드가 없습니다."); }
-            String[] fields = result.split("\\s+");
-            if (fields.length != 2) { throw new IOException("GitHub 응답에서 빌드 번호와 커밋을 읽을 수 없습니다."); }
-            return new Build(fields[0], fields[1]);
+            // Windows argv parsing would otherwise remove the quotes around jq string literals.
+            return latestBuild(parameters -> run(45, "api", "--hostname", "github.com",
+                    "repos/" + REPOSITORY + "/actions/workflows/client-dev.yml/runs?" + parameters, "--jq",
+                    SELECT_BUILD.replace("\"", "\\\"")));
         }
 
         @Override public void download(Build build, Path destination) throws IOException, InterruptedException {
