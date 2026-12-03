@@ -24,6 +24,7 @@ import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import javax.swing.AbstractAction;
 import javax.swing.BorderFactory;
+import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
@@ -40,6 +41,7 @@ import javax.swing.Timer;
 import javax.swing.border.Border;
 import javax.swing.event.DocumentEvent;
 import javax.swing.event.DocumentListener;
+import javax.swing.plaf.basic.BasicScrollBarUI;
 import javax.swing.table.AbstractTableModel;
 import javax.swing.table.DefaultTableCellRenderer;
 
@@ -482,7 +484,8 @@ public final class RoomClientPanel extends JPanel {
         scroll.setBorder(BorderFactory.createEmptyBorder());
         scroll.setOpaque(false);
         scroll.getViewport().setOpaque(false);
-        scroll.getVerticalScrollBar().setPreferredSize(new Dimension(13, 0));
+        scroll.getVerticalScrollBar().setUI(new RoomScrollBarUI());
+        scroll.getVerticalScrollBar().setOpaque(false);
         page.place(scroll, 76, 159, 140, 49);
         page.place(emptyRooms, 76, 173, 140, 20);
         page.place(roomCount, 77, 209, 92, 13);
@@ -490,6 +493,38 @@ public final class RoomClientPanel extends JPanel {
         page.place(backButton("roomsBack"), 76, 225, 52, 20);
         page.place(joinButton, 134, 225, 82, 20);
         return page;
+    }
+
+    private static final class RoomScrollBarUI extends BasicScrollBarUI {
+        @Override public Dimension getPreferredSize(JComponent bar) {
+            int width = bar.getParent() instanceof JScrollPane pane ? pane.getWidth() / 17 : 0;
+            return new Dimension(Math.max(6, width), 0);
+        }
+
+        @Override protected JButton createDecreaseButton(int orientation) { return hiddenArrow(); }
+        @Override protected JButton createIncreaseButton(int orientation) { return hiddenArrow(); }
+
+        private static JButton hiddenArrow() {
+            JButton button = new JButton();
+            button.setPreferredSize(new Dimension());
+            button.setVisible(false);
+            return button;
+        }
+
+        @Override protected void paintTrack(Graphics g, JComponent c, Rectangle track) {
+            g.setColor(RoomMenuArt.MUTED);
+            g.fillRect(track.x + 1, track.y, track.width - 1, track.height);
+            g.setColor(RoomMenuArt.INK);
+            g.drawRect(track.x + 1, track.y, track.width - 2, track.height - 1);
+        }
+
+        @Override protected void paintThumb(Graphics g, JComponent c, Rectangle thumb) {
+            if (thumb.isEmpty() || !c.isEnabled()) { return; }
+            g.setColor(isDragging || isThumbRollover() ? RoomMenuArt.CREAM : RoomMenuArt.PAPER);
+            g.fillRect(thumb.x + 2, thumb.y + 1, thumb.width - 3, thumb.height - 2);
+            g.setColor(RoomMenuArt.WINE);
+            g.fillRect(thumb.x + 2, thumb.y + thumb.height - 3, thumb.width - 3, 2);
+        }
     }
 
     private RoomMenuArt.PaperPage lobbyPage() {
