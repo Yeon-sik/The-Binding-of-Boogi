@@ -223,31 +223,37 @@ public final class MvpDoorsMapScreenTest {
         key(screen, KeyEvent.VK_UP, false); clock.set(200_000_000L); screen.pulse();
         check(sent.isEmpty(), "The local player does not attack while reading the map");
         key(screen, KeyEvent.VK_TAB, true); key(screen, KeyEvent.VK_TAB, false);
-        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "Tab cycles from expanded to folded");
+        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "Tab closes the expansion and leaves the normal minimap");
         key(screen, KeyEvent.VK_TAB, false);
-        check(!screen.mapExpanded(), "A repeated close key cannot immediately reopen the map");
-        key(screen, KeyEvent.VK_TAB, true); key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "The next Tab restores the normal minimap");
-        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-        check(screen.mapExpanded(), "Normal cycles to expanded again");
+        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "A repeated Tab cannot immediately expand the map");
+        key(screen, KeyEvent.VK_TAB, true);
+        tap(screen, KeyEvent.VK_M);
+        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "M hides the normal minimap");
+        tap(screen, KeyEvent.VK_TAB);
+        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "Tab leaves a hidden map hidden");
+        tap(screen, KeyEvent.VK_M);
+        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "M restores the normal minimap");
+        tap(screen, KeyEvent.VK_TAB);
         key(screen, KeyEvent.VK_ESCAPE, false);
-        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "Escape returns an expanded map to normal");
-        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "The minimap can be fully folded");
+        check(screen.mapExpanded(), "Escape leaves map size under Tab control");
+        key(screen, KeyEvent.VK_M, false); key(screen, KeyEvent.VK_M, false);
+        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "M hides the expanded map once per press");
+        key(screen, KeyEvent.VK_M, true);
         screen.showGame(envelope(room(true, 12), 5));
-        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "An ordinary server update preserves folded mode");
+        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "An ordinary server update preserves hidden mode");
         screen.enableChat(text -> true);
         KeyboardFocusManager previous = KeyboardFocusManager.getCurrentKeyboardFocusManager();
         var focus = new FocusManager();
         KeyboardFocusManager.setCurrentKeyboardFocusManager(focus);
         try {
             focus.focus(findTextInput(screen.component()));
-            key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-            check(!screen.mapExpanded(), "Typing chat does not open the map");
+            tap(screen, KeyEvent.VK_TAB);
+            tap(screen, KeyEvent.VK_M);
+            check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "Typing chat leaves the map hidden");
         } finally { focus.focus(null); KeyboardFocusManager.setCurrentKeyboardFocusManager(previous); }
-        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
+        tap(screen, KeyEvent.VK_M);
+        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "M restores the normal map after hiding the expansion");
+        tap(screen, KeyEvent.VK_TAB);
         check(screen.mapExpanded(), "Expanded map is open before focus loss");
         for (var listener : screen.component().getFocusListeners()) {
             listener.focusLost(new FocusEvent(screen.component(), FocusEvent.FOCUS_LOST));
@@ -273,7 +279,9 @@ public final class MvpDoorsMapScreenTest {
         key(screen, KeyEvent.VK_ENTER, false);
         key(screen, KeyEvent.VK_1, false);
         key(screen, KeyEvent.VK_D, false);
-        check(signals.isEmpty() && sent.isEmpty(), "An open chat blocks inputs before the field gains focus");
+        tap(screen, KeyEvent.VK_M);
+        check(signals.isEmpty() && sent.isEmpty() && screen.mapMode() == MvpGameScreen.MapMode.COMPACT,
+                "An open chat blocks inputs before the field gains focus");
         key(screen, KeyEvent.VK_ESCAPE, false);
         key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
         key(screen, KeyEvent.VK_1, false);
@@ -281,6 +289,7 @@ public final class MvpDoorsMapScreenTest {
 
         screen.showConnectionNotice("연결이 끊겼습니다 · 다시 연결하는 중 (45초)");
         key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
+        tap(screen, KeyEvent.VK_M);
         key(screen, KeyEvent.VK_D, false);
         key(screen, KeyEvent.VK_1, false);
         check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT && signals.isEmpty() && sent.isEmpty(),
@@ -293,10 +302,12 @@ public final class MvpDoorsMapScreenTest {
         screen.spectateRoom("S1");
         screen.showLobby(lobby);
         screen.showGame(game);
-        for (var mode : List.of(MvpGameScreen.MapMode.EXPANDED, MvpGameScreen.MapMode.HIDDEN, MvpGameScreen.MapMode.COMPACT)) {
-            key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
-            check(screen.mapMode() == mode, "Spectators can cycle the same three map modes");
-        }
+        tap(screen, KeyEvent.VK_TAB);
+        check(screen.mapExpanded(), "Spectators can expand the map");
+        tap(screen, KeyEvent.VK_M);
+        check(screen.mapMode() == MvpGameScreen.MapMode.HIDDEN, "Spectators can hide the map");
+        tap(screen, KeyEvent.VK_M);
+        check(screen.mapMode() == MvpGameScreen.MapMode.COMPACT, "Spectators can restore the normal minimap");
         key(screen, KeyEvent.VK_D, false);
         key(screen, KeyEvent.VK_2, false);
         check(sent.isEmpty() && signals.size() == 1, "Spectators cannot use previous room input or signal handlers");
@@ -320,6 +331,11 @@ public final class MvpDoorsMapScreenTest {
 
     private static VerifiedSnapshot envelope(GameSnapshot game, long sequence) {
         return new VerifiedSnapshot(1, "R1", "3".repeat(32), MvpGameModule.RANDOM_PLAN.rulesVersion(), sequence, "0".repeat(64), game);
+    }
+
+    private static void tap(MvpGameScreen screen, int code) {
+        key(screen, code, false);
+        key(screen, code, true);
     }
 
     private static void key(MvpGameScreen screen, int key, boolean release) {
