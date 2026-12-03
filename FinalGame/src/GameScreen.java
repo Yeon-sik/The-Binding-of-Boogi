@@ -47,6 +47,24 @@ public interface GameScreen {
     /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
     default void showChat(String playerId, String text) { }
 
+    /** 관전 화면을 지원하면 true. false인 화면에서는 A가 관전 메뉴를 보여 주지 않는다. */
+    default boolean supportsSpectating() { return false; }
+
+    /** 관전 입장 직후 한 번. enterRoom 대신 호출하며, 입력 없이 공개 상태만 표시한다. */
+    default void spectateRoom(String spectatorId) { throw new UnsupportedOperationException("Spectating is not supported"); }
+
+    /** 서버가 팀 신호를 활성화한 뒤 한 번. 종류만 전달하며 위치와 대상은 서버가 정한다. */
+    default void enableSignals(Predicate<TeamSignal.Kind> send) { }
+
+    /** 서버가 중계한 팀 신호. 게임 상태나 원장에는 포함하지 않는 표시 정보다. */
+    default void showSignal(TeamSignal signal) { }
+
+    /** 연결이 끊겨 재접속을 기다리는 참가자와 수신 시점의 남은 초. 빈 맵이면 모두 연결되어 있다. */
+    default void showPresence(java.util.Map<String, Integer> awaySeconds) { }
+
+    /** 자기 연결의 재접속 안내. null이면 연결이 정상이다. */
+    default void showConnectionNotice(String notice) { }
+
     /** 결과 모션이 남아 있으면 대기실로 돌아가기까지 기다릴 밀리초를 반환한다. */
     default int resultAnimationMillisRemaining() { return 0; }
 

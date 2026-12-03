@@ -19,6 +19,14 @@ public interface GameModule<S> {
     /** 화면·전송에 공개할 불변 사본. 내부 상태 S 자체를 공개하지 않는다. */
     GameSnapshot snapshot(S state);
 
+    /**
+     * A가 진행 중 경기의 연결 끊김(away=true)과 재접속(away=false)을 알린다. 재접속 유예 동안 B는
+     * 해당 참가자를 멈추고 보호할 수 있다. 연결 상태는 게임 결과가 아니므로 확정 이벤트를 만들지 않는다.
+     */
+    default StepResult<S> presence(S state, ActorContext actor, boolean away) {
+        return StepResult.accepted(state, java.util.List.of());
+    }
+
     /** 서버가 연결·방 소속에서 확인한 행위자. 요청 본문의 ID를 신원 근거로 쓰지 않는다. */
     record ActorContext(String playerId) {
         public ActorContext {

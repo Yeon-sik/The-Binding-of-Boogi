@@ -44,6 +44,9 @@ public final class MvpGameScreen implements GameScreen {
     private static final int CHAT_HISTORY_SIZE = 7;
     private static final int CHAT_VISIBLE_LINES = 2;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
+    private static final String SPECTATOR_HINT = "관전 중  ·  조작 없이 경기를 봅니다";
+    private static final long SIGNAL_COOLDOWN = 600_000_000L;
+    private static final long RECONNECTED_NOTICE_NANOS = 2_500_000_000L;
     private static final Color BACKGROUND = new Color(25, 42, 46);
     private static final Color LIGHT = new Color(234, 236, 219);
     private static final Color HUD_LINE = new Color(121, 92, 85);
@@ -62,6 +65,7 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel inputLabel = label("inputLabel", "");
     private final JLabel dungeonLabel = label("dungeonLabel", "");
     private final JLabel controls = label("controls", "");
+    private final JLabel movementKeys = label("movementKeys", CONTROL_HINT);
     private final JTextField chatInput = new JTextField();
     private final Footer footer = new Footer();
     private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
@@ -91,6 +95,12 @@ public final class MvpGameScreen implements GameScreen {
     private long lastAttack;
     private long matchGold;
     private long itemHintUntil;
+    private boolean spectating;
+    private Predicate<TeamSignal.Kind> signalSender;
+    private long lastSignal = Long.MIN_VALUE;
+    private java.util.Map<String, Integer> awayPlayers = java.util.Map.of();
+    private String connectionNotice;
+    private long reconnectedUntil;
 
     public MvpGameScreen() { this(System::nanoTime, true); }
 
@@ -152,7 +162,6 @@ public final class MvpGameScreen implements GameScreen {
         dock.setOpaque(false);
         JPanel keys = new HudPanel(new java.awt.GridLayout(2, 1, 0, 2));
         styleSection(keys, "gameControlPanel");
-        JLabel movementKeys = label("movementKeys", CONTROL_HINT);
         movementKeys.setFont(sprites.font(14));
         controls.setForeground(MUTED);
         keys.add(movementKeys);
@@ -226,6 +235,88 @@ public final class MvpGameScreen implements GameScreen {
         selfLabel.setText("내 플레이어 " + self);
         lastMove = lastAttack = clock.getAsLong();
         if (animate && root.isShowing()) { timer.start(); }
+    }
+
+    @Override public boolean supportsSpectating() { return true; }
+
+    /** 관전자는 자기 캐릭터와 입력 없이 공개 상태만 본다. */
+    @Override
+    public void spectateRoom(String spectatorId) {
+        requireEdt();
+        if (spectatorId == null || !spectatorId.matches("S[1-9][0-9]{0,8}")) {
+            throw new IllegalArgumentException("Invalid spectator ID");
+        }
+        leaveRoom();
+        self = spectatorId;
+        spectating = true;
+        selfLabel.setText("관전 중 " + self);
+        movementKeys.setText(SPECTATOR_HINT);
+        updateControls();
+        if (animate && root.isShowing()) { timer.start(); }
+    }
+
+    @Override
+    public void enableSignals(Predicate<TeamSignal.Kind> send) {
+        requireEdt();
+        signalSender = Objects.requireNonNull(send);
+        updateControls();
+    }
+
+    @Override
+    public void showSignal(TeamSignal signal) {
+        requireEdt();
+        Objects.requireNonNull(signal);
+        if (self == null) { return; }
+        renderer.showSignal(signal, clock.getAsLong());
+        log(signal.playerId() + " 신호 · " + signal.kind().label);
+        if (!signal.playerId().equals(self)) { sound.accept(MvpSound.MENU); }
+        root.repaint();
+    }
+
+    @Override
+    public void showPresence(java.util.Map<String, Integer> awaySeconds) {
+        requireEdt();
+        if (self == null) { return; }
+        for (var entry : awaySeconds.entrySet()) {
+            if (!awayPlayers.containsKey(entry.getKey())) {
+                log(entry.getKey() + " 연결 끊김 · " + entry.getValue() + "초 안에 돌아오면 이어서 진행");
+            }
+        }
+        for (String playerId : awayPlayers.keySet()) {
+            if (awaySeconds.containsKey(playerId)) { continue; }
+            boolean seated = lobby != null && lobby.members().stream().anyMatch(member -> member.playerId().equals(playerId));
+            log(playerId + (seated ? " 다시 연결됨" : " 재접속 시간 초과"));
+        }
+        awayPlayers = java.util.Map.copyOf(awaySeconds);
+        renderer.showPresence(awayPlayers, clock.getAsLong());
+        root.repaint();
+    }
+
+    @Override
+    public void showConnectionNotice(String notice) {
+        requireEdt();
+        if (Objects.equals(notice, connectionNotice)) { return; }
+        long now = clock.getAsLong();
+        if (notice != null) {
+            clearInput(false);
+            closeMap();
+            reconnectedUntil = 0;
+        } else if (self != null) {
+            reconnectedUntil = now + RECONNECTED_NOTICE_NANOS;
+        }
+        connectionNotice = notice;
+        root.repaint();
+    }
+
+    private String banner(long now) {
+        if (connectionNotice != null) { return connectionNotice; }
+        return reconnectedUntil != 0 && now < reconnectedUntil ? "다시 연결되었습니다 · 경기를 이어서 진행합니다" : null;
+    }
+
+    private void log(String line) {
+        if (chatHistory.size() == CHAT_HISTORY_SIZE) { chatHistory.removeFirst(); }
+        chatHistory.addLast(line);
+        footer.repaint();
     }
 
     @Override
@@ -398,12 +489,17 @@ public final class MvpGameScreen implements GameScreen {
         boolean exitOpen = dungeon != null && latest != null && dungeon.stageExitOpen(latest.game().phase());
         var player = localPlayer();
         boolean inventory = player != null && player.potions() >= 0;
+        if (spectating) {
+            controls.setText(dungeon == null ? "" : "Tab  지도");
+            return;
+        }
         String hints = dungeon == null ? "" : "Tab  지도    " + (exitOpen ? "문으로 돌아가기 · 계단으로 내려가기" : "열린 문으로 이동");
         if (inventory) { hints += "    Q  포션 사용"; }
         if (inShop()) {
             hints += inventory ? "    E  포션 구매" : "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)";
         }
-        controls.setText(hints);
+        if (signalSender != null) { hints += "    1 여기로 · 2 도와줘 · 3 집중"; }
+        controls.setText(hints.strip());
     }
 
     @Override
@@ -415,6 +511,14 @@ public final class MvpGameScreen implements GameScreen {
         pingLabel.setVisible(false);
         self = null; roomId = null; input = null; lobby = null;
         chatSender = null;
+        spectating = false;
+        signalSender = null;
+        lastSignal = Long.MIN_VALUE;
+        awayPlayers = java.util.Map.of();
+        connectionNotice = null;
+        reconnectedUntil = 0;
+        renderer.clearTeam();
+        movementKeys.setText(CONTROL_HINT);
         chatHistory.clear();
         renderer.clearChat();
         renderer.setOutfits(java.util.Map.of());
@@ -451,7 +555,7 @@ public final class MvpGameScreen implements GameScreen {
                     mapKeyHeld = true;
                     if (textEntryFocused()) { return; }
                     if (expandedMap) { closeMap(); mapKeyHeld = true; }
-                    else if (dungeon != null && canPlay()) {
+                    else if (dungeon != null && (canPlay() || spectating && latest != null)) {
                         clearInput(true);
                         expandedMap = true;
                         renderer.expandedMap(true);
@@ -478,6 +582,20 @@ public final class MvpGameScreen implements GameScreen {
                 chatInput.requestFocusInWindow();
             }
         });
+        TeamSignal.Kind[] kinds = TeamSignal.Kind.values();
+        for (int index = 0; index < kinds.length; index++) {
+            TeamSignal.Kind kind = kinds[index];
+            String name = "signal-" + kind.name();
+            for (int key : new int[] {KeyEvent.VK_1 + index, KeyEvent.VK_NUMPAD1 + index}) {
+                KeyStroke stroke = KeyStroke.getKeyStroke(key, 0);
+                root.getInputMap(JComponent.WHEN_ANCESTOR_OF_FOCUSED_COMPONENT).put(stroke, name);
+                root.getInputMap(JComponent.WHEN_FOCUSED).put(stroke, name);
+            }
+            root.getActionMap().put(name, new AbstractAction() {
+                private static final long serialVersionUID = 1L;
+                @Override public void actionPerformed(ActionEvent event) { signalKey(kind); }
+            });
+        }
         for (int key : new int[] {KeyEvent.VK_W, KeyEvent.VK_A, KeyEvent.VK_S, KeyEvent.VK_D,
                 KeyEvent.VK_UP, KeyEvent.VK_DOWN, KeyEvent.VK_LEFT, KeyEvent.VK_RIGHT, KeyEvent.VK_E, KeyEvent.VK_Q}) {
             for (boolean release : new boolean[] {false, true}) {
@@ -524,6 +642,26 @@ public final class MvpGameScreen implements GameScreen {
         updateInputPose();
     }
 
+    /** 쓰러진 뒤에도 보낼 수 있다. 서버도 별도로 빈도를 제한한다. */
+    private void signalKey(TeamSignal.Kind kind) {
+        if (textEntryFocused() || signalSender == null || spectating || connectionNotice != null || latest == null
+                || latest.game().phase() != GameSnapshot.Phase.RUNNING) { return; }
+        long now = clock.getAsLong();
+        if (lastSignal != Long.MIN_VALUE && now - lastSignal < SIGNAL_COOLDOWN) { return; }
+        if (kind == TeamSignal.Kind.FOCUS && latest.game().monsters().stream().noneMatch(monster -> monster.hp() > 0)) {
+            hint("집중할 몬스터가 없습니다", now);
+            return;
+        }
+        lastSignal = now;
+        if (!signalSender.test(kind)) { hint("신호를 보낼 수 없습니다", now); }
+    }
+
+    private void hint(String text, long now) {
+        itemHintUntil = now + 1_600_000_000L;
+        inputLabel.setText(text);
+        inputLabel.setVisible(true);
+    }
+
     private void itemKey(int key, long now) {
         var player = localPlayer();
         if (player == null || player.hp() == 0) { return; }
@@ -539,9 +677,7 @@ public final class MvpGameScreen implements GameScreen {
             else if (player.hp() == player.maxHp()) { hint = "체력이 가득 찼습니다"; }
             else { send(new GameInput.UsePotion()); return; }
         }
-        itemHintUntil = now + 1_600_000_000L;
-        inputLabel.setText(hint);
-        inputLabel.setVisible(true);
+        hint(hint, now);
     }
 
     /** 표시 타이머와 별개로 이동과 공격 요청의 최대 갱신 빈도를 제한한다. */
@@ -589,7 +725,7 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private boolean canPlay() {
-        return !expandedMap && input != null && latest != null && lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING
+        return !expandedMap && input != null && connectionNotice == null && latest != null && lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING
                 && latest.game().phase() == GameSnapshot.Phase.RUNNING
                 && latest.game().players().stream().anyMatch(player -> player.playerId().equals(self) && player.hp() > 0);
     }
@@ -789,6 +925,7 @@ public final class MvpGameScreen implements GameScreen {
                 }
                 g.translate(left + mapColumn * fit + margin * scale, top + headroom * scale);
                 g.scale(scale, scale);
+                renderer.connectionNotice(banner(now), connectionNotice != null);
                 renderer.paint(g, world, self, now, dungeon);
                 if (!expandedMap && world != null) { damage.paintNumbers(g, damageFont, world, now); }
                 descent.paint(g, -margin, -headroom, displayWidth, displayHeight, descentFont, now);

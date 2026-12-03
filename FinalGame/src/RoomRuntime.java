@@ -32,6 +32,8 @@ public final class RoomRuntime<S> {
         private final GameModule.ActorContext actor;
         private Long lastRequestId;
         private boolean ready;
+        /** 진행 중 경기에서 연결이 끊겨 재접속을 기다리는 자리. 새 세션이 같은 playerId를 이어받는다. */
+        private boolean away;
 
         private Member(String playerId) {
             actor = new GameModule.ActorContext(playerId);
@@ -116,6 +118,58 @@ public final class RoomRuntime<S> {
         if (members.containsKey(sessionId)) { remove(sessionId, GameModule.AbortReason.CONNECTION_LOST); }
     }
 
+    /**
+     * 진행 중 경기의 연결 끊김은 자리를 유지하고 B에 away를 알린다. 경기가 없으면 기존 연결 종료와 같이 제거한다.
+     * 자리를 유지했으면 true이며, 호출자는 유예 시간이 지나면 disconnect로 경기를 취소한다.
+     */
+    public boolean suspend(String sessionId) {
+        Member member = members.get(sessionId);
+        if (member == null) { return false; }
+        if (state == null) {
+            remove(sessionId, GameModule.AbortReason.CONNECTION_LOST);
+            return false;
+        }
+        if (member.away) { return true; }
+        member.away = true;
+        inputs.removeIf(pending -> pending.actor().equals(member.actor));
+        applyPresence(member, true);
+        return true;
+    }
+
+    /** 유예 중인 자리를 새 세션에 넘긴다. 새 연결의 requestId는 1부터 다시 시작한다. */
+    public boolean resume(String previousSessionId, String sessionId) {
+        ContractIds.uuid(sessionId, "session ID");
+        Member member = members.get(previousSessionId);
+        if (member == null || !member.away || members.containsKey(sessionId)) { return false; }
+        // 경기 참가자 순서가 문 진입 우선순위이므로 자리 순서를 그대로 둔 채 세션만 바꾼다.
+        Map<String, Member> ordered = new LinkedHashMap<>();
+        members.forEach((id, value) -> ordered.put(id.equals(previousSessionId) ? sessionId : id, value));
+        members.clear();
+        members.putAll(ordered);
+        member.away = false;
+        member.lastRequestId = null;
+        if (state != null) { applyPresence(member, false); }
+        publish(Optional.empty());
+        return true;
+    }
+
+    public boolean away(String sessionId) {
+        Member member = members.get(sessionId);
+        return member != null && member.away;
+    }
+
+    private void applyPresence(Member member, boolean away) {
+        try {
+            StepResult<S> result = module.presence(state, member.actor, away);
+            if (result.error() != null || !result.events().isEmpty() || !result.rewards().isEmpty()) {
+                throw new IllegalStateException("Presence changes cannot publish game results");
+            }
+            state = result.nextState();
+        } catch (RuntimeException failure) {
+            publish(Optional.of(abortAfterFailure(failure)));
+        }
+    }
+
     /** 수신 순서대로 입력을 반영하고 advance까지 마친 결과만 공개한다. */
     public void step() {
         if (state == null) { return; }
@@ -158,7 +212,8 @@ public final class RoomRuntime<S> {
 
     private Status checkRequest(String sessionId, long requestId, String targetRoomId) {
         Member member = members.get(sessionId);
-        if (member == null) { return Status.NOT_MEMBER; }
+        // 유예 중인 자리는 새 세션이 이어받기 전까지 이전 세션의 요청을 받지 않는다.
+        if (member == null || member.away) { return Status.NOT_MEMBER; }
         if (member.lastRequestId != null && requestId <= member.lastRequestId) { return Status.BAD_FORMAT; }
         member.lastRequestId = requestId;
         return roomId.equals(targetRoomId) ? Status.OK : Status.NOT_MEMBER;

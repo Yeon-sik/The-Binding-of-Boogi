@@ -91,6 +91,7 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", false, RoomMenuArt.Button.REFRESH);
     private final RoomMenuArt.MenuButton createButton = button("만들기", "createRoom", true, null);
     private final RoomMenuArt.MenuButton joinButton = button("입장", "joinRoom", true, RoomMenuArt.Button.JOIN);
+    private final RoomMenuArt.MenuButton spectateButton = button("관전", "spectateRoom", false, null);
     private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
     private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
     private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
@@ -132,6 +133,8 @@ public final class RoomClientPanel extends JPanel {
     private transient LobbySnapshot screenLobby;
     private transient VerifiedSnapshot screenGame;
     private boolean screenChatEnabled;
+    private boolean screenSignals;
+    private long screenPresence;
 
     public RoomClientPanel(String host, int port, String fingerprint, GameScreen gameScreen) {
         this(host, port, fingerprint, gameScreen, RoomCodec.DUNGEON_VERSION);
@@ -154,6 +157,8 @@ public final class RoomClientPanel extends JPanel {
         rewardPreview = new CostumePreview(gameScreen, "rewardPreview", this::menuLamp);
         session = new RoomClientSession(version, this::render, (playerId, text) -> {
             if (gameScreen != null) { gameScreen.showChat(playerId, text); }
+        }, signal -> {
+            if (gameScreen != null) { gameScreen.showSignal(signal); }
         });
         returnToLobby = new Timer(0, event -> render(session.view()));
         returnToLobby.setRepeats(false);
@@ -220,6 +225,9 @@ public final class RoomClientPanel extends JPanel {
         createButton.addActionListener(event -> session.createRoom(roomNameField.getText()));
         roomNameField.addActionListener(event -> createButton.doClick(0));
         joinButton.addActionListener(event -> joinSelected());
+        spectateButton.addActionListener(event -> spectateSelected());
+        spectateButton.setToolTipText("선택한 방의 경기를 관전 (방마다 최대 " + RoomCodec.MAX_SPECTATORS + "명)");
+        spectateButton.setVisible(false);
         readyButton.addActionListener(event -> session.toggleReady());
         leaveButton.addActionListener(event -> session.leaveRoom());
         leaveGameButton.addActionListener(event -> session.leaveRoom());
@@ -460,6 +468,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(scroll, 76, 159, 140, 49);
         page.place(emptyRooms, 76, 173, 140, 20);
         page.place(roomCount, 77, 209, 92, 13);
+        page.place(spectateButton, 172, 208, 44, 15);
         page.place(backButton("roomsBack"), 76, 225, 52, 20);
         page.place(joinButton, 134, 225, 82, 20);
         return page;
@@ -673,6 +682,11 @@ public final class RoomClientPanel extends JPanel {
         if (row >= 0 && row < roomModel.rooms.size() && joinButton.isEnabled()) { session.joinRoom(roomModel.rooms.get(row)); }
     }
 
+    private void spectateSelected() {
+        int row = roomTable.getSelectedRow();
+        if (row >= 0 && row < roomModel.rooms.size() && spectateButton.isEnabled()) { session.spectateRoom(roomModel.rooms.get(row)); }
+    }
+
     private void render(RoomClientSession.View view) {
         RoomClientSession.Stage previous = current == null ? null : current.stage();
         List<RoomCodec.RoomInfo> previousRooms = current == null ? null : current.rooms();
@@ -710,8 +724,9 @@ public final class RoomClientPanel extends JPanel {
         refreshButton.setEnabled(idle);
         createButton.setEnabled(idle);
         roomNameField.setEnabled(idle);
-        leaveButton.setEnabled(idle);
-        leaveGameButton.setEnabled(idle);
+        // 재접속 중에도 나가기로 재시도를 멈출 수 있다.
+        leaveButton.setEnabled(idle || view.reconnecting());
+        leaveGameButton.setEnabled(idle || view.reconnecting());
         if (previousRooms != view.rooms()) { filterRooms(); }
         updateJoinButton();
         updateGameScreen(view);
@@ -800,6 +815,10 @@ public final class RoomClientPanel extends JPanel {
     boolean acceptsGameInput() { return activePage == Page.GAME && gameEntry == GameEntry.NONE; }
 
     private void renderLobby(RoomClientSession.View view) {
+        if (view.spectator()) { renderSpectatorLobby(view); return; }
+        selfSlot.setTitle("나");
+        teamSlot.setTitle("팀원");
+        readyButton.setVisible(true);
         lobbyTitle.setText(view.roomId() + " 대기실");
         lobbyName.setText(view.roomName());
         lobbyName.setToolTipText("방 " + view.roomName());
@@ -834,6 +853,26 @@ public final class RoomClientPanel extends JPanel {
             gameStatus.setText(teammate == null ? "팀원 대기 중"
                     : !rosterReady || !roomFrames.isDone() ? "캐릭터 외형 준비 중" : "둘 다 준비하면 시작");
         }
+    }
+
+    /** 관전자는 두 참가자를 순서대로 보여 주고 준비 버튼을 숨긴다. */
+    private void renderSpectatorLobby(RoomClientSession.View view) {
+        lobbyTitle.setText(view.roomId() + " 관전");
+        lobbyName.setText(view.roomName());
+        lobbyName.setToolTipText("방 " + view.roomName());
+        LobbySnapshot lobby = view.lobby();
+        List<LobbySnapshot.Member> members = lobby == null ? List.of() : lobby.members();
+        var prepared = roomFrames.isDone() ? view.outfits() : java.util.Map.<String, PlayerOutfit>of();
+        MemberSlot[] slots = {selfSlot, teamSlot};
+        for (int i = 0; i < slots.length; i++) {
+            LobbySnapshot.Member member = i < members.size() ? members.get(i) : null;
+            slots[i].setTitle("참가자 " + (i + 1));
+            slots[i].setMember(member, member == null ? null : prepared.get(member.playerId()), view.wardrobe());
+        }
+        readyButton.setVisible(false);
+        gameStatus.setText(lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING ? "관전 중 · 경기 진행"
+                : view.game() != null && view.game().game().phase().terminal() ? "관전 중 · 경기 종료"
+                : "관전 중 · 참가자 준비 대기");
     }
 
     private transient java.util.Map<String, PlayerOutfit> screenOutfits;
@@ -958,10 +997,13 @@ public final class RoomClientPanel extends JPanel {
         if (screenRoom != null && !screenRoom.equals(view.roomId())) {
             gameScreen.leaveRoom(); screenRoom = null; screenLobby = null; screenGame = null;
             screenChatEnabled = false;
+            screenSignals = false;
+            screenPresence = 0;
         }
         if (view.roomId() != null && screenRoom == null) {
             screenRoom = view.roomId();
-            gameScreen.enterRoom(view.selfPlayerId(), input -> acceptsGameInput() && session.sendInput(input));
+            if (view.spectator()) { gameScreen.spectateRoom(view.spectatorId()); }
+            else { gameScreen.enterRoom(view.selfPlayerId(), input -> acceptsGameInput() && session.sendInput(input)); }
         }
         if (view.lobby() != null && !view.lobby().equals(screenLobby)) {
             screenLobby = view.lobby(); gameScreen.showLobby(screenLobby);
@@ -975,6 +1017,17 @@ public final class RoomClientPanel extends JPanel {
             screenChatEnabled = true;
             gameScreen.enableChat(text -> acceptsGameInput() && session.sendChat(text));
         }
+        if (view.roomId() == null) { return; }
+        if (view.teamEvents() && !view.spectator() && !screenSignals) {
+            screenSignals = true;
+            gameScreen.enableSignals(kind -> acceptsGameInput() && session.sendSignal(kind));
+        }
+        if (view.presence().version() != screenPresence) {
+            screenPresence = view.presence().version();
+            gameScreen.showPresence(view.presence().seconds());
+        }
+        gameScreen.showConnectionNotice(view.reconnecting()
+                ? "연결이 끊겼습니다 · 다시 연결하는 중 (" + view.reconnectSeconds() + "초)" : null);
     }
 
     private void filterRooms() {
@@ -997,13 +1050,13 @@ public final class RoomClientPanel extends JPanel {
 
     private void updateJoinButton() {
         int row = roomTable.getSelectedRow();
-        boolean available = current != null && current.stage() == RoomClientSession.Stage.ROOMS && !current.busy()
+        boolean selectable = current != null && current.stage() == RoomClientSession.Stage.ROOMS && !current.busy()
                 && row >= 0 && row < roomModel.rooms.size();
-        if (available) {
-            RoomCodec.RoomInfo room = roomModel.rooms.get(row);
-            available = canJoin(room);
-        }
-        joinButton.setEnabled(available);
+        RoomCodec.RoomInfo room = selectable ? roomModel.rooms.get(row) : null;
+        joinButton.setEnabled(room != null && canJoin(room));
+        boolean watch = current != null && current.teamSupported() && gameScreen != null && gameScreen.supportsSpectating();
+        spectateButton.setVisible(watch);
+        spectateButton.setEnabled(watch && room != null && room.members() > 0);
     }
 
     private static boolean canJoin(RoomCodec.RoomInfo room) {
@@ -1214,6 +1267,8 @@ public final class RoomClientPanel extends JPanel {
             add(memberLabel);
             add(readyLabel);
         }
+
+        void setTitle(String title) { memberLabel.setText(title); }
 
         void setMember(LobbySnapshot.Member member, PlayerOutfit preparedOutfit, boolean supportsOutfits) {
             state = member == null ? 2 : member.ready() ? 1 : 0;

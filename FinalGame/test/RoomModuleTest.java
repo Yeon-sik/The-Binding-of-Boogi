@@ -19,7 +19,9 @@ public final class RoomModuleTest {
         check("start failure clears readiness without opening a match", RoomModuleTest::startFailure);
         check("tick failure discards unpublished events and keeps both rooms usable", RoomModuleTest::tickFailure);
         check("abort failure still removes the member and ends the match", RoomModuleTest::abortFailure);
-        System.out.println("ALL ROOM TESTS PASSED: 9 groups");
+        check("reconnect grace holds the seat, keeps order and expires into one abort", RoomModuleTest::reconnectGrace);
+        check("presence failure aborts the match instead of hiding the error", RoomModuleTest::presenceFailure);
+        System.out.println("ALL ROOM TESTS PASSED: 11 groups");
     }
 
     private static void readyOnce() {
@@ -214,11 +216,66 @@ public final class RoomModuleTest {
         equal(RoomRuntime.Status.NOT_MEMBER, f.ready(FIRST, 3, true), "leaving session was removed");
     }
 
-    private enum Fault { NONE, START, ADVANCE, ABORT }
+    private static void reconnectGrace() {
+        ProbeModule module = new ProbeModule(Fault.NONE);
+        Fixture f = new Fixture("R1", module);
+        f.ok(f.room.join(FIRST).status());
+        require(!f.room.suspend(FIRST), "a waiting seat is not held");
+        equal(List.of(), f.latest().lobby().members(), "waiting disconnect removes the member");
+
+        String matchId = f.start(SECOND, THIRD);
+        f.ok(f.input(SECOND, 2, matchId, 1));
+        int publications = f.updates.size();
+        require(f.room.suspend(SECOND), "match seat is held");
+        require(f.room.suspend(SECOND), "repeated suspension is harmless");
+        require(f.room.away(SECOND) && !f.room.away(THIRD), "only the dropped seat is away");
+        equal(publications, f.updates.size(), "suspension publishes no lobby or match change");
+        equal(List.of("P2:away"), module.presence, "B is told once that P2 is away");
+        f.room.step();
+        equal(List.of(), module.handled, "the dropped connection's queued input is discarded");
+        equal(GameSnapshot.Phase.RUNNING, f.match().snapshot().phase(), "the match keeps running");
+        equal(RoomRuntime.Status.NOT_MEMBER, f.input(SECOND, 3, matchId, 1), "the old session cannot act");
+
+        require(!f.room.resume(SECOND, THIRD), "a live session cannot take another seat");
+        require(!f.room.resume(THIRD, FOURTH), "a present seat cannot be taken");
+        require(f.room.resume(SECOND, FOURTH), "the new session takes the held seat");
+        require(!f.room.away(FOURTH), "resumed seat is present");
+        equal(List.of(FOURTH, THIRD), f.latest().sessionIds(), "seat order is kept for the new session");
+        equal(List.of("P2", "P3"), f.latest().lobby().members().stream().map(LobbySnapshot.Member::playerId).toList(),
+                "player IDs are kept");
+        equal(LobbySnapshot.Phase.PLAYING, f.latest().lobby().phase(), "the match is still playing");
+        equal(List.of("P2:away", "P2:back"), module.presence, "B is told P2 is back");
+        f.ok(f.input(FOURTH, 1, matchId, 1));
+        f.room.step();
+        equal(List.of("P2"), module.handled, "request IDs restart and control the same player");
+
+        require(f.room.suspend(THIRD), "the other seat can also be held");
+        f.room.disconnect(THIRD);
+        f.assertAbort(matchId, 1, GameModule.AbortReason.CONNECTION_LOST, List.of(FOURTH));
+        f.room.disconnect(THIRD);
+        f.room.step();
+        equal(1L, f.eventCount(GameDomainEvent.MatchAborted.class), "grace expiry cancels once");
+        f.ok(f.room.join(FIRST).status());
+        f.ok(f.ready(FIRST, 1, true));
+        f.ok(f.ready(FOURTH, 2, true));
+        require(!matchId.equals(f.match().matchId()), "the resumed player can start a new match");
+    }
+
+    private static void presenceFailure() {
+        Fixture f = new Fixture("R1", new ProbeModule(Fault.PRESENCE));
+        String matchId = f.start(FIRST, SECOND);
+        require(f.room.suspend(FIRST), "the seat is still held for the result screen");
+        f.assertAbort(matchId, 1, GameModule.AbortReason.INTERNAL_ERROR, List.of(FIRST, SECOND));
+        require(f.room.resume(FIRST, THIRD), "the player can return to the waiting room");
+        equal(List.of(THIRD, SECOND), f.latest().sessionIds(), "returned seat receives the lobby");
+    }
+
+    private enum Fault { NONE, START, ADVANCE, ABORT, PRESENCE }
 
     private static final class ProbeModule implements GameModule<StubGameModule.State> {
         private final StubGameModule stub = new StubGameModule();
         private final List<String> handled = new ArrayList<>();
+        private final List<String> presence = new ArrayList<>();
         private Fault fault;
         private int starts;
 
@@ -244,6 +301,13 @@ public final class RoomModuleTest {
         @Override public StepResult<StubGameModule.State> abort(StubGameModule.State state, AbortReason reason) {
             failAt(Fault.ABORT, state.setup());
             return stub.abort(state, reason);
+        }
+
+        @Override public StepResult<StubGameModule.State> presence(StubGameModule.State state,
+                ActorContext actor, boolean away) {
+            failAt(Fault.PRESENCE, state.setup());
+            presence.add(actor.playerId() + (away ? ":away" : ":back"));
+            return StepResult.accepted(state, List.of());
         }
 
         @Override public GameSnapshot snapshot(StubGameModule.State state) { return stub.snapshot(state); }

@@ -33,10 +33,20 @@ final class MvpArenaRenderer {
     private static final long CHAT_BUBBLE_NANOS = 4_000_000_000L;
     private static final int CHAT_BUBBLE_LINES = 3;
     private static final int CHAT_BUBBLE_TEXT_WIDTH = 210;
+    private static final long SIGNAL_NANOS = 3_000_000_000L;
+    private static final long SIGNAL_PULSE_NANOS = 900_000_000L;
+    private static final Color SIGNAL_GATHER = new Color(72, 222, 190);
+    private static final Color SIGNAL_HELP = new Color(240, 96, 88);
+    private static final Color SIGNAL_FOCUS = new Color(247, 188, 81);
     private final MvpSprites sprites;
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
     private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
+    private final List<SignalMark> signals = new ArrayList<>();
+    /** 재접속을 기다리는 참가자와 유예가 끝나는 표시 시각. */
+    private Map<String, Long> awayUntil = Map.of();
+    private String connectionNotice;
+    private boolean connectionWarning;
     private final Map<MvpDungeonMap.Direction, DoorMotion> doorMotions = new HashMap<>();
     private boolean expandedMap;
     private Map<String, PlayerOutfit> outfits = Map.of();
@@ -57,8 +67,31 @@ final class MvpArenaRenderer {
 
     void clearChat() { chatBubbles.clear(); }
 
+    /** 같은 참가자의 이전 신호는 새 신호로 바꾼다. 좌표는 서버가 정한 방 좌표다. */
+    void showSignal(TeamSignal signal, long now) {
+        signals.removeIf(mark -> mark.signal().playerId().equals(signal.playerId()));
+        signals.add(new SignalMark(signal, now));
+    }
+
+    void showPresence(Map<String, Integer> seconds, long now) {
+        Map<String, Long> next = new HashMap<>();
+        seconds.forEach((playerId, remaining) -> next.put(playerId, now + remaining * 1_000_000_000L));
+        awayUntil = Map.copyOf(next);
+    }
+
+    void connectionNotice(String text, boolean warning) {
+        connectionNotice = text;
+        connectionWarning = warning;
+    }
+
+    void clearTeam() {
+        signals.clear();
+        awayUntil = Map.of();
+        connectionNotice = null;
+    }
+
     void reset() {
-        poses.clear(); bullets.clear(); doorMotions.clear(); expandedMap = false;
+        poses.clear(); bullets.clear(); doorMotions.clear(); signals.clear(); expandedMap = false;
         previous = null; bossDefeat = null; localDx = 0; localDy = 0; localAim = null;
     }
 
@@ -228,6 +261,7 @@ final class MvpArenaRenderer {
         }
         for (var player : world.players()) {
             boolean local = player.playerId().equals(self);
+            Long awayDeadline = awayUntil.get(player.playerId());
             Color color = local ? SELF : OTHER;
             int cx = player.x() + MvpGameRules.PLAYER_SIZE / 2;
             int feet = player.y() + MvpGameRules.PLAYER_SIZE;
@@ -236,7 +270,7 @@ final class MvpArenaRenderer {
             g.drawOval(cx - 19, feet - 8, 38, 13);
             MvpPlayerAnimation.Pose pose = playerPose(player, self, world.phase(), now);
             PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
-            if (player.hp() == 0) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
+            if (player.hp() == 0 || awayDeadline != null) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
             paintRewardEffects(g, outfit, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE, now);
             if (!paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)) {
                 int size = scaled(MvpGameRules.PLAYER_SIZE, MvpGameRules.ACTOR_SPRITE_SCALE);
@@ -244,9 +278,14 @@ final class MvpArenaRenderer {
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
             }
             g.setComposite(AlphaComposite.SrcOver);
-            paintPlayerName(g, player.playerId() + (local ? " 나" : ""), cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
+            String name = player.playerId() + (local ? " 나" : "");
+            if (awayDeadline != null) {
+                name += " · 연결 끊김 " + Math.max(0, (awayDeadline - now + 999_999_999L) / 1_000_000_000L) + "초";
+            }
+            paintPlayerName(g, name, cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
             health(g, cx - 18, feet + 12, 36, player.hp(), player.maxHp(), color.darker());
         }
+        paintSignals(g, world, room, now);
         paintBossHealth(g, world, room);
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
             switch (world.phase()) {
@@ -268,6 +307,79 @@ final class MvpArenaRenderer {
             sprites.mapArt().paint(g, dungeon, world.stageId(), now,
                     room.centerX() - MvpMapArt.EXPANDED_WIDTH / 2, room.centerY() - MvpMapArt.EXPANDED_HEIGHT / 2, true);
         }
+        paintConnectionNotice(g, room, roomLabelTop + ROOM_LABEL_HEIGHT + 8);
+    }
+
+    /** 신호는 3초 동안 표시한다. 집중은 대상 몬스터, 도와줘는 보낸 참가자를 따라간다. */
+    private void paintSignals(Graphics2D g, GameSnapshot world, MvpRoomGrid.Size room, long now) {
+        signals.removeIf(mark -> now - mark.receivedAt() >= SIGNAL_NANOS);
+        if (signals.isEmpty()) { return; }
+        var composite = g.getComposite();
+        var stroke = g.getStroke();
+        g.setFont(sprites.font(11));
+        FontMetrics metrics = g.getFontMetrics();
+        for (SignalMark mark : signals) {
+            TeamSignal signal = mark.signal();
+            int x = signal.x();
+            int y = signal.y();
+            if (signal.targetId() != null) {
+                var target = world.monsters().stream().filter(monster -> monster.entityId().equals(signal.targetId())
+                        && monster.hp() > 0).findFirst().orElse(null);
+                if (target == null) { continue; }
+                x = target.x();
+                y = target.y();
+            } else if (signal.kind() == TeamSignal.Kind.HELP) {
+                var sender = world.players().stream().filter(player -> player.playerId().equals(signal.playerId()))
+                        .findFirst().orElse(null);
+                if (sender != null) {
+                    x = sender.x() + MvpGameRules.PLAYER_SIZE / 2;
+                    y = sender.y() + MvpGameRules.PLAYER_SIZE / 2;
+                }
+            }
+            long age = now - mark.receivedAt();
+            float fade = (float) Math.min(1.0, (SIGNAL_NANOS - age) / (SIGNAL_NANOS / 3.0));
+            Color color = switch (signal.kind()) {
+                case GATHER -> SIGNAL_GATHER;
+                case HELP -> SIGNAL_HELP;
+                case FOCUS -> SIGNAL_FOCUS;
+            };
+            double pulse = (age % SIGNAL_PULSE_NANOS) / (double) SIGNAL_PULSE_NANOS;
+            g.setComposite(AlphaComposite.SrcOver.derive(fade * (float) (1 - pulse)));
+            g.setColor(color);
+            g.setStroke(new BasicStroke(3f));
+            int ring = 12 + (int) Math.round(pulse * 26);
+            g.drawOval(x - ring, y - ring, ring * 2, ring * 2);
+            g.setComposite(AlphaComposite.SrcOver.derive(fade));
+            g.setStroke(new BasicStroke(2.5f));
+            if (signal.kind() == TeamSignal.Kind.FOCUS) {
+                g.drawOval(x - 13, y - 13, 26, 26);
+                g.drawLine(x - 19, y, x - 8, y); g.drawLine(x + 8, y, x + 19, y);
+                g.drawLine(x, y - 19, x, y - 8); g.drawLine(x, y + 8, x, y + 19);
+            } else {
+                g.fillOval(x - 5, y - 5, 10, 10);
+            }
+            String label = signal.playerId() + " " + signal.kind().label;
+            int width = metrics.stringWidth(label) + 14;
+            int left = Math.max(ROOM_BORDER, Math.min(room.width() - ROOM_BORDER - width, x - width / 2));
+            int top = Math.max(ROOM_BORDER, y - 48);
+            g.setColor(new Color(19, 31, 35, 225));
+            g.fillRoundRect(left, top, width, 19, 6, 6);
+            g.setColor(color);
+            g.drawRoundRect(left, top, width, 19, 6, 6);
+            g.drawString(label, left + 7, top + 14);
+        }
+        g.setComposite(composite);
+        g.setStroke(stroke);
+    }
+
+    private void paintConnectionNotice(Graphics2D g, MvpRoomGrid.Size room, int top) {
+        if (connectionNotice == null) { return; }
+        g.setFont(sprites.font(13));
+        int width = g.getFontMetrics().stringWidth(connectionNotice) + 32;
+        g.setColor(connectionWarning ? new Color(92, 38, 42, 235) : new Color(26, 74, 66, 235));
+        g.fillRoundRect(room.centerX() - width / 2, top, width, 28, 8, 8);
+        g.setColor(connectionWarning ? new Color(255, 196, 170) : new Color(200, 255, 236));
+        centered(g, connectionNotice, room.centerX(), top + 19);
     }
 
     private void paintStageExit(Graphics2D g, MvpRoomGrid.Size room, int stage) {
@@ -744,6 +856,7 @@ final class MvpArenaRenderer {
     private record BossDefeat(int x, int feet, long startedAt) { }
     private record DoorMotion(boolean open, long changedAt) { }
     private record ChatBubble(String text, long receivedAt) { }
+    private record SignalMark(TeamSignal signal, long receivedAt) { }
     private record ChatBubbleLayout(List<String> lines, int center, Rectangle bounds) { }
 
     private static final class Pose {

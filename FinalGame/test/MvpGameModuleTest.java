@@ -22,7 +22,8 @@ public final class MvpGameModuleTest {
         contactDamageAndFailure();
         rejectionAndCancellation();
         sharedModuleAndSnapshot();
-        System.out.println("ALL MVP GAME TESTS PASSED: 12 groups (java.base only; no sockets, DB or Swing)");
+        awayPresence();
+        System.out.println("ALL MVP GAME TESTS PASSED: 13 groups (java.base only; no sockets, DB or Swing)");
     }
 
     private static void setupAndReadiness() {
@@ -349,6 +350,33 @@ public final class MvpGameModuleTest {
         List<GameDomainEvent> events = fightStage(second);
         check(events.getLast().equals(new GameDomainEvent.MatchCleared(1)), "Stage count comes from MatchPlan");
         pass("shared module isolation, immutable snapshots and alternative match plan");
+    }
+
+    /** 재접속을 기다리는 참가자는 피해를 받지 않고 몬스터의 목표에서도 빠진다. 돌아오면 다시 목표가 된다. */
+    private static void awayPresence() {
+        var module = new MvpGameModule();
+        var state = module.start(MvpGameModule.PLAN.setup("R1", matchId(), List.of("P1", "P2"), 0)).nextState();
+        check(module.presence(state, new GameModule.ActorContext("P3"), true).error() == GameModule.GameError.NOT_MEMBER,
+                "Only match members can be away");
+        StepResult<MvpGameModule.State> marked = module.presence(state, new GameModule.ActorContext("P1"), true);
+        check(marked.error() == null && marked.events().isEmpty() && marked.rewards().isEmpty(),
+                "Presence changes publish no game events");
+        state = marked.nextState();
+        int full = player(module.snapshot(state), "P1").hp();
+        long tick = 0;
+        while (tick < 900 && player(module.snapshot(state), "P2").hp() > 0) {
+            state = module.advance(state, ++tick).nextState();
+            check(player(module.snapshot(state), "P1").hp() == full, "An away player is never hurt");
+        }
+        check(player(module.snapshot(state), "P2").hp() == 0, "Monsters keep chasing the connected player");
+        check(module.snapshot(state).phase() == GameSnapshot.Phase.RUNNING,
+                "An away survivor keeps the match open until the server's grace ends");
+        state = module.presence(state, new GameModule.ActorContext("P1"), false).nextState();
+        while (tick < 2400 && player(module.snapshot(state), "P1").hp() == full) {
+            state = module.advance(state, ++tick).nextState();
+        }
+        check(player(module.snapshot(state), "P1").hp() < full, "A returning player is targeted again");
+        pass("away players are untargeted and invulnerable until they return");
     }
 
     /** 공개 스냅샷만 보고 조준한다. 내부 상태·체력을 바꿔 실제 전투를 생략하지 않는다. */
