@@ -96,9 +96,10 @@ public final class MvpGameScreen implements GameScreen {
     private VerifiedSnapshot latest;
     private MvpDungeonView dungeon;
     enum MapMode { HIDDEN, COMPACT, EXPANDED }
+    private enum ChatMode { PREVIEW, OPEN, COLLAPSED }
     private MapMode mapMode = MapMode.COMPACT;
     private boolean hitboxes;
-    private boolean chatOpen;
+    private ChatMode chatMode = ChatMode.PREVIEW;
     private int chatScroll;
     private final LinkedHashSet<Integer> mapKeysHeld = new LinkedHashSet<>();
     private long lastMove;
@@ -487,17 +488,19 @@ public final class MvpGameScreen implements GameScreen {
     private void openChat() {
         if (chatSender == null) { return; }
         clearInput(true); collapseMap();
-        chatOpen = true; chatScroll = 0;
-        chatInput.setVisible(true);
-        root.revalidate(); root.doLayout(); footer.doLayout(); root.repaint();
-        chatInput.requestFocusInWindow();
+        chatScroll = 0;
+        setChatMode(ChatMode.OPEN);
     }
 
-    private void closeChat() {
-        chatOpen = false;
-        chatInput.setVisible(false);
-        root.revalidate(); root.repaint();
-        root.requestFocusInWindow();
+    private boolean chatOpen() { return chatMode == ChatMode.OPEN; }
+
+    private void closeChat() { setChatMode(ChatMode.PREVIEW); }
+
+    private void setChatMode(ChatMode mode) {
+        chatMode = mode;
+        chatInput.setVisible(chatOpen());
+        root.revalidate(); root.doLayout(); footer.doLayout(); root.repaint();
+        (chatOpen() ? chatInput : root).requestFocusInWindow();
     }
 
     private boolean inShop() { return dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP; }
@@ -543,7 +546,7 @@ public final class MvpGameScreen implements GameScreen {
         reconnectedUntil = 0;
         renderer.clearTeam();
         movementKeys.setText(CONTROL_HINT);
-        chatOpen = false; chatScroll = 0;
+        chatMode = ChatMode.PREVIEW; chatScroll = 0;
         chatHistory.clear();
         renderer.clearChat();
         renderer.setOutfits(java.util.Map.of());
@@ -587,7 +590,7 @@ public final class MvpGameScreen implements GameScreen {
         root.getActionMap().put("close-chat-or-skip-ending", new AbstractAction() {
             private static final long serialVersionUID = 1L;
             @Override public void actionPerformed(ActionEvent event) {
-                if (chatOpen) { closeChat(); }
+                if (chatOpen()) { closeChat(); }
                 else if (ending.skip(clock.getAsLong())) { resultSkipped.run(); }
             }
         });
@@ -631,7 +634,7 @@ public final class MvpGameScreen implements GameScreen {
 
     private void mapKeyChanged(int key, boolean release) {
         if (release) { mapKeysHeld.remove(key); return; }
-        if (!mapKeysHeld.add(key) || chatOpen || textEntryFocused() || connectionNotice != null) { return; }
+        if (!mapKeysHeld.add(key) || chatOpen() || textEntryFocused() || connectionNotice != null) { return; }
         if (dungeon == null || latest == null || latest.game().phase() != GameSnapshot.Phase.RUNNING) { return; }
         if (key == KeyEvent.VK_M) {
             mapMode = mapMode == MapMode.HIDDEN ? MapMode.COMPACT : MapMode.HIDDEN;
@@ -677,7 +680,7 @@ public final class MvpGameScreen implements GameScreen {
 
     /** 쓰러진 뒤에도 보낼 수 있다. 서버도 별도로 빈도를 제한한다. */
     private void signalKey(TeamSignal.Kind kind) {
-        if (chatOpen || textEntryFocused() || mapExpanded() || signalSender == null || spectating
+        if (chatOpen() || textEntryFocused() || mapExpanded() || signalSender == null || spectating
                 || connectionNotice != null || latest == null
                 || latest.game().phase() != GameSnapshot.Phase.RUNNING) { return; }
         long now = clock.getAsLong();
@@ -760,7 +763,7 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private boolean canPlay() {
-        return !mapExpanded() && !chatOpen && !spectating && connectionNotice == null
+        return !mapExpanded() && !chatOpen() && !spectating && connectionNotice == null
                 && input != null && latest != null && lobby != null && lobby.phase() == LobbySnapshot.Phase.PLAYING
                 && latest.game().phase() == GameSnapshot.Phase.RUNNING
                 && latest.game().players().stream().anyMatch(player -> player.playerId().equals(self) && player.hp() > 0);
@@ -904,39 +907,44 @@ public final class MvpGameScreen implements GameScreen {
     private final class Footer extends JPanel {
         private static final long serialVersionUID = 1L;
         private final SpriteButton toggle = new SpriteButton("toggle", "Enter  팀 대화", MvpGameScreen.this::openChat);
-        private final SpriteButton collapse = new SpriteButton("collapse", "", MvpGameScreen.this::closeChat);
+        private final SpriteButton collapse = new SpriteButton("collapse", "", () -> setChatMode(ChatMode.COLLAPSED));
         private final SpriteButton send = new SpriteButton("send", "", MvpGameScreen.this::submitChat);
 
         Footer() {
             super(null);
             collapse.getAccessibleContext().setAccessibleName("채팅 접기");
             send.getAccessibleContext().setAccessibleName("채팅 전송");
-            toggle.getAccessibleContext().setAccessibleName("팀 대화 열기");
+            toggle.getAccessibleContext().setAccessibleName("팀 대화 펼치기");
             add(toggle); add(collapse); add(send);
             addMouseWheelListener(event -> {
-                if (!chatOpen) { return; }
+                if (!chatOpen()) { return; }
                 chatScroll = Math.clamp(chatScroll + event.getWheelRotation(), 0, Math.max(0, chatHistory.size() - CHAT_VISIBLE_LINES));
                 repaint();
             });
         }
 
         @Override public void doLayout() {
-            toggle.setVisible(!chatOpen); collapse.setVisible(chatOpen); send.setVisible(chatOpen);
+            boolean open = chatOpen();
+            boolean collapsed = chatMode == ChatMode.COLLAPSED;
+            toggle.setText(collapsed ? "+ 팀 대화" : "Enter  팀 대화");
+            toggle.setVisible(!open); collapse.setVisible(!collapsed); send.setVisible(open);
             place(toggle, 0, 0, 98, 20);
-            place(collapse, 297, 8, 16, 16);
+            place(collapse, open ? 297 : 272, open ? 8 : 2, 16, 16);
             place(send, 287, 115, 16, 16);
             place(chatInput, 45, 115, 237, 16);
             chatInput.setFont(sprites.font((float) (11 * uiScale())));
         }
 
         @Override protected void paintComponent(Graphics graphics) {
+            if (chatMode == ChatMode.COLLAPSED) { return; }
+            boolean open = chatOpen();
             Graphics2D g = pixels(graphics, uiScale());
             try {
                 MvpChatArt art = sprites.chatArt();
-                if (chatOpen) { art.paint(g, "panel-open", 0, 0); }
+                if (open) { art.paint(g, "panel-open", 0, 0); }
                 else { art.paintPassive(g, 22, 94); }
                 g.setFont(sprites.font(11));
-                if (chatOpen) {
+                if (open) {
                     art.paint(g, "header-label", 13, 5);
                     art.paint(g, "chat-drawing-" + MvpChatArt.frame(clock.getAsLong()), 18, 6);
                     g.setColor(new Color(61, 46, 46)); g.drawString("팀 대화", 38, 19);
@@ -951,25 +959,25 @@ public final class MvpGameScreen implements GameScreen {
                     }
                 }
                 String[] lines = chatHistory.toArray(String[]::new);
-                int end = lines.length - (chatOpen ? chatScroll : 0);
+                int end = lines.length - (open ? chatScroll : 0);
                 int start = Math.max(0, end - CHAT_VISIBLE_LINES);
-                int y = chatOpen ? 45 : 42;
+                int y = open ? 45 : 42;
                 if (end == 0) { g.setColor(MUTED); g.drawString("동료와 대화해 보세요", 14, y); }
-                for (int i = start; i < end; i++, y += chatOpen ? 18 : 20) {
+                for (int i = start; i < end; i++, y += open ? 18 : 20) {
                     int split = lines[i].indexOf(": ");
                     String sender = split < 0 ? "알림" : lines[i].substring(0, split);
                     String message = split < 0 ? lines[i] : lines[i].substring(split + 2);
                     g.setColor(sender.equals(self) ? new Color(158, 204, 178) : new Color(225, 181, 121));
                     g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), sender, 32), 14, y);
                     g.setColor(LIGHT);
-                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), message, chatOpen ? 251 : 228), 51, y);
+                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), message, open ? 251 : 228), 51, y);
                 }
             } finally { g.dispose(); }
         }
 
         @Override public String getToolTipText(MouseEvent event) {
-            if (chatHistory.isEmpty()) { return null; }
-            int end = chatHistory.size() - (chatOpen ? chatScroll : 0);
+            if (chatMode == ChatMode.COLLAPSED || chatHistory.isEmpty()) { return null; }
+            int end = chatHistory.size() - (chatOpen() ? chatScroll : 0);
             return chatHistory.stream().skip(Math.max(0, end - CHAT_VISIBLE_LINES)).limit(Math.min(end, CHAT_VISIBLE_LINES))
                     .map(line -> line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
                     .collect(Collectors.joining("<br>", "<html>", "</html>"));
@@ -980,7 +988,7 @@ public final class MvpGameScreen implements GameScreen {
         private static final long serialVersionUID = 1L;
         private final String id;
         SpriteButton(String id, String text, Runnable action) {
-            super(text); this.id = id;
+            super(text); this.id = id; setName("gameChat-" + id);
             setRolloverEnabled(true); setFocusable(false); setOpaque(false); setBorderPainted(false); setContentAreaFilled(false);
             addActionListener(event -> action.run());
         }
@@ -1020,8 +1028,17 @@ public final class MvpGameScreen implements GameScreen {
             place(inputLabel, width / 2 - 180, height - 84, 360, 16);
             place(movementKeys, 29, height - 28, 290, 14);
             place(controls, 29, height - 15, width - 220, 12);
-            int chatHeight = chatOpen ? 156 : 116;
-            place(footer, 29, height - 82 - chatHeight, chatOpen ? 326 : 296, chatHeight);
+            int chatHeight = switch (chatMode) {
+                case PREVIEW -> 116;
+                case OPEN -> 156;
+                case COLLAPSED -> 20;
+            };
+            int chatWidth = switch (chatMode) {
+                case PREVIEW -> 296;
+                case OPEN -> 326;
+                case COLLAPSED -> 98;
+            };
+            place(footer, 29, height - 82 - chatHeight, chatWidth, chatHeight);
             for (java.awt.Component action : roomActions.getComponents()) {
                 action.setFont(sprites.font((float) (11 * scale)));
                 Dimension base = roomActionSizes.get(action);
