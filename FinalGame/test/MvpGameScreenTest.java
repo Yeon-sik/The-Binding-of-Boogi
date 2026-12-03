@@ -7,6 +7,7 @@ import java.awt.Point;
 import java.awt.event.ActionEvent;
 import java.awt.event.FocusEvent;
 import java.awt.event.KeyEvent;
+import java.awt.event.MouseEvent;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -14,6 +15,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicLong;
 import javax.imageio.ImageIO;
+import javax.swing.JButton;
 import javax.swing.JComponent;
 import javax.swing.JLabel;
 import javax.swing.JTextField;
@@ -36,10 +38,11 @@ public final class MvpGameScreenTest {
             localPreview();
             localInertia();
             chatTracking(artifacts);
+            chatCollapse(artifacts);
             render(artifacts);
         });
         expect(IllegalStateException.class, MvpGameScreen::new);
-        System.out.println("ALL MVP SCREEN TESTS PASSED: 10 groups (headless Swing; no server)");
+        System.out.println("ALL MVP SCREEN TESTS PASSED: 11 groups (headless Swing; no server)");
         System.out.println("SCREEN_ARTIFACTS=" + artifacts.toAbsolutePath());
     }
 
@@ -396,6 +399,46 @@ public final class MvpGameScreenTest {
         h.time.set(4_000_000_000L);
         check(sameUpperArena(before, renderComponent(arena)), "the speech bubble disappears after four seconds");
         pass("game chat input, bubble above the player and expiry");
+    }
+
+    private static void chatCollapse(Path artifacts) {
+        Harness h = harness("P1");
+        h.screen.enableChat(text -> true);
+        JComponent root = h.screen.component();
+        root.setSize(root.getPreferredSize());
+        layout(root);
+        JButton toggle = (JButton) find(root, "gameChat-toggle");
+        JButton collapse = (JButton) find(root, "gameChat-collapse");
+        JButton send = (JButton) find(root, "gameChat-send");
+        JTextField input = (JTextField) find(root, "gameChatInput");
+        JComponent footer = (JComponent) input.getParent();
+        MouseEvent hover = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 5, 5, 0, false);
+        h.screen.showChat("P2", "접기 전 대화");
+        int previewHeight = footer.getHeight();
+        check(collapse.isVisible() && !input.isVisible(), "The passive preview can be collapsed directly");
+        collapse.doClick(0);
+        check(toggle.isVisible() && toggle.getText().startsWith("+") && !collapse.isVisible()
+                && !input.isVisible() && !send.isVisible(), "Only the plus button remains when collapsed");
+        check(footer.getHeight() < previewHeight && footer.getToolTipText(hover) == null,
+                "Collapsing removes the message area and its history tooltip");
+        h.screen.showChat("P1", "접힌 동안 받은 대화");
+        check(footer.getToolTipText(hover) == null && toggle.isVisible(), "Incoming messages do not expand the chat");
+        save(h.screen, artifacts.resolve("chat-collapsed.png"));
+
+        toggle.doClick(0);
+        check(input.isVisible() && collapse.isVisible() && !toggle.isVisible(), "Clicking plus opens the composer");
+        String history = footer.getToolTipText(hover);
+        check(history.contains("접기 전 대화") && history.contains("접힌 동안 받은 대화")
+                && history.indexOf("접기 전 대화") < history.indexOf("접힌 동안 받은 대화"),
+                "The reopened panel displays messages from before and during collapse in order");
+        input.setText("작성 중인 문장");
+        collapse.doClick(0);
+        key(h.screen, KeyEvent.VK_ENTER, false);
+        check(input.isVisible() && input.getText().equals("작성 중인 문장"),
+                "Enter reopens the composer with its unsent draft");
+        h.screen.leaveRoom();
+        check(!footer.isVisible() && input.getText().isEmpty(), "Leaving the room clears chat and the draft");
+        pass("team chat collapse, plus and Enter reopening, and history and draft retention");
     }
 
     private static void chatTracking(Path artifacts) {
