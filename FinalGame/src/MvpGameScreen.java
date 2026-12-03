@@ -1,6 +1,7 @@
 import java.awt.Color;
 import java.awt.Dimension;
 import java.awt.FlowLayout;
+import java.awt.Font;
 import java.awt.Graphics;
 import java.awt.Graphics2D;
 import java.awt.KeyboardFocusManager;
@@ -10,6 +11,7 @@ import java.awt.event.FocusEvent;
 import java.awt.event.HierarchyEvent;
 import java.awt.event.KeyEvent;
 import java.awt.event.MouseEvent;
+import java.awt.geom.AffineTransform;
 import java.util.ArrayDeque;
 import java.util.LinkedHashSet;
 import java.util.Objects;
@@ -988,6 +990,8 @@ public final class MvpGameScreen implements GameScreen {
         private GamePanel() { super(null); }
         // HUD siblings overlap the arena, so partial arena/caret repaints must composite them again.
         @Override public boolean isOptimizedDrawingEnabled() { return false; }
+        // Child repaints must go through the panel's transition and damage overlays.
+        @Override protected boolean isPaintingOrigin() { return true; }
         @Override public void doLayout() {
             if (getWidth() <= 0 || getHeight() <= 0) { return; }
             double scale = uiScale(), width = getWidth() / scale, height = getHeight() / scale;
@@ -1023,9 +1027,30 @@ public final class MvpGameScreen implements GameScreen {
             try {
                 pixel.setRenderingHint(java.awt.RenderingHints.KEY_TEXT_ANTIALIASING, java.awt.RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
                 super.paintChildren(pixel);
-                damage.paintCorners(pixel, getWidth(), getHeight(), clock.getAsLong());
+                long now = clock.getAsLong();
+                damage.paintCorners(pixel, getWidth(), getHeight(), now);
+                if (descent.active(now) && latest != null) {
+                    var view = arenaView(MvpRoomGrid.sizeOf(latest.game()), getWidth(), getHeight());
+                    if (view.scale() > 0) {
+                        Font font = descentFont.deriveFont((float) (descentFont.getSize2D() * uiScale()));
+                        descent.paint(pixel, getWidth(), getHeight(), view.roomToScreen(), font, now);
+                    }
+                }
             } finally { pixel.dispose(); }
         }
+    }
+
+    private record ArenaView(int margin, int headroom, int width, int height, double scale, AffineTransform roomToScreen) { }
+
+    private ArenaView arenaView(MvpRoomGrid.Size room, int width, int height) {
+        int margin = dungeon == null ? ARENA_SIDE_MARGIN : MvpDoorArt.VIEW_MARGIN;
+        int headroom = dungeon == null ? ARENA_HEADROOM + (chatSender == null ? 0 : CHAT_HEADROOM) : MvpDoorArt.VIEW_MARGIN;
+        int displayWidth = room.width() + margin * 2;
+        int displayHeight = room.height() + headroom + (dungeon == null ? ARENA_FOOTROOM : MvpDoorArt.VIEW_MARGIN);
+        double scale = Math.min((width - 8.0) / displayWidth, (height - 8.0) / displayHeight);
+        double x = (width - displayWidth * scale) / 2 + margin * scale;
+        double y = (height - displayHeight * scale) / 2 + headroom * scale;
+        return new ArenaView(margin, headroom, displayWidth, displayHeight, scale, new AffineTransform(scale, 0, 0, scale, x, y));
     }
 
     private void paintScreenHud(Graphics graphics, GameSnapshot world, long now) {
@@ -1087,16 +1112,9 @@ public final class MvpGameScreen implements GameScreen {
                 long now = clock.getAsLong();
                 GameSnapshot world = presentation.frame(now);
                 MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
-                int margin = dungeon == null ? ARENA_SIDE_MARGIN : MvpDoorArt.VIEW_MARGIN;
-                int displayWidth = room.width() + margin * 2;
-                int headroom = dungeon == null ? ARENA_HEADROOM + (chatSender == null ? 0 : CHAT_HEADROOM) : MvpDoorArt.VIEW_MARGIN;
-                int displayHeight = room.height() + headroom + (dungeon == null ? ARENA_FOOTROOM : MvpDoorArt.VIEW_MARGIN);
-                double scale = Math.min((getWidth() - 8.0) / displayWidth, (getHeight() - 8.0) / displayHeight);
-                if (scale <= 0) { return; }
-                double left = (getWidth() - displayWidth * scale) / 2;
-                double top = (getHeight() - displayHeight * scale) / 2;
-                g.translate(left + margin * scale, top + headroom * scale);
-                g.scale(scale, scale);
+                var view = arenaView(room, getWidth(), getHeight());
+                if (view.scale() <= 0) { return; }
+                g.transform(view.roomToScreen());
                 renderer.paint(g, world, self, now, dungeon);
                 if (world != null && world.phase() == GameSnapshot.Phase.RUNNING && !mapExpanded() && !roomCaption.isEmpty()) {
                     g.setFont(sprites.font(12));
@@ -1112,8 +1130,7 @@ public final class MvpGameScreen implements GameScreen {
                     if (hitboxes && world.phase() == GameSnapshot.Phase.RUNNING) { MvpArenaRenderer.paintHitboxes(g, world); }
                     damage.paintNumbers(g, damageFont, world, now);
                 }
-                descent.paint(g, -margin, -headroom, displayWidth, displayHeight, descentFont, now);
-                ending.paint(g, -margin, -headroom, displayWidth, displayHeight, now, world, renderer);
+                ending.paint(g, -view.margin(), -view.headroom(), view.width(), view.height(), now, world, renderer);
                 paintScreenHud(graphics, world, now);
             } finally { g.dispose(); }
         }
