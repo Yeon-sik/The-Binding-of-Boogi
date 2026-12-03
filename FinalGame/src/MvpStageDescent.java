@@ -2,7 +2,9 @@ import java.awt.Color;
 import java.awt.Font;
 import java.awt.Graphics2D;
 import java.awt.RenderingHints;
+import java.awt.geom.AffineTransform;
 import java.awt.geom.Path2D;
+import java.awt.geom.Point2D;
 import java.awt.image.BufferedImage;
 
 /** 서버의 층 이동 시간에 맞춰 계단으로 내려가고, 새 방의 실제 입장 위치에서 시야를 연다. */
@@ -51,26 +53,29 @@ final class MvpStageDescent {
         }
     }
 
-    void paint(Graphics2D graphics, int x, int y, int w, int h, Font font, long now) {
-        if (floor == 0) { return; }
-        if (arriving && now - arriveAt >= OPEN_NANOS) { reset(); return; }
+    boolean active(long now) { return floor != 0 && (!arriving || now - arriveAt < OPEN_NANOS); }
+
+    void paint(Graphics2D graphics, int w, int h, AffineTransform roomToScreen, Font font, long now) {
+        if (!active(now) || w <= 0 || h <= 0) { return; }
         double opening = arriving ? ease((now - arriveAt) / (double) OPEN_NANOS)
                 : 1 - ease((now - departAt) / (double) CLOSE_NANOS);
-        if (opening >= 1 || w <= 0 || h <= 0) { return; }
+        if (opening >= 1) { return; }
         Graphics2D g = (Graphics2D) graphics.create();
         try {
-            g.clipRect(x, y, w, h);
+            g.clipRect(0, 0, w, h);
             if (opening > 0) {
-                int dx = Math.max(anchorX - x, x + w - anchorX);
-                int dy = Math.max(anchorY - y, y + h - anchorY);
+                Point2D anchor = roomToScreen.transform(new Point2D.Double(anchorX, anchorY), null);
+                int x = (int) Math.round(anchor.getX()), y = (int) Math.round(anchor.getY());
+                int dx = Math.max(x, w - x);
+                int dy = Math.max(y, h - y);
                 int radius = (int) Math.ceil((dx + dy + 4) * opening);
                 Path2D mask = new Path2D.Double(Path2D.WIND_EVEN_ODD);
-                mask.append(new java.awt.Rectangle(x, y, w, h), false);
+                mask.append(new java.awt.Rectangle(0, 0, w, h), false);
                 int bevel = radius / 2;
-                mask.moveTo(anchorX - bevel, anchorY - radius); mask.lineTo(anchorX + bevel, anchorY - radius);
-                mask.lineTo(anchorX + radius, anchorY - bevel); mask.lineTo(anchorX + radius, anchorY + bevel);
-                mask.lineTo(anchorX + bevel, anchorY + radius); mask.lineTo(anchorX - bevel, anchorY + radius);
-                mask.lineTo(anchorX - radius, anchorY + bevel); mask.lineTo(anchorX - radius, anchorY - bevel);
+                mask.moveTo(x - bevel, y - radius); mask.lineTo(x + bevel, y - radius);
+                mask.lineTo(x + radius, y - bevel); mask.lineTo(x + radius, y + bevel);
+                mask.lineTo(x + bevel, y + radius); mask.lineTo(x - bevel, y + radius);
+                mask.lineTo(x - radius, y + bevel); mask.lineTo(x - radius, y - bevel);
                 mask.closePath();
                 g.clip(mask);
             }
@@ -79,12 +84,12 @@ final class MvpStageDescent {
             Graphics2D scene = shaft.createGraphics();
             try { paintShaft(scene, seconds); } finally { scene.dispose(); }
             g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            g.drawImage(shaft, x, y, w, h, null);
+            g.drawImage(shaft, 0, 0, w, h, null);
             if (seconds > 0.32) {
                 String title = "지하 " + floor + "층";
                 g.setFont(font);
                 var metrics = g.getFontMetrics();
-                int cx = x + w / 2, baseline = y + h * 40 / 100;
+                int cx = w / 2, baseline = h * 40 / 100;
                 int half = metrics.stringWidth(title) / 2;
                 g.setColor(VOID); g.drawString(title, cx - half + 2, baseline + 2);
                 g.setColor(LIGHT); g.drawString(title, cx - half, baseline);

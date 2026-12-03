@@ -3,6 +3,7 @@ import java.awt.Container;
 import java.awt.Graphics2D;
 import java.awt.event.ActionEvent;
 import java.awt.event.KeyEvent;
+import java.awt.geom.AffineTransform;
 import java.awt.image.BufferedImage;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -174,32 +175,53 @@ public final class MvpDungeonScreenTest {
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         check(local.snapshot().monsters().isEmpty() && local.snapshot().phase() == GameSnapshot.Phase.RUNNING,
                 "The player can leave and return to the empty boss room");
+        screen.enableChat(text -> true);
+        screen.showChat("P2", "다음 층으로");
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
         BufferedImage door = save(screen, artifacts.resolve("descent-00.png"));
-        BufferedImage playerHud = hudPart(screen, "localPlayerHud"), controlsHud = hudPart(screen, "movementKeys");
-        for (int i = 1; i <= 40; i++) {
+        for (int i = 1; i < MvpGameRules.TRANSITION_TICKS; i++) {
             clock.addAndGet(50_000_000L); screen.pulse(); local.step();
             if (i == 7) { save(screen, artifacts.resolve("descent-07.png")); }
             if (i == 24) {
                 BufferedImage stairs = save(screen, artifacts.resolve("descent-24.png"));
                 check(different(door, stairs, 350, 190, 450, 280) > 80000, "Stairwell replaces the play area");
-                check(different(playerHud, hudPart(screen, "localPlayerHud"), 0, 0, playerHud.getWidth(), playerHud.getHeight()) == 0
-                        && different(controlsHud, hudPart(screen, "movementKeys"), 0, 0, controlsHud.getWidth(), controlsHud.getHeight()) == 0,
-                        "Overlay player HUD and controls retain their pixels during the descent");
-                check(different(door, stairs, 795, 27, 120, 20) == 0, "The top-right map paper and floor label remain visible");
+                check(different(door, stairs, 29, 23, 170, 96) > 5_000
+                        && different(door, stairs, 795, 27, 120, 20) > 1_000
+                        && different(door, stairs, 29, 490, 270, 92) > 8_000,
+                        "The stairwell covers the player HUD, minimap, and team chat");
+                screen.showMatchGold(99);
+                key(screen, KeyEvent.VK_ENTER, false);
+                BufferedImage chatOpen = save(screen, artifacts.resolve("descent-chat-open.png"));
+                check(different(stairs, chatOpen, 0, 0, 960, 680) == 0, "HUD and chat updates stay behind the transition");
+                key(screen, KeyEvent.VK_ESCAPE, false);
                 clock.addAndGet(1_100_000_000L); screen.pulse();
                 BufferedImage delayed = save(screen, artifacts.resolve("descent-late.png"));
                 check(different(stairs, delayed, 350, 260, 450, 220) > 6000, "Steps keep moving while the next snapshot is late");
             }
         }
+        clock.addAndGet(50_000_000L); screen.pulse();
+        BufferedImage beforeArrival = save(screen, artifacts.resolve("descent-before-arrival.png"));
+        local.step();
         check(local.snapshot().stageId() == 2 && local.dungeon().currentRoomId().equals("FIGHT_1"), "Stage two starts on the same fixed map");
         check(screen.resultAnimationMillisRemaining() == 0, "Stage two discards the previous boss animation");
-        save(screen, artifacts.resolve("descent-arrival.png"));
+        BufferedImage arrival = save(screen, artifacts.resolve("descent-arrival.png"));
+        check(different(beforeArrival, arrival, 0, 0, 960, 680) == 0,
+                "The first snapshot and HUD of the new floor remain completely covered");
+        key(screen, KeyEvent.VK_TAB, false); key(screen, KeyEvent.VK_TAB, true);
+        check(screen.mapExpanded(), "The expansion action opens the map on the new floor");
+        BufferedImage expanded = save(screen, artifacts.resolve("descent-expanded-map.png"));
+        check(different(arrival, expanded, 0, 0, 960, 680) == 0, "The expanded map stays behind the transition");
+        key(screen, KeyEvent.VK_ESCAPE, false);
         clock.addAndGet(200_000_000L); screen.pulse();
         save(screen, artifacts.resolve("descent-reveal.png"));
         clock.addAndGet(MvpStageDescent.OPEN_NANOS); screen.pulse();
-        save(screen, artifacts.resolve("stage2.png"));
+        BufferedImage stageTwo = save(screen, artifacts.resolve("stage2.png"));
+        check(label(screen.component(), "stageLabel").equals("STAGE 2")
+                && different(arrival, stageTwo, 29, 23, 170, 96) > 5_000
+                && different(arrival, stageTwo, 795, 27, 120, 20) > 1_000
+                && different(arrival, stageTwo, 29, 490, 270, 92) > 8_000,
+                "The new stage HUD, minimap, and team chat return as the transition opens");
         fight(screen, local, clock);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         fight(screen, local, clock);
@@ -251,7 +273,7 @@ public final class MvpDungeonScreenTest {
     private static boolean drawsDescent(MvpStageDescent descent, long now) {
         BufferedImage image = new BufferedImage(240, 144, BufferedImage.TYPE_INT_ARGB);
         Graphics2D g = image.createGraphics();
-        try { descent.paint(g, 0, 0, 240, 144, g.getFont(), now); } finally { g.dispose(); }
+        try { descent.paint(g, 240, 144, new AffineTransform(), g.getFont(), now); } finally { g.dispose(); }
         return (image.getRGB(0, 0) >>> 24) != 0;
     }
 
