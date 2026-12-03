@@ -25,6 +25,7 @@ public final class GameModuleChecker {
     private final Set<String> downed = new HashSet<>();  // PLAYER_DOWN을 받은 참가자
     private final Map<String, GameSnapshot.RoomVisit> discoveredRooms = new HashMap<>();
     private final Set<String> clearedRooms = new HashSet<>();
+    private final Set<String> acquiredItems = new HashSet<>();
     private DungeonLayout layout;
     private long lastDiscovery;
     private int stage;                    // 마지막 STAGE_STARTED 번호. 전환 중에는 이전 스테이지가 남는다
@@ -121,6 +122,18 @@ public final class GameModuleChecker {
                     require(clearedStage < stage, "[CONTRACT 6] monsters spawn only in a running stage: " + e);
                     require(spawned.add(e.entityId()), "[CONTRACT 3] entity IDs are never reused in a match: " + e);
                     alive.add(e.entityId());
+                }
+                case GameDomainEvent.DungeonRoomReset e -> {
+                    current(e);
+                    require(clearedStage < stage && discoveredRooms.containsKey(e.visit().roomId())
+                            && !clearedRooms.contains(e.visit().roomId()) && e.visit().number() >= lastDiscovery,
+                            "[CONTRACT 6] only an unfinished current combat room can reset");
+                    alive.clear();
+                }
+                case GameDomainEvent.ItemAcquired e -> {
+                    current(e); participant(e.playerId(), e);
+                    require(clearedStage < stage && !downed.contains(e.playerId()) && acquiredItems.add(e.sourceId()),
+                            "[CONTRACT 6] only a living participant can acquire a run item");
                 }
                 case GameDomainEvent.MonsterKilled e -> {
                     current(e);

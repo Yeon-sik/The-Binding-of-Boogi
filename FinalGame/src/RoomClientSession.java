@@ -580,7 +580,7 @@ final class RoomClientSession {
                 // 서버는 SYNC 응답에서 원장을 처음부터 다시 보낸다. 마지막 화면은 그때까지 유지한다.
                 replica = new RoomMatchReplica(roomId);
                 resumed = true;
-                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+                begin(RoomCodec.dungeonProtocol(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
             }
             case SPECTATE -> {
                 roomId = completed.argument();
@@ -588,7 +588,7 @@ final class RoomClientSession {
                 spectator = true;
                 replica = new RoomMatchReplica(roomId);
                 stage = Stage.LOBBY;
-                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+                begin(RoomCodec.dungeonProtocol(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
             }
             case LIST_ROOMS -> {
                 rooms = RoomCodec.roomList(fields[3]);
@@ -610,7 +610,7 @@ final class RoomClientSession {
                 replica = new RoomMatchReplica(roomId);
                 stage = Stage.LOBBY;
                 if (joiningLobby != null) { acceptLobby(joiningLobby); joiningLobby = null; }
-                begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+                begin(RoomCodec.dungeonProtocol(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
             }
             case LEAVE_ROOM -> {
                 clearRoom();
@@ -634,7 +634,7 @@ final class RoomClientSession {
 
     /** 로그인 직후. 팀 기능을 지원하는 서버에는 유예 중인 경기 자리가 있는지 먼저 묻는다. */
     private void afterLogin() {
-        if (RoomCodec.DUNGEON_VERSION.equals(version)) { begin(Action.RESUME, "", ""); }
+        if (RoomCodec.dungeonProtocol(version)) { begin(Action.RESUME, "", ""); }
         else { refreshRooms(); }
     }
 
@@ -644,7 +644,7 @@ final class RoomClientSession {
         resumed = true;
         replica = new RoomMatchReplica(roomId);
         stage = Stage.LOBBY;
-        begin(RoomCodec.DUNGEON_VERSION.equals(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
+        begin(RoomCodec.dungeonProtocol(version) ? Action.SYNC_ITEMS : Action.SYNC_REQUEST, "", "|" + roomId);
     }
 
     private void subscribeTeam() {

@@ -127,9 +127,10 @@ public final class GameServer implements AutoCloseable { // 접속자 상태를 
             ServerDatabaseLock databaseLock, String version) {
         databaseLock.requireHeld();
         System.out.println("RECOVERED_MATCHES=" + matches.recover());
-        boolean dungeon = RoomCodec.DUNGEON_VERSION.equals(version);
-        MvpGameModule module = dungeon ? MvpGameModule.randomRooms() : new MvpGameModule();
-        MatchPlan plan = dungeon ? MvpGameModule.RANDOM_PLAN : MvpGameModule.PLAN;
+        boolean dungeon = RoomCodec.dungeonProtocol(version);
+        boolean items = RoomCodec.ITEM_VERSION.equals(version);
+        MvpGameModule module = items ? MvpGameModule.itemRooms() : dungeon ? MvpGameModule.randomRooms() : new MvpGameModule();
+        MatchPlan plan = items ? MvpGameModule.ITEM_PLAN : dungeon ? MvpGameModule.RANDOM_PLAN : MvpGameModule.PLAN;
         return new RoomService<>(new AuthService(accounts), module, plan, matches, version);
     }
 

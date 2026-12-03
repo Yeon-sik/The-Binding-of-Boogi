@@ -69,7 +69,7 @@ public final class DeploymentAcceptanceTest {
                 List.of(), "listen port", "GameServer");
         rejected(root, Map.of("PORT", "invalid", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NumberFormatException", "GameServer");
-        rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "9", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
+        rejected(root, Map.of("NETWORK_GAME_PROTOCOL_VERSION", "10", "NETWORK_GAME_DATA_DIR", unexpected.toString()),
                 List.of(), "NETWORK_GAME_PROTOCOL_VERSION", "GameServer");
         check(!Files.exists(unexpected), "invalid configuration must fail before creating an identity directory");
         Path damagedRoot = root.resolve("damaged-accounts");

@@ -32,6 +32,7 @@ final class MvpSprites {
     private final MvpDoorArt doorArt;
     private final MvpMapArt mapArt;
     private final MvpVscodeBossArt vscodeArt;
+    private final MvpClaudeBossArt claudeArt;
     private final MvpBoogiSprites playerSprites;
     private final Map<PlayerOutfit.Body, MvpBoogiSprites.IdlePreview> idlePreviews;
     private final Map<PlayerOutfit.Body, MvpBoogiSprites> outfitFrames = new ConcurrentHashMap<>();
@@ -47,6 +48,7 @@ final class MvpSprites {
         Path assets = Path.of(System.getProperty("mvp.assets",
                 Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
         String monsters = "sprites/pixel-grid-v2/friends-monsters-v1/";
+        for (var item : MvpItemCatalog.Item.values()) { load("item-" + item.id, assets, item.assetPath()); }
         MvpBoogiSprites composed;
         try { composed = new MvpBoogiSprites(); }
         catch (IOException ignored) { composed = null; }
@@ -122,6 +124,7 @@ final class MvpSprites {
         doorArt = MvpDoorArt.load(path -> loadImage(assets, path));
         mapArt = MvpMapArt.load(path -> loadImage(assets, path), font.deriveFont(11f));
         vscodeArt = MvpVscodeBossArt.load(path -> loadImage(assets, path));
+        claudeArt = MvpClaudeBossArt.load(path -> loadImage(assets, path));
     }
 
     Font font(float size) { return font.deriveFont(size); }
@@ -131,6 +134,8 @@ final class MvpSprites {
     MvpDoorArt doorArt() { return doorArt; }
     MvpMapArt mapArt() { return mapArt; }
     MvpVscodeBossArt vscodeArt() { return vscodeArt; }
+    MvpClaudeBossArt claudeArt() { return claudeArt; }
+    BufferedImage item(String id) { return images.get("item-" + id); }
 
     BufferedImage player(MvpPlayerAnimation.Pose pose) {
         return playerSprites == null ? null : playerSprites.frame(pose);

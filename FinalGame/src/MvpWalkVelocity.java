@@ -3,9 +3,13 @@ record MvpWalkVelocity(double x, double y) {
     static final MvpWalkVelocity STOP = new MvpWalkVelocity(0, 0);
 
     MvpWalkVelocity next(int dx, int dy, boolean inertia) {
+        return next(dx, dy, inertia, MvpGameRules.MOVE_SPEED);
+    }
+
+    MvpWalkVelocity next(int dx, int dy, boolean inertia, double speed) {
         double length = Math.max(1, Math.hypot(dx, dy));
-        int targetX = (int) (dx * MvpGameRules.MOVE_SPEED / length);
-        int targetY = (int) (dy * MvpGameRules.MOVE_SPEED / length);
+        int targetX = (int) (dx * speed / length);
+        int targetY = (int) (dy * speed / length);
         double changeX = targetX - x, changeY = targetY - y;
         double difference = Math.hypot(changeX, changeY);
         if (difference == 0) { return this; }

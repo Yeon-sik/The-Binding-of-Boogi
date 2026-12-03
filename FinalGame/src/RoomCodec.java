@@ -12,6 +12,7 @@ import java.util.stream.Collectors;
 final class RoomCodec {
     static final String VERSION = "7";
     static final String DUNGEON_VERSION = "8";
+    static final String ITEM_VERSION = "9";
     static final int MAX_MONSTERS = GameSnapshot.MAX_MONSTERS;
     static final int MAX_BULLETS = GameSnapshot.MAX_BULLETS;
     static final int MAX_ROOMS = 16;
@@ -75,7 +76,8 @@ final class RoomCodec {
 
     private RoomCodec() { }
 
-    static boolean supports(String version) { return VERSION.equals(version) || DUNGEON_VERSION.equals(version); }
+    static boolean supports(String version) { return VERSION.equals(version) || dungeonProtocol(version); }
+    static boolean dungeonProtocol(String version) { return DUNGEON_VERSION.equals(version) || ITEM_VERSION.equals(version); }
 
     static Request request(String frame) {
         String[] f = fields(frame);
@@ -138,17 +140,18 @@ final class RoomCodec {
                 if (f.length != 4 && f.length != 5) { throw badFormat(); }
                 yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), f.length == 5 ? ContractIds.player(f[4]) : null);
             }
-            case "MOVE_INPUT", "ATTACK", "BUY_HEAL", "BUY_POTION", "USE_POTION" -> {
+            case "MOVE_INPUT", "ATTACK", "BUY_HEAL", "BUY_POTION", "USE_POTION", "INTERACT" -> {
                 if (f.length != 7 && f.length != 9) { throw badFormat(); }
                 int dx = integer(f[5]);
                 int dy = integer(f[6]);
                 GameInput input = switch (f[0]) {
                     case "ATTACK" -> new GameInput.Attack(dx, dy);
-                    case "BUY_HEAL", "BUY_POTION", "USE_POTION" -> {
+                    case "BUY_HEAL", "BUY_POTION", "USE_POTION", "INTERACT" -> {
                         if (dx != 0 || dy != 0) { throw badFormat(); }
                         yield switch (f[0]) {
                             case "BUY_POTION" -> new GameInput.BuyPotion();
                             case "USE_POTION" -> new GameInput.UsePotion();
+                            case "INTERACT" -> new GameInput.Interact();
                             default -> new GameInput.BuyHeal();
                         };
                     }
@@ -260,6 +263,7 @@ final class RoomCodec {
             case GameInput.BuyHeal ignored -> { command = "BUY_HEAL"; dx = 0; dy = 0; }
             case GameInput.BuyPotion ignored -> { command = "BUY_POTION"; dx = 0; dy = 0; }
             case GameInput.UsePotion ignored -> { command = "USE_POTION"; dx = 0; dy = 0; }
+            case GameInput.Interact ignored -> { command = "INTERACT"; dx = 0; dy = 0; }
             case GameInput.Move move -> { command = "MOVE_INPUT"; dx = move.dx(); dy = move.dy(); }
             case GameInput.Attack attack -> { command = "ATTACK"; dx = attack.dx(); dy = attack.dy(); }
         }
@@ -388,8 +392,10 @@ final class RoomCodec {
     static String snapshot(VerifiedSnapshot view, boolean inventory) {
         GameSnapshot s = view.game();
         checkCounts(s);
+        boolean runItems = view.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion());
         String players = s.players().stream().map(p -> id(p.playerId()) + "," + p.x() + "," + p.y()
-                + "," + p.hp() + "," + p.maxHp() + (inventory && p.potions() >= 0 ? "," + p.potions() : ""))
+                + "," + p.hp() + "," + p.maxHp() + (runItems ? "," + p.potions() + "," + p.gold() + "," + p.shield()
+                        + "," + String.join("~", p.items()) : inventory && p.potions() >= 0 ? "," + p.potions() : ""))
                 .collect(Collectors.joining(";"));
         String monsters = s.monsters().stream().map(m -> {
             String row = id(m.entityId()) + "," + m.kindId() + "," + m.x() + "," + m.y() + "," + m.hp() + "," + m.maxHp();
@@ -403,18 +409,30 @@ final class RoomCodec {
         String pickups = s.pickups().stream().map(p -> p.entityId() + "," + p.x() + "," + p.y()
                 + "," + p.gold()).collect(Collectors.joining(";"));
         String dungeon = s.dungeon() == null ? "" : "|" + dungeon(s.dungeon());
+        String offers = runItems ? "|" + s.itemOffers().stream().map(offer -> offer.entityId() + "," + offer.itemId()
+                + "," + offer.x() + "," + offer.y() + "," + offer.price() + ","
+                + (offer.ownerPlayerId() == null ? "-" : offer.ownerPlayerId())).collect(Collectors.joining(";")) : "";
         return checkedFrame("SNAPSHOT|" + view.schemaVersion() + "|" + id(view.roomId()) + "|" + view.matchId()
                 + "|" + view.rulesVersion() + "|" + view.sequence() + "|" + view.headHash() + "|" + s.tick()
                 + "|" + s.phase() + "|" + s.stageId() + "|" + players + "|" + monsters + "|" + bullets
-                + "|" + pickups + dungeon);
+                + "|" + pickups + dungeon + offers);
     }
 
     static VerifiedSnapshot snapshot(String frame) {
         String[] f = fields(frame);
-        if (f.length < 13 || f.length > 15) { throw badFormat(); }
+        if (f.length < 13 || f.length > 16) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
+        boolean runItems = f[4].equals(MvpGameModule.ITEM_PLAN.rulesVersion());
+        if (runItems != (f.length == 16)) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
             String[] p = row.split(",", -1);
+            if (runItems) {
+                if (p.length != 9 || integer(p[5]) < 0) { throw badFormat(); }
+                List<String> items = p[8].isEmpty() ? List.of() : List.of(p[8].split("~", -1));
+                items.forEach(MvpItemCatalog::find);
+                return new GameSnapshot.Player(id(p[0]), integer(p[1]), integer(p[2]), integer(p[3]), integer(p[4]),
+                        Long.parseLong(p[6]), integer(p[5]), items, integer(p[7]));
+            }
             if (p.length != 5 && p.length != 6) { throw badFormat(); }
             int count = p.length == 5 ? GameSnapshot.Player.NO_INVENTORY : integer(p[5]);
             if (p.length == 6 && count < 0) { throw badFormat(); }
@@ -438,8 +456,14 @@ final class RoomCodec {
                     String[] p = columns(row, 4);
                     return new GameSnapshot.Pickup(p[0], integer(p[1]), integer(p[2]), Long.parseLong(p[3]));
                 }).toList();
+        List<GameSnapshot.ItemOffer> offers = !runItems ? List.of() : Arrays.stream(rows(f[15], 12)).map(row -> {
+            String[] offer = columns(row, 6);
+            MvpItemCatalog.find(offer[1]);
+            return new GameSnapshot.ItemOffer(offer[0], offer[1], integer(offer[2]), integer(offer[3]),
+                    Long.parseLong(offer[4]), offer[5].equals("-") ? null : id(offer[5]));
+        }).toList();
         GameSnapshot game = new GameSnapshot(Long.parseLong(f[7]), GameSnapshot.Phase.valueOf(f[8]), integer(f[9]),
-                players, monsters, bullets, pickups, f.length == 15 ? dungeon(f[14]) : null);
+                players, monsters, bullets, pickups, f.length >= 15 ? dungeon(f[14]) : null, offers);
         return new VerifiedSnapshot(integer(f[1]), id(f[2]), f[3], f[4], Long.parseLong(f[5]), f[6], game);
     }
 

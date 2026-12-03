@@ -128,8 +128,9 @@ public final class MvpDungeonTest {
                 GameSnapshot.Monster monster = game(driver).monsters().getFirst();
                 check(monsters.add(monster.entityId()), "Monster IDs are unique across rooms and stages");
                 check(room < 2 ? monster.hp() == 40 && monster.kindId().equals("chaser")
-                        : monster.hp() == MvpVscodeBossAttack.MAX_HP && monster.kindId().equals(MvpVscodeBossAttack.KIND_ID),
-                        "Normal enemies and the real VS Code boss use their own stats");
+                        : stage == 1 ? monster.hp() == MvpVscodeBossAttack.MAX_HP && monster.kindId().equals(MvpVscodeBossAttack.KIND_ID)
+                        : monster.hp() == MvpClaudeBossAttack.MAX_HP && monster.kindId().equals(MvpClaudeBossAttack.KIND_ID),
+                        "Normal enemies and the two stage bosses use their own stats");
                 List<GameDomainEvent> events = fight(driver);
                 if (room < 2) {
                     check(events.stream().noneMatch(GameDomainEvent.StageCleared.class::isInstance), "Normal rooms do not clear a stage");
@@ -153,7 +154,7 @@ public final class MvpDungeonTest {
             }
         }
         check(game(driver).phase() == GameSnapshot.Phase.CLEARED && driver.step().isEmpty(), "The final boss exit ends the match exactly once");
-        pass("VS Code bosses, optional branch, stage progression and global entity IDs");
+        pass("VS Code and Claude bosses, optional branch, stage progression and global entity IDs");
     }
 
     private static void cancellationAndIsolation() {

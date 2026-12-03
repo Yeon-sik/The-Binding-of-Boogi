@@ -10,6 +10,7 @@ final class MvpLocalMotion {
     private int serverX, serverY, dx, dy;
     private long receivedAt, sampledAt, inputChangedAt, lastServerMoveAt, remaining;
     private boolean serverStopped;
+    private double moveSpeed = MvpGameRules.MOVE_SPEED;
 
     MvpLocalMotion(double x, double y, GameSnapshot.Player player, MvpRoomGrid.Size room,
             MvpRoomTemplate template, long receivedAt, long now) {
@@ -21,6 +22,7 @@ final class MvpLocalMotion {
         serverY = player.y();
         this.receivedAt = receivedAt;
         sampledAt = now;
+        moveSpeed = MvpItemCatalog.stats(player.items()).moveSpeed();
     }
 
     void input(int nextX, int nextY, long now) {
@@ -36,6 +38,7 @@ final class MvpLocalMotion {
 
     void confirm(GameSnapshot.Player player, long now) {
         advance(now);
+        moveSpeed = MvpItemCatalog.stats(player.items()).moveSpeed();
         if (serverX != player.x() || serverY != player.y()) { lastServerMoveAt = now; }
         serverStopped = (dx != 0 || dy != 0) && now - Math.max(lastServerMoveAt, inputChangedAt) >= HORIZON;
         serverX = player.x();
@@ -76,7 +79,7 @@ final class MvpLocalMotion {
     }
 
     private void beginStep() {
-        velocity = velocity.next(dx, dy, room.equals(MvpRoomGrid.DUNGEON));
+        velocity = velocity.next(dx, dy, room.equals(MvpRoomGrid.DUNGEON), moveSpeed);
         int size = MvpGameRules.PLAYER_SIZE;
         int vx = (int) velocity.x(), vy = (int) velocity.y();
         double nextX = Math.clamp(x + vx, 0, room.width() - size);

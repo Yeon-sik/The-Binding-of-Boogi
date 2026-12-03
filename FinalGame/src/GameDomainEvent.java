@@ -41,6 +41,21 @@ public sealed interface GameDomainEvent {
         }
     }
 
+    record ItemAcquired(int stageId, String playerId, String sourceId, String itemId, long paidGold) implements GameDomainEvent {
+        public ItemAcquired {
+            ContractIds.stage(stageId);
+            ContractIds.player(playerId);
+            if (sourceId == null || !sourceId.matches("I[1-9][0-9]*") || paidGold < 0) {
+                throw new IllegalArgumentException("Invalid item acquisition");
+            }
+            ContractIds.token(itemId, "run item ID");
+        }
+    }
+
+    record DungeonRoomReset(int stageId, GameSnapshot.RoomVisit visit) implements GameDomainEvent {
+        public DungeonRoomReset { ContractIds.stage(stageId); Objects.requireNonNull(visit); }
+    }
+
     record MonsterSpawned(int stageId, String entityId, String kindId,
             int x, int y, int maxHp) implements GameDomainEvent {
         public MonsterSpawned {

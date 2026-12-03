@@ -42,7 +42,7 @@ final class RoomMatchReplica {
         GameSnapshot.Dungeon progress = game.dungeon();
         GameSnapshot.Dungeon dungeon = new GameSnapshot.Dungeon(progress.current(), progress.visitedRooms(), progress.clearedRooms(), layout);
         GameSnapshot complete = new GameSnapshot(game.tick(), game.phase(), game.stageId(),
-                game.players(), game.monsters(), game.bullets(), game.pickups(), dungeon);
+                game.players(), game.monsters(), game.bullets(), game.pickups(), dungeon, game.itemOffers());
         return new VerifiedSnapshot(snapshot.schemaVersion(), snapshot.roomId(), snapshot.matchId(),
                 snapshot.rulesVersion(), snapshot.sequence(), snapshot.headHash(), complete);
     }
@@ -51,7 +51,8 @@ final class RoomMatchReplica {
         GameSnapshot game = snapshot.game();
         boolean random = switch (snapshot.rulesVersion()) {
             case "mvp-random-rooms-2", "mvp-random-rooms-3", "mvp-random-rooms-4" -> true;
-            default -> snapshot.rulesVersion().equals(MvpGameModule.RANDOM_PLAN.rulesVersion());
+            default -> snapshot.rulesVersion().equals(MvpGameModule.RANDOM_PLAN.rulesVersion())
+                    || snapshot.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion());
         };
         if (!random && !snapshot.rulesVersion().equals(MvpGameModule.DUNGEON_PLAN.rulesVersion())) {
             require(game.dungeon() == null);
@@ -115,6 +116,10 @@ final class RoomMatchReplica {
                 case GameDomainEvent.DungeonRoomCleared finished -> {
                     require(!stageCleared && finished.stageId() == stage && finished.visit().equals(lastDiscovery)
                             && visited.contains(finished.visit().roomId()) && cleared.add(finished.visit().roomId()));
+                }
+                case GameDomainEvent.DungeonRoomReset reset -> {
+                    require(!stageCleared && reset.stageId() == stage && reset.visit().equals(lastDiscovery)
+                            && !cleared.contains(reset.visit().roomId()) && layout.cell(reset.visit().roomId()).kind().combat());
                 }
                 case GameDomainEvent.StageCleared finished -> {
                     require(!stageCleared && layout != null && finished.stageId() == stage && lastDiscovery != null

@@ -44,6 +44,7 @@ public final class MvpGameRules {
     private MvpGameRules() { }
 
     static double monsterHitRadius(String kind) {
+        if (MvpClaudeBossAttack.KIND_ID.equals(kind)) { return MvpClaudeBossAttack.HIT_RADIUS; }
         return MvpVscodeBossAttack.KIND_ID.equals(kind) ? MvpVscodeBossAttack.HIT_RADIUS : HIT_RADIUS;
     }
 

@@ -39,6 +39,7 @@ public final class StubGameModule implements GameModule<StubGameModule.State> {
             case GameInput.BuyHeal ignored -> StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
             case GameInput.BuyPotion ignored -> StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
             case GameInput.UsePotion ignored -> StepResult.rejected(state, GameError.SHOP_UNAVAILABLE);
+            case GameInput.Interact ignored -> StepResult.rejected(state, GameError.ITEM_UNAVAILABLE);
             case GameInput.Move ignored -> StepResult.accepted(state, List.of());
             case GameInput.Attack ignored -> killMonster(state, actor);
         };

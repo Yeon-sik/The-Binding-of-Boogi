@@ -65,10 +65,10 @@ final class MvpGamePresentation {
         if (local != null) { local.advance(now); }
         return new GameSnapshot(latest.tick(), latest.phase(), latest.stageId(),
                 latest.players().stream().map(p -> new GameSnapshot.Player(p.playerId(),
-                        x(p.playerId(), now), y(p.playerId(), now), p.hp(), p.maxHp(), p.gold(), p.potions())).toList(),
+                        x(p.playerId(), now), y(p.playerId(), now), p.hp(), p.maxHp(), p.gold(), p.potions(), p.items(), p.shield())).toList(),
                 latest.monsters().stream().map(m -> new GameSnapshot.Monster(m.entityId(), m.kindId(),
                         x(m.entityId(), now), y(m.entityId(), now), m.hp(), m.maxHp(), m.attack())).toList(),
-                latest.bullets().stream().map(b -> flights.get(b.entityId()).frame(b, now)).toList(), latest.pickups(), latest.dungeon());
+                latest.bullets().stream().map(b -> flights.get(b.entityId()).frame(b, now)).toList(), latest.pickups(), latest.dungeon(), latest.itemOffers());
     }
 
     private int x(String id, long now) { return local != null && id.equals(localId) ? local.x() : tracks.get(id).x(now); }

@@ -3,6 +3,8 @@ import java.awt.Graphics2D;
 import java.awt.Rectangle;
 import java.awt.TexturePaint;
 import java.awt.image.BufferedImage;
+import java.util.HashMap;
+import java.util.Map;
 import javax.swing.Icon;
 import javax.swing.ImageIcon;
 
@@ -13,6 +15,9 @@ final class MvpHudArt {
     private final BufferedImage[][] tiles = new BufferedImage[3][3];
     private final Icon coin;
     private final Icon[] health = new Icon[SHELLS * 2 + 1];
+    private final BufferedImage[] itemSlots = new BufferedImage[2];
+    private final Map<Integer, BufferedImage> itemPanels = new HashMap<>();
+    private final Map<Integer, BufferedImage> itemDescriptions = new HashMap<>();
 
     MvpHudArt(BufferedImage sheet) {
         this.sheet = sheet;
@@ -26,6 +31,8 @@ final class MvpHudArt {
             }
         }
         coin = new ImageIcon(sheet.getSubimage(67, 191, 16, 16));
+        itemSlots[0] = sheet.getSubimage(44, 51, 39, 39);
+        itemSlots[1] = sheet.getSubimage(2, 51, 39, 39);
         for (int halves = 0; halves < health.length; halves++) {
             BufferedImage strip = new BufferedImage(22 * (SHELLS - 1) + 16, 18, BufferedImage.TYPE_INT_ARGB);
             Graphics2D g = strip.createGraphics();
@@ -40,6 +47,16 @@ final class MvpHudArt {
     }
 
     Icon coin() { return coin; }
+
+    BufferedImage itemSlot(boolean filled) { return itemSlots[filled ? 1 : 0]; }
+
+    BufferedImage itemPanel(int height) {
+        return itemPanels.computeIfAbsent(height, key -> panel(MvpMapArt.COMPACT_WIDTH, key));
+    }
+
+    BufferedImage itemDescription(int width) {
+        return itemDescriptions.computeIfAbsent(width, key -> panel(key, 50));
+    }
 
     Icon shells(int hp, int maxHp) {
         int halves = (int) Math.ceil(Math.clamp(hp / (double) maxHp, 0, 1) * SHELLS * 2);

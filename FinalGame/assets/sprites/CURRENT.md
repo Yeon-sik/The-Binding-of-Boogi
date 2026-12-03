@@ -2,7 +2,7 @@
 
 캐릭터와 아이템의 최신 사용 파일은 `pixel-grid-v2/`에 있습니다.
 
-- [방 문·사방 외벽](pixel-grid-v2/room-doors-v1/README.md)과 [미니맵·확대 지도](../ui/concepts/dungeon-map-v1/README.md)는 게임 화면에 연결되어 있습니다. Tab으로 확대 지도를 열고 Tab·Esc로 닫습니다.
+- [방 문·사방 외벽](pixel-grid-v2/room-doors-v1/README.md)과 [미니맵·확대 지도](../ui/concepts/dungeon-map-v1/README.md)는 게임 화면에 연결되어 있습니다. Tab으로 미니맵·확대 지도를 전환하고 M으로 숨기거나 다시 표시합니다.
 - 캐릭터 원본: `pixel-grid-v2/boogi-idle-64.png`
 - 캐릭터 확대 미리보기 / Docs 삽입 파일: `pixel-grid-v2/boogi-idle-8x.png`
 - 아이템 원본 20종: `pixel-grid-v2/items/`
@@ -25,7 +25,7 @@
 - [클로드 보스 양손 내려찍기](pixel-grid-v2/bosses/claude-v1/README.md#양손-내려찍기)는 두 주먹 사이를 중심으로 `X` 또는 `+` 모양으로 원형 파동이 퍼집니다. 보스 128×144 프레임 12장과 작은 파동 시트, 배치 좌표를 제공합니다.
 - [클로드 보스 정면 피격](pixel-grid-v2/bosses/claude-v1/README.md#정면-피격)은 외눈이 번쩍이고 별 머리가 짧게 들렸다 돌아오는 128×144 프레임 3장을 180ms 동안 표시합니다.
 - [클로드 보스 정면 사망](pixel-grid-v2/bosses/claude-v1/README.md#정면-사망)은 외눈이 꺼지고 쪽지가 낱장으로 떨어지며 망토가 바닥에 접히는 128×144 프레임 6장을 880ms 동안 표시합니다.
-- [클로드 보스 2페이즈](pixel-grid-v2/bosses/claude-v1/phase2/README.md)는 변신, 부유·좌우 이동·쪽지 발사·4방향 광선·내려찍기·피격 시트와 앞뒤로 분리한 종이 레이어를 제공합니다. 현재 에셋 시안이며 게임의 페이즈 전환 연결은 후속 작업입니다.
+- [클로드 보스 2페이즈](pixel-grid-v2/bosses/claude-v1/phase2/README.md)는 변신, 부유·좌우 이동·쪽지 발사·4방향 광선·내려찍기·피격 시트와 앞뒤로 분리한 종이 레이어를 제공합니다. 게임의 2스테이지 보스에 연결했으며 체력이 절반이 되면 변신합니다. [공격 규칙과 보스 연습](../../../docs/CLAUDE_BOSS.md)
 - VS Code 보스 정면 대기 시안: `pixel-grid-v2/bosses/vscode-v1/` (128×128·21색 투명 PNG, 부서진 파란 로고·금 간 코드 창·케이블 팔다리, 원본 격자·8배 확대·크기 비교)
 - VS Code 보스 정면 걷기는 `pixel-grid-v2/bosses/vscode-v1/walk/`에 있습니다. 144×144 프레임 16장, 1.76초 반복, 투명 PNG 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 오류탄 공격은 `pixel-grid-v2/bosses/vscode-v1/attack/`에 있습니다. 144×144 프레임 7장과 24×24 투사체, 발사 좌표를 제공합니다.
@@ -33,7 +33,7 @@
 - VS Code 보스 케이블 가로 휘두르기는 `pixel-grid-v2/bosses/vscode-v1/sweep/`에 있습니다. 144×144 정면 프레임 7장, 전방 바닥 예고 2장과 충격파 3장, 32×32 타격 스파크를 제공합니다.
 - VS Code 보스 정면 피격은 `pixel-grid-v2/bosses/vscode-v1/hit/`에 있습니다. 모니터 점멸을 담은 144×144 투명 프레임 3장, 180ms 재생, 스프라이트 시트와 GIF를 제공합니다.
 - VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.
-- VS Code의 오류탄·내려찍기·휘두르기는 서버 공격 판정과 B 화면에 연결했습니다. 게임에서는 플레이어 위치로 패턴을 고릅니다. 내려찍기 예고는 0.7초, 오류탄·휘두르기 예고는 0.5초입니다. 보스는 1.5배, 오류탄은 36px·3발로 표시합니다. [구현과 보스 연습](../../../docs/VSCODE_BOSS.md)
+- VS Code의 오류탄·내려찍기·휘두르기는 서버 공격 판정과 B 화면에 연결했습니다. 게임에서는 플레이어 위치로 패턴을 고릅니다. 내려찍기 예고는 0.9초, 휘두르기는 0.7초, 오류탄은 0.5초입니다. 보스는 1.5배, 오류탄은 36px·3발로 표시합니다. [구현과 보스 연습](../../../docs/VSCODE_BOSS.md)
 - 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
 - [던전 바닥·벽·연결 벽돌·구멍](pixel-grid-v2/dungeon-room-v1/README.md)은 42×42 타일입니다. 바닥·벽은 게임 렌더러와 실행 리소스에 연결되어 있습니다.
 - [게임 HUD 시안](../ui/concepts/game-hud-v1/README.md)은 세로 등껍질의 가득 참·반 칸·빈 칸 체력 표시, 플레이어 패널·미니맵·아이템 슬롯·보스 체력바를 제공합니다.

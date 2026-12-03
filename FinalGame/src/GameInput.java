@@ -3,6 +3,7 @@ public sealed interface GameInput {
     record BuyHeal() implements GameInput { }
     record BuyPotion() implements GameInput { }
     record UsePotion() implements GameInput { }
+    record Interact() implements GameInput { }
 
     record Move(int dx, int dy) implements GameInput {
         public Move {

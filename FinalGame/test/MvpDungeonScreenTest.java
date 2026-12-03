@@ -227,9 +227,9 @@ public final class MvpDungeonScreenTest {
         fight(screen, local, clock);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         fight(screen, local, clock);
-        check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING && screen.resultAnimationMillisRemaining() == 770,
+        check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING && screen.resultAnimationMillisRemaining() == 880,
                 "The last boss also leaves an optional exit after its defeat");
-        clock.addAndGet(770_000_000L);
+        clock.addAndGet(880_000_000L);
         screen.pulse(); local.step();
         save(screen, artifacts.resolve("boss-final-exit.png"));
         useExit(screen, local, clock);
@@ -252,7 +252,7 @@ public final class MvpDungeonScreenTest {
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
                 "Restart discards the old visited and cleared map");
         screen.leaveRoom();
-        System.out.println("PASS actual local keyboard exploration, branch revisit, VS Code bosses and two-stage completion");
+        System.out.println("PASS actual local keyboard exploration, branch revisit, VS Code and Claude bosses, and two-stage completion");
     }
 
     private static void floorSnapshotGaps() {

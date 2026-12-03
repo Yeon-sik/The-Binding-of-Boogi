@@ -398,6 +398,7 @@ public final class MvpGameScreen implements GameScreen {
                 if (!player.playerId().equals(self)) { continue; }
                 if (player.gold() > previous.gold()) { sound.accept(MvpSound.COIN); }
                 if (player.hp() > previous.hp()) { sound.accept(MvpSound.HEAL); }
+                else if (!previous.items().equals(player.items()) && player.items().size() > previous.items().size()) { sound.accept(MvpSound.COIN); }
                 break;
             }
         }
@@ -522,7 +523,10 @@ public final class MvpGameScreen implements GameScreen {
         var player = localPlayer();
         boolean inventory = player != null && player.potions() >= 0;
         if (inventory) { hints += "    Q  포션 사용"; }
-        if (inShop()) {
+        if (latest != null && latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
+            if (inShop()) { hints += "    E  가까운 상품 구매"; }
+            else if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.GOLD) { hints += "    E  내 보상 1개 선택"; }
+        } else if (inShop()) {
             hints += inventory ? "    E  포션 구매" : "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)";
         }
         if (signalSender != null) { hints += "    1 여기로 · 2 도와줘 · 3 집중"; }
@@ -704,10 +708,15 @@ public final class MvpGameScreen implements GameScreen {
         if (player == null || player.hp() == 0) { return; }
         String hint;
         if (key == KeyEvent.VK_E) {
-            if (!inShop()) { return; }
-            if (player.potions() < 0) { send(new GameInput.BuyHeal()); return; }
-            if (Math.max(matchGold, player.gold()) >= MvpGameModule.HEAL_PRICE) { send(new GameInput.BuyPotion()); return; }
-            hint = "골드 부족 · " + MvpGameModule.HEAL_PRICE + " G 필요";
+            if (latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
+                hint = interactionHint(player);
+                if (hint == null) { send(new GameInput.Interact()); return; }
+            } else {
+                if (!inShop()) { return; }
+                if (player.potions() < 0) { send(new GameInput.BuyHeal()); return; }
+                if (Math.max(matchGold, player.gold()) >= MvpGameModule.HEAL_PRICE) { send(new GameInput.BuyPotion()); return; }
+                hint = "골드 부족 · " + MvpGameModule.HEAL_PRICE + " G 필요";
+            }
         } else {
             if (player.potions() < 0) { return; }
             if (player.potions() == 0) { hint = "포션이 없습니다"; }
@@ -715,6 +724,27 @@ public final class MvpGameScreen implements GameScreen {
             else { send(new GameInput.UsePotion()); return; }
         }
         hint(hint, now);
+    }
+
+    private String interactionHint(GameSnapshot.Player player) {
+        var offers = latest.game().itemOffers().stream().filter(offer -> offer.availableTo(self)).toList();
+        var nearest = offers.stream().min(java.util.Comparator.comparingDouble(offer ->
+                Math.hypot(offer.x() - player.x() - 14, offer.y() - player.y() - 14)));
+        if (nearest.isPresent() && Math.hypot(nearest.get().x() - player.x() - 14, nearest.get().y() - player.y() - 14) <= 72) {
+            var offer = nearest.get();
+            if (player.items().contains(offer.itemId())) { return "이미 획득한 아이템입니다"; }
+            if (player.gold() < offer.price()) { return "골드 부족 · " + offer.price() + " G 필요"; }
+            if (offer.itemId().equals("stale-lunch") && player.hp() == player.maxHp()) { return "체력이 가득 찼습니다"; }
+            return null;
+        }
+        if (inShop() && Math.hypot(MvpRoomGrid.sizeOf(latest.game()).centerX() - player.x() - 14,
+                MvpRoomGrid.sizeOf(latest.game()).centerY() - player.y() - 14) <= 72) {
+            return player.gold() >= MvpGameModule.HEAL_PRICE ? null : "골드 부족 · " + MvpGameModule.HEAL_PRICE + " G 필요";
+        }
+        if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.GOLD && offers.isEmpty()) {
+            return "이 방의 보상은 이미 선택했습니다";
+        }
+        return "아이템에 가까이 가세요";
     }
 
     /** 표시 타이머와 별개로 이동과 공격 요청의 최대 갱신 빈도를 제한한다. */
@@ -730,7 +760,10 @@ public final class MvpGameScreen implements GameScreen {
                 lastMove = now;
             }
             GameInput.Attack attack = attack();
-            if (attack != null && now - lastAttack >= ATTACK_INTERVAL) {
+            // 아이템 모드는 서버의 50ms 판정에 맞춰 갱신한다. 실제 발사 간격은 서버의 공속 수치가 정한다.
+            long attackRefresh = latest != null && latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())
+                    ? MvpGameRules.TICK_NANOS : ATTACK_INTERVAL;
+            if (attack != null && now - lastAttack >= attackRefresh) {
                 send(attack);
                 lastAttack = now;
             }
@@ -1088,16 +1121,38 @@ public final class MvpGameScreen implements GameScreen {
         try {
             int width = (int) (root.getWidth() / scale), height = (int) (root.getHeight() / scale);
             if (world != null) {
-                world.monsters().stream().filter(m -> m.kindId().equals(MvpVscodeBossAttack.KIND_ID)).findFirst().ifPresent(boss -> {
+                world.monsters().stream().filter(m -> m.kindId().equals(MvpVscodeBossAttack.KIND_ID)
+                        || m.kindId().equals(MvpClaudeBossAttack.KIND_ID)).findFirst().ifPresent(boss -> {
                     sprites.hudArt().boss(g, boss, width / 2, height - 30);
                     g.setFont(sprites.font(11)); g.setColor(LIGHT);
-                    String name = "응답 없는 에디터";
+                    String name = boss.kindId().equals(MvpClaudeBossAttack.KIND_ID) ? "클로드" : "응답 없는 에디터";
                     g.drawString(name, (width - g.getFontMetrics().stringWidth(name)) / 2, height - 57);
                 });
             }
+            paintInventory(g, world, scale, width, height);
             if (world != null && dungeon != null && sprites.mapArt() != null) { paintMap(g, world, now, width, height); }
             paintConnectionNotice(g, now, width);
         } finally { g.dispose(); }
+    }
+
+    private void paintInventory(Graphics2D graphics, GameSnapshot world, double scale, int width, int height) {
+        canvas.inventoryScale = 0;
+        if (world == null || dungeon == null || mapExpanded() || latest == null
+                || !latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) { return; }
+        var player = localPlayer();
+        if (player == null) { return; }
+        int left = width - 169, top = 181;
+        double fit = Math.min(1, Math.max(0, height - top - 82.0) / MvpItemArt.inventoryHeight(player));
+        if (fit <= 0) { return; }
+        canvas.inventoryLeft = left * scale;
+        canvas.inventoryTop = top * scale;
+        canvas.inventoryScale = fit * scale;
+        Graphics2D inventory = (Graphics2D) graphics.create();
+        try {
+            inventory.translate(left, top);
+            inventory.scale(fit, fit);
+            MvpItemArt.inventory(inventory, sprites, player);
+        } finally { inventory.dispose(); }
     }
 
     private void paintMap(Graphics2D g, GameSnapshot world, long now, int width, int height) {
@@ -1131,6 +1186,19 @@ public final class MvpGameScreen implements GameScreen {
 
     private final class Arena extends JPanel {
         private static final long serialVersionUID = 1L;
+        private double inventoryLeft, inventoryTop, inventoryScale;
+
+        private Arena() { setToolTipText(""); }
+
+        @Override public String getToolTipText(MouseEvent event) {
+            var player = localPlayer();
+            if (player == null || inventoryScale <= 0 || latest == null
+                    || !latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) { return null; }
+            var item = MvpItemArt.inventoryItemAt(player, (event.getX() - inventoryLeft) / inventoryScale,
+                    (event.getY() - inventoryTop) / inventoryScale);
+            if (item == null) { return null; }
+            return "<html>" + item.name + "<br>" + item.description + "</html>";
+        }
 
         @Override protected void paintComponent(Graphics graphics) {
             super.paintComponent(graphics);

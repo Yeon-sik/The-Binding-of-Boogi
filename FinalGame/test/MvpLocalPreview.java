@@ -18,26 +18,28 @@ public final class MvpLocalPreview {
     private MvpLocalPreview() { }
 
     public static void main(String[] args) {
-        if (args.length > 1) { throw new IllegalArgumentException("Use MvpLocalPreview [room template ID | --boss]"); }
-        boolean boss = args.length == 1 && args[0].equals("--boss");
-        MvpRoomTemplate template = args.length == 0 || boss ? null : MvpRoomTemplate.valueOf(args[0]);
+        if (args.length > 1) { throw new IllegalArgumentException("Use MvpLocalPreview [room template ID | --boss | --claude | --items]"); }
+        boolean claude = args.length == 1 && args[0].equals("--claude");
+        boolean items = args.length == 1 && args[0].equals("--items");
+        boolean boss = claude || args.length == 1 && args[0].equals("--boss");
+        MvpRoomTemplate template = args.length == 0 || boss || items ? null : MvpRoomTemplate.valueOf(args[0]);
         if (template != null) {
             MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 0, -1, template.name()));
         }
-        SwingUtilities.invokeLater(() -> open(template, boss));
+        SwingUtilities.invokeLater(() -> open(template, boss, claude, items));
     }
 
-    private static void open(MvpRoomTemplate template, boolean boss) {
+    private static void open(MvpRoomTemplate template, boolean boss, boolean claude, boolean items) {
         MvpGameScreen screen = new MvpGameScreen();
-        Session session = boss ? Session.bossPractice(screen) : template == null ? new Session(screen) : new Session(screen, template);
+        Session session = items ? Session.itemPractice(screen) : claude ? Session.claudePractice(screen) : boss ? Session.bossPractice(screen) : template == null ? new Session(screen) : new Session(screen, template);
         Timer simulation = new Timer(50, event -> session.step());
-        JFrame frame = new JFrame(boss ? "The Binding of Boogi · VS Code 보스 연습" : template == null ? "The Binding of Boogi · B 랜덤 맵 연습"
+        JFrame frame = new JFrame(items ? "The Binding of Boogi · 아이템 연습" : claude ? "The Binding of Boogi · 클로드 보스 연습" : boss ? "The Binding of Boogi · VS Code 보스 연습" : template == null ? "The Binding of Boogi · B 랜덤 맵 연습"
                 : "The Binding of Boogi · B 방 배치 연습");
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setLayout(new BorderLayout());
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 9));
         toolbar.setBackground(new Color(234, 235, 220));
-        toolbar.add(new JLabel(boss ? "VS Code 보스 연습 · 서버 연결 없음" : template == null ? "랜덤 맵 · 서버 연결 없음" : "방 배치 연습 · " + template.name()));
+        toolbar.add(new JLabel(items ? "아이템 연습 · 황금방에서 시작 · E 획득" : claude ? "클로드 보스 연습 · 서버 연결 없음" : boss ? "VS Code 보스 연습 · 서버 연결 없음" : template == null ? "랜덤 맵 · 서버 연결 없음" : "방 배치 연습 · " + template.name()));
         JComboBox<String> player = new JComboBox<>(new String[] {"P1", "P2"});
         toolbar.add(new JLabel("조작 플레이어")); toolbar.add(player);
         JButton restart = new JButton("다시 시작");
@@ -62,7 +64,7 @@ public final class MvpLocalPreview {
             @Override public void windowClosed(WindowEvent event) { simulation.stop(); screen.leaveRoom(); }
         });
         session.restart();
-        if (template != null || boss) { session.setPaused(true); pause.setText("계속하기"); }
+        if (template != null || boss || items) { session.setPaused(true); pause.setText("계속하기"); }
         frame.pack();
         frame.setMinimumSize(frame.getSize());
         frame.setLocationRelativeTo(null);
@@ -92,6 +94,14 @@ public final class MvpLocalPreview {
 
         static Session bossPractice(MvpGameScreen screen) {
             return new Session(screen, MvpGameModule.bossPractice(), MvpGameModule.RANDOM_PLAN, null, "BOSS");
+        }
+
+        static Session claudePractice(MvpGameScreen screen) {
+            return new Session(screen, MvpGameModule.claudePractice(), MvpGameModule.RANDOM_PLAN, null, "BOSS");
+        }
+
+        static Session itemPractice(MvpGameScreen screen) {
+            return new Session(screen, MvpGameModule.itemPractice(), MvpGameModule.ITEM_PLAN, null, "GOLD");
         }
 
         Session(MvpGameScreen screen, boolean fixedRooms) {

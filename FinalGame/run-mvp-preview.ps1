@@ -1,6 +1,7 @@
-param([string]$JdkHome, [string]$RoomTemplate, [switch]$Boss)
+param([string]$JdkHome, [string]$RoomTemplate, [switch]$Boss, [switch]$Claude, [switch]$Items)
 $ErrorActionPreference = 'Stop'
-if ($Boss -and ![string]::IsNullOrWhiteSpace($RoomTemplate)) { throw 'Use either -Boss or -RoomTemplate.' }
+$previewCount = @(@($Boss, $Claude, $Items) | Where-Object { $_ }).Count
+if ($previewCount -gt 1 -or ($previewCount -gt 0 -and ![string]::IsNullOrWhiteSpace($RoomTemplate))) { throw 'Use one of -Boss, -Claude, -Items or -RoomTemplate.' }
 . (Join-Path $PSScriptRoot 'build-common.ps1')
 $previewJdk = Resolve-GameJdk -JdkHome $JdkHome
 $previewBuild = New-GameBuildDirectory -ProjectRoot $PSScriptRoot -Purpose 'mvp-preview'
@@ -16,5 +17,7 @@ $assets = Join-Path $PSScriptRoot 'assets'
 $previewArgs = @('-Dfile.encoding=UTF-8', "-Dmvp.assets=$assets", '-cp', $classes, 'MvpLocalPreview')
 if (![string]::IsNullOrWhiteSpace($RoomTemplate)) { $previewArgs += $RoomTemplate.Trim() }
 if ($Boss) { $previewArgs += '--boss' }
+if ($Claude) { $previewArgs += '--claude' }
+if ($Items) { $previewArgs += '--items' }
 & (Join-Path $previewJdk 'bin/java.exe') @previewArgs
 if ($LASTEXITCODE -ne 0) { throw 'B preview failed.' }

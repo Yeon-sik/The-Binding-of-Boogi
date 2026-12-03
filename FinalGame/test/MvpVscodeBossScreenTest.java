@@ -35,8 +35,11 @@ public final class MvpVscodeBossScreenTest {
 
     private static void nativeFrames(MvpVscodeBossArt art) throws IOException {
         for (var pattern : MvpVscodeBossAttack.Pattern.values()) {
-            int[] elapsed = pattern == MvpVscodeBossAttack.Pattern.CABLE_SLAM
-                    ? new int[] {0, 2, 4, 7, 14, 16, 19} : new int[] {0, 2, 4, 7, 10, 12, 15};
+            int[] elapsed = switch (pattern) {
+                case ERROR_SHOT -> new int[] {0, 2, 4, 7, 10, 12, 15};
+                case CABLE_SLAM -> new int[] {0, 2, 4, 7, 18, 20, 23};
+                case CABLE_SWEEP -> new int[] {0, 2, 4, 7, 14, 16, 19};
+            };
             for (var facing : GameSnapshot.Facing.values()) {
                 String sheet = switch (pattern) {
                     case ERROR_SHOT -> "attack/attack-front-sheet.png";
@@ -59,10 +62,10 @@ public final class MvpVscodeBossScreenTest {
         // 첫 예고에는 중심 원 하나만 있으므로 원본의 접지점을 독립적으로 비교할 수 있다.
         compareGround(art, 32, "slam/slam-warning-sheet.png", 0, 56, 64, 28, 34, 370.5, 247.5);
         compareGround(art, 64, "sweep/sweep-warning-sheet.png", 0, 168, 88, 84, 18, 300, 247.5);
-        compareGround(art, 69, "sweep/sweep-warning-sheet.png", 1, 168, 88, 84, 18, 300, 247.5);
-        compareGround(art, 74, "sweep/sweep-trail-sheet.png", 0, 168, 88, 84, 18, 300, 247.5);
-        compareGround(art, 76, "sweep/sweep-trail-sheet.png", 1, 168, 88, 84, 18, 300, 247.5);
-        compareGround(art, 78, "sweep/sweep-trail-sheet.png", 2, 168, 88, 84, 18, 300, 247.5);
+        compareGround(art, 71, "sweep/sweep-warning-sheet.png", 1, 168, 88, 84, 18, 300, 247.5);
+        compareGround(art, 78, "sweep/sweep-trail-sheet.png", 0, 168, 88, 84, 18, 300, 247.5);
+        compareGround(art, 80, "sweep/sweep-trail-sheet.png", 1, 168, 88, 84, 18, 300, 247.5);
+        compareGround(art, 82, "sweep/sweep-trail-sheet.png", 2, 168, 88, 84, 18, 300, 247.5);
     }
 
     private static void compareGround(MvpVscodeBossArt art, int timeline, String file, int frame,
@@ -143,8 +146,8 @@ public final class MvpVscodeBossScreenTest {
                 if (time != null && time.pattern() == pattern) {
                     String label = switch (pattern) {
                         case ERROR_SHOT -> time.elapsed() == 8 ? "error-warning" : time.elapsed() == 16 ? "error-shot" : null;
-                        case CABLE_SLAM -> time.elapsed() == 12 ? "slam-warning" : time.elapsed() == 17 ? "slam-wave" : null;
-                        case CABLE_SWEEP -> time.elapsed() == 8 ? "sweep-warning" : time.elapsed() == 12 ? "sweep-wave" : null;
+                        case CABLE_SLAM -> time.elapsed() == 16 ? "slam-warning" : time.elapsed() == 21 ? "slam-wave" : null;
+                        case CABLE_SWEEP -> time.elapsed() == 12 ? "sweep-warning" : time.elapsed() == 16 ? "sweep-wave" : null;
                     };
                     if (label != null && captures.add(label)) { save(screen, output.resolve(label + ".png")); }
                 }

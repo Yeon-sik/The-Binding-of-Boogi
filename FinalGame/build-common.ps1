@@ -172,12 +172,41 @@ function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 
         'bosses/vscode-v1/sweep/sweep-front-sheet.png',
         'bosses/vscode-v1/sweep/sweep-warning-sheet.png',
         'bosses/vscode-v1/sweep/sweep-trail-sheet.png',
-        'bosses/vscode-v1/sweep/sweep-flash.png'
+        'bosses/vscode-v1/sweep/sweep-flash.png',
+        'bosses/claude-v1/hover/hover-front-sheet.png',
+        'bosses/claude-v1/glide/glide-front-sheet.png',
+        'bosses/claude-v1/attack/attack-front-sheet.png',
+        'bosses/claude-v1/attack/charge-front-sheet.png',
+        'bosses/claude-v1/attack/torn-note.png',
+        'bosses/claude-v1/beam/beam-4dir-sheet.png',
+        'bosses/claude-v1/beam/beam-4dir-effects-sheet.png',
+        'bosses/claude-v1/slam/slam-front-sheet.png',
+        'bosses/claude-v1/slam/slam-ground-sheet.png',
+        'bosses/claude-v1/slam/patterns/slam-pulse-sheet.png',
+        'bosses/claude-v1/hit/hit-front-sheet.png',
+        'bosses/claude-v1/death/death-front-sheet.png',
+        'bosses/claude-v1/phase2/hover-sheet.png',
+        'bosses/claude-v1/phase2/glide-sheet.png',
+        'bosses/claude-v1/phase2/paper-attack-sheet.png',
+        'bosses/claude-v1/phase2/beam-4dir-sheet.png',
+        'bosses/claude-v1/phase2/beam-effects-sheet.png',
+        'bosses/claude-v1/phase2/slam-sheet.png',
+        'bosses/claude-v1/phase2/hit-sheet.png',
+        'bosses/claude-v1/phase2/transition-sheet.png',
+        'bosses/claude-v1/phase2/orbit-back-sheet.png',
+        'bosses/claude-v1/phase2/orbit-front-sheet.png',
+        'bosses/claude-v1/phase2/transition-orbit-back-sheet.png',
+        'bosses/claude-v1/phase2/transition-orbit-front-sheet.png'
     )
     foreach ($relativePath in $dungeonArt) {
         $destination = Join-Path $OutputPath "assets/sprites/pixel-grid-v2/$relativePath"
         New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
         Copy-Item -LiteralPath (Join-Path $spriteRoot $relativePath) -Destination $destination
+    }
+    $itemTarget = Join-Path $OutputPath 'assets/sprites/pixel-grid-v2/items'
+    New-Item -ItemType Directory -Path $itemTarget -Force | Out-Null
+    Get-ChildItem -LiteralPath (Join-Path $spriteRoot 'items') -Filter '*.png' -File | ForEach-Object {
+        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $itemTarget $_.Name)
     }
     foreach ($partsFolder in @('sprites/pixel-grid-v2/room-doors-v1/parts', 'ui/concepts/dungeon-map-v1/parts', 'ui/concepts/ingame-chat-v1/parts')) {
         $sourceParts = Join-Path $ProjectRoot "assets/$partsFolder"
