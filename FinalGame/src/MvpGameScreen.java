@@ -518,7 +518,7 @@ public final class MvpGameScreen implements GameScreen {
         }
         if (dungeon != null) {
             boolean exitOpen = latest != null && dungeon.stageExitOpen(latest.game().phase());
-            hints += exitOpen ? "    문으로 돌아가기 · 계단으로 내려가기" : "    열린 문으로 이동";
+            hints += exitOpen ? "    문으로 돌아가기 · 계단 근처에서 E" : "    열린 문으로 이동";
         }
         var player = localPlayer();
         boolean inventory = player != null && player.potions() >= 0;
@@ -708,6 +708,10 @@ public final class MvpGameScreen implements GameScreen {
         if (player == null || player.hp() == 0) { return; }
         String hint;
         if (key == KeyEvent.VK_E) {
+            if (dungeon != null && dungeon.stageExitOpen(latest.game().phase())) {
+                send(new GameInput.Interact());
+                return;
+            }
             if (latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
                 hint = interactionHint(player);
                 if (hint == null) { send(new GameInput.Interact()); return; }

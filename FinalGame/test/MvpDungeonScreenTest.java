@@ -170,7 +170,8 @@ public final class MvpDungeonScreenTest {
         clock.addAndGet(770_000_000L);
         screen.pulse(); local.step();
         save(screen, artifacts.resolve("boss-exit-open.png"));
-        check(label(screen.component(), "controls").contains("계단"), "Controls explain the optional stairs");
+        check(label(screen.component(), "controls").contains("계단 근처에서 E")
+                && MvpStageExit.label(1).equals("[E] 다음 스테이지"), "The open stairs show their key and action");
         travel(screen, local, clock, MvpDungeonMap.Direction.LEFT);
         travel(screen, local, clock, MvpDungeonMap.Direction.RIGHT);
         check(local.snapshot().monsters().isEmpty() && local.snapshot().phase() == GameSnapshot.Phase.RUNNING,
@@ -178,7 +179,7 @@ public final class MvpDungeonScreenTest {
         screen.enableChat(text -> true);
         screen.showChat("P2", "다음 층으로");
         useExit(screen, local, clock);
-        check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Walking down the stairs starts the transition");
+        check(local.snapshot().phase() == GameSnapshot.Phase.TRANSITION, "Pressing E near the stairs starts the transition");
         BufferedImage door = save(screen, artifacts.resolve("descent-00.png"));
         for (int i = 1; i < MvpGameRules.TRANSITION_TICKS; i++) {
             clock.addAndGet(50_000_000L); screen.pulse(); local.step();
@@ -232,6 +233,7 @@ public final class MvpDungeonScreenTest {
         clock.addAndGet(880_000_000L);
         screen.pulse(); local.step();
         save(screen, artifacts.resolve("boss-final-exit.png"));
+        check(MvpStageExit.label(2).equals("[E] 탐험 완료"), "The final stairs show the ending action");
         useExit(screen, local, clock);
         check(local.snapshot().phase() == GameSnapshot.Phase.CLEARED && label(screen.component(), "phaseLabel").equals("클리어"),
                 "Keyboard -> local game -> both stages -> final screen");
@@ -283,10 +285,17 @@ public final class MvpDungeonScreenTest {
             var player = local.snapshot().players().getFirst();
             int dx = MvpStageExit.centerX(size) - player.x() - 14;
             int dy = MvpStageExit.centerY(size) - player.y() - 14;
+            if (Math.abs(dx) <= 6 && Math.abs(dy) <= 6) { break; }
             keys(screen, Math.abs(dx) > 6 ? Integer.signum(dx) : 0, Math.abs(dy) > 6 ? Integer.signum(dy) : 0, 0);
             clock.addAndGet(50_000_000L); screen.pulse(); local.step();
         }
         keys(screen, 0, 0, 0);
+        var player = local.snapshot().players().getFirst();
+        check(local.snapshot().phase() == GameSnapshot.Phase.RUNNING && MvpStageExit.inRange(size, player.x(), player.y()),
+                "The keyboard can move onto the stairs without activating them");
+        key(screen, KeyEvent.VK_E, false);
+        key(screen, KeyEvent.VK_E, true);
+        clock.addAndGet(50_000_000L); screen.pulse(); local.step();
     }
 
     private static void fight(MvpGameScreen screen, MvpLocalPreview.Session local, AtomicLong clock) {

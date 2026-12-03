@@ -208,8 +208,9 @@ final class MvpArenaRenderer {
                 && world.players().stream().anyMatch(p -> p.potions() >= 0)) {
             paintPotionStand(g, room.centerX(), room.centerY());
         }
-        if (dungeon != null && (dungeon.stageExitOpen(world.phase()) || bossRoom && world.phase() == GameSnapshot.Phase.TRANSITION)) {
-            paintStageExit(g, room, world.stageId());
+        boolean exitOpen = dungeon != null && dungeon.stageExitOpen(world.phase());
+        if (exitOpen || bossRoom && world.phase() == GameSnapshot.Phase.TRANSITION) {
+            paintStageExit(g, room, exitOpen ? MvpStageExit.label(world.stageId()) : null);
         }
         if (!world.itemOffers().isEmpty()) { MvpItemArt.offers(g, sprites, world, self, room); }
         for (var monster : world.monsters()) {
@@ -378,7 +379,7 @@ final class MvpArenaRenderer {
         g.drawRect(left, top, size, size);
     }
 
-    private void paintStageExit(Graphics2D g, MvpRoomGrid.Size room, int stage) {
+    private void paintStageExit(Graphics2D g, MvpRoomGrid.Size room, String label) {
         int size = MvpStageExit.SIZE;
         int left = MvpStageExit.centerX(room) - size / 2;
         int top = MvpStageExit.centerY(room) - size / 2;
@@ -404,13 +405,14 @@ final class MvpArenaRenderer {
         g.fillRect(left + size / 2 - 2, top + size - 11, 4, 5);
         g.fillRect(left + size / 2 - 5, top + size - 8, 10, 2);
         g.fillRect(left + size / 2 - 3, top + size - 6, 6, 2);
-        g.setFont(sprites.font(12));
-        String label = MvpStageExit.label(stage);
-        int labelWidth = g.getFontMetrics().stringWidth(label) + 16;
-        g.setColor(new Color(34, 28, 34, 235));
-        g.fillRect(MvpStageExit.centerX(room) - labelWidth / 2, top - 25, labelWidth, 20);
-        g.setColor(new Color(250, 220, 136));
-        centered(g, label, MvpStageExit.centerX(room), top - 10);
+        if (label != null) {
+            g.setFont(sprites.font(12));
+            int labelWidth = g.getFontMetrics().stringWidth(label) + 16;
+            g.setColor(new Color(34, 28, 34, 235));
+            g.fillRect(MvpStageExit.centerX(room) - labelWidth / 2, top - 25, labelWidth, 20);
+            g.setColor(new Color(250, 220, 136));
+            centered(g, label, MvpStageExit.centerX(room), top - 10);
+        }
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, antialias);
     }
 

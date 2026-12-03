@@ -5,7 +5,7 @@
 ## v8 탐험 방 전송
 
 - `STAGE_STARTED`의 정의 ID 뒤에 방 수와 방별 ID·종류·격자 좌표·부모 인덱스·내부 구조 ID를 기록한다. 원장 스키마 1과 기존 이벤트의 직렬화는 그대로 사용한다. 시작방 입장과 클리어는 스테이지가 시작된 틱에 기록한다.
-- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어 후에도 탐험을 계속하며, 열린 계단에 진입할 때 스테이지 완료를 기록한다.
+- `DUNGEON_ROOM_DISCOVERED`와 `DUNGEON_ROOM_CLEARED`는 각각 방의 첫 방문과 첫 클리어를 기록한다. 페이로드는 방 ID와 경기 안의 방문 회차다. 보스방 클리어 후에도 탐험을 계속하며, 서버가 열린 계단 근처의 `INTERACT` 입력을 수락할 때 스테이지 완료를 기록한다.
 - `SNAPSHOT`의 15번째 필드는 `dungeonRoomId,roomVisit,visitedRoomIds,clearedRoomIds`다. 방 ID 목록은 정렬한 뒤 세미콜론으로 구분한다. 클라이언트는 원장의 스테이지 지도와 방문 상태를 검증한 뒤 화면에 전달한다.
 - `ACHIEVEMENTS|requestId`는 인증된 계정의 스테이지 진입·개인 처치·최종 클리어 횟수를 `RESULT`의 쉼표 구분 값으로 반환한다. 조회한 클라이언트에는 서버가 개인 경기 골드 변경 시 `MATCH_GOLD|roomId|gold`를 보낸다.
 - `ACHIEVEMENTS_V2` 응답은 기존 세 수치 뒤에 팀 처치와 팀 방 이동을 추가한다. `WARDROBE_V2`를 조회한 클라이언트만 상의·등딱지와 업적 보상 정보를 포함한 `OUTFITS`를 받는다. `SET_STYLE`은 상의와 등딱지를 함께 적용하고, `SET_COSTUME`은 개별 보상을 바꾼다. 구형 클라이언트는 기존 형식을 계속 받는다.
