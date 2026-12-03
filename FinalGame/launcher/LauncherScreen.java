@@ -32,6 +32,7 @@ final class LauncherScreen extends JPanel {
     private final Timer animation = new Timer(65, event -> repaint());
     private JFrame frame;
     private boolean stopped;
+    private int downloadPercent = -1;
 
     LauncherScreen() {
         super(null);
@@ -82,6 +83,11 @@ final class LauncherScreen extends JPanel {
         var state = update.state();
         states.put(step, state);
         JLabel label = labels[step.ordinal()];
+        String percent = update.downloadPercent() < 0 ? "" : " (" + update.downloadPercent() + " %)";
+        if (step == DevClientLauncher.Step.DOWNLOAD) {
+            downloadPercent = update.downloadPercent();
+            label.setText(state == DevClientLauncher.TaskState.COMPLETE ? step.label + percent : step.label);
+        }
         label.setForeground(switch (state) {
             case ACTIVE -> Color.WHITE;
             case PENDING -> MUTED;
@@ -93,9 +99,15 @@ final class LauncherScreen extends JPanel {
             case ACTIVE -> "진행 중"; case PENDING -> "대기"; case SKIPPED -> "생략";
             case COMPLETE -> "완료"; case FAILED -> "오류";
         };
+        description += percent;
         label.getAccessibleContext().setAccessibleDescription(description);
         label.setToolTipText(description);
-        if (state == DevClientLauncher.TaskState.ACTIVE) { status.setText(step.label + " 중"); }
+        if (state == DevClientLauncher.TaskState.ACTIVE) { status.setText(step.label + " 중" + percent); }
+        if (step == DevClientLauncher.Step.DOWNLOAD && state == DevClientLauncher.TaskState.COMPLETE) {
+            status.setText("다운로드 완료" + percent);
+            // 큐에 들어온 파일 검증 상태를 받기 전에 완료 화면을 그린다.
+            paintImmediately(0, 0, getWidth(), getHeight());
+        }
         if (update.problem() != null) { error.setText("오류 현상 · " + step.label + "\n" + update.problem()); }
         repaint();
     }
@@ -140,9 +152,14 @@ final class LauncherScreen extends JPanel {
             g.drawRect(x, y, width - 1, height - 1);
             if (states.get(step) == DevClientLauncher.TaskState.COMPLETE) { g.fillRect(x, y, width, height); }
             if (states.get(step) == DevClientLauncher.TaskState.ACTIVE && !stopped) {
-                int block = Math.max(2, width / 4), travel = width - block;
-                double position = (1 - Math.cos(System.nanoTime() / 220_000_000.0)) / 2;
-                g.fillRect(x + (int) Math.round(position * travel), y, block, height);
+                if (step == DevClientLauncher.Step.DOWNLOAD && downloadPercent >= 0) {
+                    int fill = Math.round((width - 2) * downloadPercent / 100f);
+                    g.fillRect(x + 1, y + 1, fill, height - 2);
+                } else {
+                    int block = Math.max(2, width / 4), travel = width - block;
+                    double position = (1 - Math.cos(System.nanoTime() / 220_000_000.0)) / 2;
+                    g.fillRect(x + (int) Math.round(position * travel), y, block, height);
+                }
             }
         }
     }

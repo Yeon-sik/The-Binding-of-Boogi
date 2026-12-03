@@ -5,9 +5,12 @@ import java.security.MessageDigest;
 import java.util.HexFormat;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Properties;
+import java.util.function.IntConsumer;
 import java.awt.Color;
 import java.awt.image.BufferedImage;
 import javax.imageio.ImageIO;
+import javax.swing.JLabel;
 import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 
@@ -60,8 +63,7 @@ public final class DevClientLauncherTest {
 
     public static void main(String[] args) throws Exception {
         if (args.length == 2 && args[0].equals("--live-update")) {
-            var build = new DevClientLauncher.GitHubBuilds(Path.of(args[1])).latest();
-            System.out.println(build.runId() + "\t" + build.commit());
+            verifyLiveUpdate(Path.of(args[1]));
             return;
         }
         Path bundled = Path.of(args[0]).toAbsolutePath();
@@ -79,7 +81,9 @@ public final class DevClientLauncherTest {
         var updates = new ArrayList<DevClientLauncher.Update>();
         var progress = new DevClientLauncher.Progress(update -> {
             updates.add(update);
-            if (update.state() == DevClientLauncher.TaskState.ACTIVE) { stages.add(update.step()); }
+            if (update.state() == DevClientLauncher.TaskState.ACTIVE && update.downloadPercent() < 0) {
+                stages.add(update.step());
+            }
             if (update.problem() != null) { issues.add(update.step().label + " " + update.problem()); }
         });
         source.offline = true;
@@ -88,10 +92,15 @@ public final class DevClientLauncherTest {
 
         source.offline = false;
         stages.clear();
+        updates.clear();
         Path first = DevClientLauncher.selectClient(cache, bundled, source, progress);
         check(!first.equals(bundled) && Files.isRegularFile(first), "first update installs verified JAR");
         check(stages.equals(List.of(DevClientLauncher.Step.CHECK, DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.Step.VERIFY)),
                 "download and verification follow the actual update");
+        check(downloadProgress(updates).equals(List.of(-1, 0, 47, 99, 100)), "download reports actual, increasing percentages");
+        check(updates.indexOf(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.COMPLETE, null, 100))
+                < updates.indexOf(new DevClientLauncher.Update(DevClientLauncher.Step.VERIFY, DevClientLauncher.TaskState.ACTIVE, null)),
+                "100 percent is displayed before verification starts");
         stages.clear();
         updates.clear();
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && source.downloads == 1,
@@ -103,16 +112,21 @@ public final class DevClientLauncherTest {
 
         source.commit = SECOND;
         source.downloadFails = true;
+        updates.clear();
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && issues.getLast().startsWith("다운로드")
                 && issues.getLast().contains("저장된 버전"), "download error preserves installed version");
+        check(downloadProgress(updates).equals(List.of(-1)), "a failed download does not display 100 percent");
         source.downloadFails = false;
         source.corrupt = true;
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(first) && issues.getLast().startsWith("파일 검증")
                 && issues.getLast().contains("SHA-256"), "checksum issue identifies the stage and retains current update");
         source.corrupt = false;
+        source.unknownSize = true;
+        updates.clear();
         Path second = DevClientLauncher.selectClient(cache, bundled, source, progress);
         check(!second.equals(first) && Files.isRegularFile(first) && Files.isRegularFile(second),
                 "new version keeps the previous JAR available to a running game");
+        check(downloadProgress(updates).equals(List.of(-1, 100)), "unknown length stays indeterminate until completion");
         source.offline = true;
         check(DevClientLauncher.selectClient(cache, bundled, source, progress).equals(second), "offline launch uses the latest verified client");
         Files.writeString(second, "corrupt cached file");
@@ -124,7 +138,31 @@ public final class DevClientLauncherTest {
                 && DevClientLauncher.githubError(1, "no artifacts found").contains("다운로드 파일")
                 && DevClientLauncher.githubError(1, "dial tcp: no such host").contains("네트워크"), "specific GitHub errors");
         SwingUtilities.invokeAndWait(() -> checkScreen(cache));
-        System.out.println("PASS: startup stages, Korean errors, screen, client JAR, cache reuse, checksum rejection, offline fallback and repair");
+        System.out.println("PASS: download progress, startup stages, Korean errors, screen, client JAR, cache reuse, checksum rejection, offline fallback and repair");
+    }
+
+    private static List<Integer> downloadProgress(List<DevClientLauncher.Update> updates) {
+        return updates.stream().filter(update -> update.step() == DevClientLauncher.Step.DOWNLOAD
+                        && (update.state() == DevClientLauncher.TaskState.ACTIVE || update.state() == DevClientLauncher.TaskState.COMPLETE))
+                .map(DevClientLauncher.Update::downloadPercent).toList();
+    }
+
+    private static void verifyLiveUpdate(Path work) throws Exception {
+        var source = new DevClientLauncher.GitHubBuilds(work);
+        var build = source.latest();
+        Path staging = Files.createTempDirectory(work, "live-artifact-");
+        var progress = new ArrayList<Integer>();
+        source.download(build, staging, progress::add);
+        check(!progress.isEmpty() && progress.getFirst() == 0 && progress.stream().allMatch(value -> value >= 0 && value < 100),
+                "the live artifact reports known-length transfer progress");
+        var manifest = new Properties();
+        try (var input = Files.newInputStream(staging.resolve("client-build.properties"))) { manifest.load(input); }
+        byte[] bytes = Files.readAllBytes(staging.resolve("network-game.jar"));
+        check(build.commit().equals(manifest.getProperty("commit"))
+                && HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(bytes)).equals(manifest.getProperty("sha256")),
+                "the live artifact contains the verified client for the selected commit");
+        System.err.println("PASS: live Actions ZIP, checksum and progress " + progress.stream().distinct().toList());
+        System.out.println(build.runId() + "\t" + build.commit());
     }
 
     private static void latestBuildLookup() throws Exception {
@@ -153,10 +191,30 @@ public final class DevClientLauncherTest {
         screen.setSize(screen.getPreferredSize());
         screen.doLayout();
         screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.CHECK, DevClientLauncher.TaskState.COMPLETE, null));
+        var labels = java.util.Arrays.stream(screen.getComponents()).filter(JLabel.class::isInstance)
+                .map(JLabel.class::cast).toList();
+        var status = labels.getFirst();
+        var download = labels.stream().filter(l -> l.getText().equals("다운로드")).findFirst().orElseThrow();
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.ACTIVE, null));
+        check(status.getText().equals("다운로드 중"), "unknown length does not display a percentage");
+        double fraction = whiteBarFraction(saveScreen(screen, output.resolve("download-unknown.png")), download);
+        check(fraction > 0.20 && fraction < 0.30, "unknown length draws an animated block");
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.ACTIVE, null, 0));
+        check(status.getText().equals("다운로드 중 (0 %)")
+                && whiteBarFraction(saveScreen(screen, output.resolve("download-00.png")), download) < 0.02,
+                "known length starts with an empty bar and zero percent");
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.ACTIVE, null, 47));
+        check(status.getText().equals("다운로드 중 (47 %)")
+                && Math.abs(whiteBarFraction(saveScreen(screen, output.resolve("download-47.png")), download) - 0.47) < 0.025,
+                "the displayed percentage matches the filled part of the bar");
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.COMPLETE, null, 100));
+        check(status.getText().equals("다운로드 완료 (100 %)"), "download completion displays 100 percent");
+        saveScreen(screen, output.resolve("download-100.png"));
+        screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.VERIFY, DevClientLauncher.TaskState.ACTIVE, null));
+        check(status.getText().equals("파일 검증 중") && download.getText().equals("다운로드 (100 %)"),
+                "verification retains the finished download percentage");
         screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.DOWNLOAD, DevClientLauncher.TaskState.SKIPPED, null));
         screen.showStep(new DevClientLauncher.Update(DevClientLauncher.Step.VERIFY, DevClientLauncher.TaskState.ACTIVE, null));
-        var labels = java.util.Arrays.stream(screen.getComponents()).filter(javax.swing.JLabel.class::isInstance)
-                .map(javax.swing.JLabel.class::cast).toList();
         check(labels.stream().anyMatch(l -> l.getText().equals("최신 버전 확인") && l.getForeground().equals(new Color(181, 227, 131)))
                 && labels.stream().anyMatch(l -> l.getText().equals("다운로드") && l.getForeground().equals(new Color(94, 94, 94)))
                 && labels.stream().anyMatch(l -> l.getText().equals("파일 검증") && l.getForeground().equals(Color.WHITE)),
@@ -171,12 +229,21 @@ public final class DevClientLauncherTest {
         saveScreen(screen, output.resolve("error.png"));
     }
 
-    private static void saveScreen(LauncherScreen screen, Path path) {
+    private static double whiteBarFraction(BufferedImage image, JLabel label) {
+        int whitePixels = 0;
+        for (int x = label.getX(); x < label.getX() + label.getWidth(); x++) {
+            if (image.getRGB(x, image.getHeight() / 2) == Color.WHITE.getRGB()) { whitePixels++; }
+        }
+        return (double) whitePixels / label.getWidth();
+    }
+
+    private static BufferedImage saveScreen(LauncherScreen screen, Path path) {
         var image = new BufferedImage(screen.getWidth(), screen.getHeight(), BufferedImage.TYPE_INT_RGB);
         var graphics = image.createGraphics();
         try { screen.printAll(graphics); ImageIO.write(image, "png", path.toFile()); }
         catch (IOException failure) { throw new AssertionError(failure); }
         finally { graphics.dispose(); }
+        return image;
     }
 
     private static void check(boolean result, String message) {
@@ -190,6 +257,7 @@ public final class DevClientLauncherTest {
         private boolean offline;
         private boolean downloadFails;
         private boolean corrupt;
+        private boolean unknownSize;
         private int downloads;
 
         FakeGitHub(Path jar) throws Exception {
@@ -202,9 +270,10 @@ public final class DevClientLauncherTest {
             return new DevClientLauncher.Build(commit.equals(FIRST) ? "1" : "2", commit);
         }
 
-        @Override public void download(DevClientLauncher.Build build, Path destination) throws IOException {
+        @Override public void download(DevClientLauncher.Build build, Path destination, IntConsumer percent) throws IOException {
             downloads++;
             if (downloadFails) { throw new IOException("다운로드 파일이 없습니다."); }
+            if (!unknownSize) { for (int value : new int[]{0, 47, 47, 99}) { percent.accept(value); } }
             Files.copy(jar, destination.resolve("network-game.jar"));
             if (corrupt) { Files.writeString(destination.resolve("network-game.jar"), "invalid JAR"); }
             Files.writeString(destination.resolve("client-build.properties"), "commit=" + build.commit() + "\nsha256=" + hash + "\n");

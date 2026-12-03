@@ -20,9 +20,12 @@ import java.util.Locale;
 import java.util.Properties;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.LongConsumer;
 import java.util.jar.JarFile;
 import java.util.zip.ZipException;
-import java.util.function.Consumer;
+import java.util.zip.ZipFile;
 
 /** Windows test launcher. The bundled client can start even when GitHub is unavailable. */
 public final class DevClientLauncher {
@@ -40,21 +43,34 @@ public final class DevClientLauncher {
     }
 
     enum TaskState { PENDING, ACTIVE, COMPLETE, SKIPPED, FAILED }
-    record Update(Step step, TaskState state, String problem) { }
+    record Update(Step step, TaskState state, String problem, int downloadPercent) {
+        Update(Step step, TaskState state, String problem) { this(step, state, problem, -1); }
+    }
 
     static final class Progress {
         private final Consumer<Update> display;
         private Step step = Step.CHECK;
         private long lastErrorAt;
+        private int downloadPercent;
 
         Progress(Consumer<Update> display) { this.display = display; }
 
         void begin(Step next) {
             step = next;
+            downloadPercent = -1;
             mark(step, TaskState.ACTIVE);
         }
 
-        void mark(Step target, TaskState state) { display.accept(new Update(target, state, null)); }
+        void mark(Step target, TaskState state) {
+            int percent = target == Step.DOWNLOAD && state == TaskState.COMPLETE ? 100 : -1;
+            display.accept(new Update(target, state, null, percent));
+        }
+
+        void downloaded(int percent) {
+            if (percent <= downloadPercent) { return; }
+            downloadPercent = percent;
+            display.accept(new Update(Step.DOWNLOAD, TaskState.ACTIVE, null, percent));
+        }
 
         void problem(String reason) {
             display.accept(new Update(step, TaskState.FAILED, reason));
@@ -72,7 +88,7 @@ public final class DevClientLauncher {
 
     interface BuildSource {
         Build latest() throws IOException, InterruptedException;
-        void download(Build build, Path destination) throws IOException, InterruptedException;
+        void download(Build build, Path destination, IntConsumer percent) throws IOException, InterruptedException;
     }
 
     public static void main(String[] args) {
@@ -199,7 +215,7 @@ public final class DevClientLauncher {
         progress.begin(Step.DOWNLOAD);
         Path download = Files.createTempDirectory(cache, "download-");
         try {
-            source.download(build, download);
+            source.download(build, download, progress::downloaded);
             progress.mark(Step.DOWNLOAD, TaskState.COMPLETE);
             progress.begin(Step.VERIFY);
             verifiedJar(download, build.commit());
@@ -279,21 +295,56 @@ public final class DevClientLauncher {
     record GitHubBuilds(Path cache) implements BuildSource {
         private static final String SELECT_BUILD = ".workflow_runs | map(select(.event == \"push\" and .head_branch == \"main\""
                 + " and .conclusion == \"success\")) | max_by(.run_number) | select(. != null) | [.id, .head_sha] | @tsv";
+        private static final String SELECT_ARTIFACT = ".artifacts | map(select(.expired == false))"
+                + " | max_by(.id) | select(. != null) | [.id, (.size_in_bytes // 0)] | @tsv";
+        private static final String API = "repos/" + REPOSITORY + "/actions/";
 
         @Override public Build latest() throws IOException, InterruptedException {
-            // Windows argv parsing would otherwise remove the quotes around jq string literals.
-            return latestBuild(parameters -> run(45, "api", "--hostname", "github.com",
-                    "repos/" + REPOSITORY + "/actions/workflows/client-dev.yml/runs?" + parameters, "--jq",
-                    SELECT_BUILD.replace("\"", "\\\"")));
+            return latestBuild(parameters -> query(API + "workflows/client-dev.yml/runs?" + parameters, SELECT_BUILD));
         }
 
-        @Override public void download(Build build, Path destination) throws IOException, InterruptedException {
-            run(90, "run", "download", build.runId(), "--name", ARTIFACT, "--dir", destination.toString(),
-                    "--repo", "github.com/" + REPOSITORY);
+        @Override public void download(Build build, Path destination, IntConsumer percent)
+                throws IOException, InterruptedException {
+            String result = query(API + "runs/" + build.runId() + "/artifacts?name=" + ARTIFACT, SELECT_ARTIFACT).strip();
+            if (result.isEmpty()) { throw new IOException("이 빌드의 다운로드 파일이 없거나 보관 기간이 끝났습니다."); }
+            String[] fields = result.split("\\s+");
+            if (fields.length != 2 || !fields[0].matches("[1-9][0-9]*")) {
+                throw new IOException("GitHub 응답에서 다운로드 파일 번호를 읽을 수 없습니다.");
+            }
+            long total = Long.parseLong(fields[1]);
+            Path archive = Files.createTempFile(cache, "artifact-", ".zip");
+            try {
+                LongConsumer bytesReceived = null;
+                if (total > 0) {
+                    bytesReceived = bytes -> percent.accept((int) Math.min(99, bytes * 100.0 / total));
+                    bytesReceived.accept(0);
+                }
+                // gh streams the compressed artifact to disk using its existing login and network settings.
+                run(90, archive, bytesReceived, "api", "--hostname", "github.com", API + "artifacts/" + fields[0] + "/zip");
+                if (total > 0 && Files.size(archive) != total) {
+                    throw new IOException("받은 다운로드 파일의 크기가 GitHub에 기록된 크기와 다릅니다.");
+                }
+                try (var zip = new ZipFile(archive.toFile())) {
+                    for (String name : List.of(MANIFEST, JAR)) {
+                        var entry = zip.getEntry(name);
+                        if (entry == null || entry.isDirectory()) { continue; }
+                        try (var input = zip.getInputStream(entry)) { Files.copy(input, destination.resolve(name)); }
+                    }
+                }
+            } finally { Files.deleteIfExists(archive); }
         }
 
-        private String run(int timeoutSeconds, String... arguments) throws IOException, InterruptedException {
+        private String query(String endpoint, String filter) throws IOException, InterruptedException {
             Path output = Files.createTempFile(cache, "gh-", ".txt");
+            try {
+                // Windows argv parsing would otherwise remove the quotes around jq string literals.
+                run(45, output, null, "api", "--hostname", "github.com", endpoint, "--jq", filter.replace("\"", "\\\""));
+                return Files.readString(output);
+            } finally { Files.deleteIfExists(output); }
+        }
+
+        private void run(int timeoutSeconds, Path output, LongConsumer bytesReceived, String... arguments)
+                throws IOException, InterruptedException {
             Path errors = output.resolveSibling(output.getFileName() + ".err");
             try {
                 List<String> command = new ArrayList<>(List.of("gh.exe"));
@@ -308,18 +359,20 @@ public final class DevClientLauncher {
                     throw new IOException("GitHub CLI(gh.exe)를 실행할 수 없습니다. 설치와 실행 경로를 확인하세요.", failure);
                 }
                 try {
-                    if (!process.waitFor(timeoutSeconds, TimeUnit.SECONDS)) {
-                        throw new IOException("GitHub 응답이 " + timeoutSeconds + "초 안에 도착하지 않았습니다.");
+                    long started = System.nanoTime();
+                    while (!process.waitFor(100, TimeUnit.MILLISECONDS)) {
+                        if (System.nanoTime() - started >= TimeUnit.SECONDS.toNanos(timeoutSeconds)) {
+                            throw new IOException("GitHub 응답이 " + timeoutSeconds + "초 안에 도착하지 않았습니다.");
+                        }
+                        if (bytesReceived != null) { bytesReceived.accept(Files.size(output)); }
                     }
                     if (process.exitValue() != 0) {
                         throw new IOException(githubError(process.exitValue(), Files.readString(errors)));
                     }
-                    return Files.readString(output);
                 } finally {
                     if (process.isAlive()) { process.destroyForcibly().waitFor(); }
                 }
             } finally {
-                Files.deleteIfExists(output);
                 Files.deleteIfExists(errors);
             }
         }
