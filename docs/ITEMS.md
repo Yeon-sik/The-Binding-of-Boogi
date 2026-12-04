@@ -1,5 +1,7 @@
 # 경기 아이템 20종
 
+기본 v8과 v9 모두 몬스터 드롭으로 20종을 얻을 수 있다. 획득 기록과 보상은 [도감](CODEX.md)에 설명한다. 아래 황금방 선택과 아이템 상점은 v9 전용이다.
+
 [캐릭터·아이템 기획안](https://docs.google.com/document/d/1g3g8mEtyeSO_Hz8GBcw1hmtv-_-E4_cbR2sxGMdJYt0/edit)의 이름·효과와 기존 32×32 PNG를 게임에 연결했다. 아이템 모드는 프로토콜 **9**, 규칙은 `mvp-random-rooms-items-1`이다. 기존 기본 실행과 Railway 설정은 8을 유지하며, 아이템 모드는 아래 옵션으로 실행한다.
 
 ## 실행
