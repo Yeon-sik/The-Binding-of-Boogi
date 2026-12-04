@@ -78,46 +78,46 @@ public final class RoomClientPanel extends JPanel {
     private final JTextArea status = new JTextArea(2, 1);
     private final JTextField hostField = field("serverHost");
     private final JTextField portField = field("serverPort");
-    private final RoomMenuArt.MenuButton lobbyChatButton = button("대화", "lobbyChat", false, null);
+    private final RoomMenuArt.MenuButton lobbyChatButton = button("대화", "lobbyChat", MvpPaperButton.Icon.CHAT);
     private final LobbyChat lobbyChat = new LobbyChat();
     private final JTextField nickname = field("nickname");
     private final JLabel tag = label("", 11, RoomMenuArt.INK, SwingConstants.CENTER);
-    private final RoomMenuArt.MenuButton editName = button("닉네임 변경", "changeNickname", false, null);
-    private final RoomMenuArt.MenuButton saveName = button("저장", "saveNickname", true, null);
-    private final RoomMenuArt.MenuButton cancelName = button("뒤로", "cancelNickname", false, null);
+    private final RoomMenuArt.MenuButton editName = button("닉네임 변경", "changeNickname", MvpPaperButton.Icon.EDIT);
+    private final RoomMenuArt.MenuButton saveName = button("저장", "saveNickname", MvpPaperButton.Icon.CHECK);
+    private final RoomMenuArt.MenuButton cancelName = button("뒤로", "cancelNickname", MvpPaperButton.Icon.BACK);
     private final JTextField usernameField = field("username");
     private final JPasswordField passwordField = new JPasswordField();
     private final JTextField searchField = field("roomSearch");
     private final JTextField roomNameField = field("roomName");
-    private final RoomMenuArt.MenuButton startCreate = button("방 만들기", "startCreate", false, RoomMenuArt.Button.CREATE);
-    private final RoomMenuArt.MenuButton startJoin = button("방 참가", "startJoin", false, RoomMenuArt.Button.ROOMS);
-    private final RoomMenuArt.MenuButton settings = button("설정", "settings", false, RoomMenuArt.Button.SETTINGS);
-    private final RoomMenuArt.MenuButton exit = button("나가기", "exit", false, RoomMenuArt.Button.EXIT);
-    private final RoomMenuArt.MenuButton connectButton = button("연결", "connect", true, null);
-    private final RoomMenuArt.MenuButton disconnectButton = button("연결 종료", "disconnect", true, null);
-    private final RoomMenuArt.MenuButton settingsDisconnect = button("연결 종료", "settingsDisconnect", true, RoomMenuArt.Button.DISCONNECT);
-    private final RoomMenuArt.MenuButton loginButton = button("로그인", "login", true, RoomMenuArt.Button.LOGIN);
-    private final RoomMenuArt.MenuButton signupButton = button("회원가입", "signup", false, RoomMenuArt.Button.SIGNUP);
-    private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", false, RoomMenuArt.Button.REFRESH);
-    private final RoomMenuArt.MenuButton createButton = button("만들기", "createRoom", true, null);
-    private final RoomMenuArt.MenuButton joinButton = button("입장", "joinRoom", true, RoomMenuArt.Button.JOIN);
-    private final RoomMenuArt.MenuButton spectateButton = button("관전", "spectateRoom", false, null);
-    private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
-    private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
-    private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
-    private final RoomMenuArt.MenuButton bookButton = button("도감", "codex", false, null);
+    private final RoomMenuArt.MenuButton startCreate = button("방 만들기", "startCreate", MvpPaperButton.Icon.CREATE);
+    private final RoomMenuArt.MenuButton startJoin = button("방 참가", "startJoin", MvpPaperButton.Icon.ROOMS);
+    private final RoomMenuArt.MenuButton settings = button("설정", "settings", MvpPaperButton.Icon.SETTINGS);
+    private final RoomMenuArt.MenuButton exit = button("나가기", "exit", MvpPaperButton.Icon.EXIT);
+    private final RoomMenuArt.MenuButton connectButton = button("연결", "connect", MvpPaperButton.Icon.LOGIN);
+    private final RoomMenuArt.MenuButton disconnectButton = button("연결 종료", "disconnect", MvpPaperButton.Icon.EXIT);
+    private final RoomMenuArt.MenuButton settingsDisconnect = button("연결 종료", "settingsDisconnect", MvpPaperButton.Icon.EXIT);
+    private final RoomMenuArt.MenuButton loginButton = button("로그인", "login", MvpPaperButton.Icon.LOGIN);
+    private final RoomMenuArt.MenuButton signupButton = button("회원가입", "signup", MvpPaperButton.Icon.SIGNUP);
+    private final RoomMenuArt.MenuButton refreshButton = button("새로고침", "refreshRooms", MvpPaperButton.Icon.REFRESH);
+    private final RoomMenuArt.MenuButton createButton = button("만들기", "createRoom", MvpPaperButton.Icon.CREATE);
+    private final RoomMenuArt.MenuButton joinButton = button("입장", "joinRoom", MvpPaperButton.Icon.ROOMS);
+    private final RoomMenuArt.MenuButton spectateButton = button("관전", "spectateRoom", MvpPaperButton.Icon.EYE);
+    private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", MvpPaperButton.Icon.CHECK);
+    private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", MvpPaperButton.Icon.EXIT);
+    private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", MvpPaperButton.Icon.EXIT);
+    private final RoomMenuArt.MenuButton bookButton = button("도감", "codex", MvpPaperButton.Icon.BOOK);
     private Page bookOrigin = Page.HOME;
-    private final RoomMenuArt.MenuButton bookBack = button("뒤로", "codexBack", false, RoomMenuArt.Button.BACK);
-    private final RoomMenuArt.MenuButton wardrobeMarks = button("도감 장식", "wardrobeMarks", false, null);
-    private final RoomMenuArt.MenuButton achievementTitles = button("칭호", "achievementTitles", false, null);
+    private final RoomMenuArt.MenuButton bookBack = button("뒤로", "codexBack", MvpPaperButton.Icon.BACK);
+    private final RoomMenuArt.MenuButton wardrobeMarks = button("도감 장식", "wardrobeMarks", MvpPaperButton.Icon.STAR);
+    private final RoomMenuArt.MenuButton achievementTitles = button("칭호", "achievementTitles", MvpPaperButton.Icon.STAR);
     private final CodexPanel bookPanel;
     private transient Codex displayedBook;
-    private final RoomMenuArt.MenuButton shopButton = button("치장", "shop", false, null);
+    private final RoomMenuArt.MenuButton shopButton = button("치장", "shop", MvpPaperButton.Icon.SHIRT);
     private final transient CostumeRow hoodieRow = new CostumeRow("상의", "hoodie");
     private final transient CostumeRow shellRow = new CostumeRow("등딱지", "shell");
-    private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", true, null);
+    private final RoomMenuArt.MenuButton applyStyle = button("적용", "applyStyle", MvpPaperButton.Icon.CHECK);
     private final RoomMenuArt.MenuButton shopBack = backButton("shopBack");
-    private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", false, null);
+    private final RoomMenuArt.MenuButton achievementsTab = button("업적", "achievementsTab", MvpPaperButton.Icon.STAR);
     private final RoomMenuArt.MenuButton settingsSound = audioButton("settingsAudio", Page.SETTINGS);
     private final RoomMenuArt.MenuButton achievementsBack = backButton("achievementsBack", Page.SETTINGS);
     private final JLabel[] goalCounts = new JLabel[MatchStore.Goal.values().length];
@@ -208,8 +208,8 @@ public final class RoomClientPanel extends JPanel {
         lobbyTitle.setName("lobbyTitle");
         gameStatus.setName("gameStatus");
 
-        bookPanel = new CodexPanel(gameScreen, bookBack, button("보상 · 칭호", "codexRewards", false, null),
-                session, (text, name) -> button(text, name, false, null));
+        bookPanel = new CodexPanel(gameScreen, bookBack, button("보상 · 칭호", "codexRewards", MvpPaperButton.Icon.STAR),
+                session, (text, name) -> button(text, name, MvpPaperButton.Icon.NONE));
         bookBack.addActionListener(event -> showPage(bookOrigin));
         wardrobeMarks.addActionListener(event -> openBook(true));
         achievementTitles.addActionListener(event -> openBook(true));
@@ -312,11 +312,11 @@ public final class RoomClientPanel extends JPanel {
     private RoomMenuArt.PaperPage mainPage() {
         var page = paperPage(RoomMenuArt.Decorations.MAIN);
         placeVersion(page, "mainVersion");
-        page.place(startCreate, 79, 122, 134, 23);
-        page.place(startJoin, 79, 153, 134, 23);
-        page.place(settings, 79, 185, 96, 20);
-        page.place(exit, 79, 213, 96, 20);
-        page.place(bookButton, 178, 185, 48, 20);
+        page.place(startCreate, 79, 113, 134, 23);
+        page.place(startJoin, 79, 139, 134, 23);
+        page.place(bookButton, 79, 165, 134, 23);
+        page.place(settings, 79, 191, 134, 23);
+        page.place(exit, 79, 217, 134, 23);
         page.place(shopButton, 446, 265, 85, 23);
         return page;
     }
@@ -381,12 +381,12 @@ public final class RoomClientPanel extends JPanel {
 
             MatchStore.Item reward = goal.reward();
             page.place(label(reward.label, 8, RoomMenuArt.INK, SwingConstants.CENTER), 147, row, 74, 9);
-            var action = button("잠김", "reward-" + reward.name(), true, null);
+            var action = button("잠김", "reward-" + reward.name(), MvpPaperButton.Icon.NONE);
             action.setFont(RoomMenuArt.FONT.deriveFont(8f));
             action.addActionListener(event -> session.changeCostume(reward));
             goalActions[goal.ordinal()] = action;
             page.place(action, 147, row + 8, 31, 10);
-            var preview = button("미리보기", "preview-" + reward.name(), false, null);
+            var preview = button("미리보기", "preview-" + reward.name(), MvpPaperButton.Icon.NONE);
             preview.setFont(RoomMenuArt.FONT.deriveFont(8f));
             preview.getAccessibleContext().setAccessibleName(reward.label + " 미리보기");
             preview.addActionListener(event -> {
@@ -451,7 +451,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(settingsSound, 79, 128, 134, 17);
         editName.addActionListener(event -> openNickname());
         page.place(editName, 79, 185, 134, 17);
-        var hitboxButton = button("", "toggleHitboxes", false, null);
+        var hitboxButton = button("", "toggleHitboxes", MvpPaperButton.Icon.BOX);
         hitboxButton.setToolTipText("플레이어와 몬스터의 피격 반경을 둘러싼 사각형을 표시합니다.");
         hitboxButton.addActionListener(event -> {
             hitboxes.toggle();
@@ -461,9 +461,9 @@ public final class RoomClientPanel extends JPanel {
         page.place(hitboxButton, 79, 147, 134, 17);
         page.place(achievementsTab, 79, 166, 134, 17);
         page.place(settingsDisconnect, 79, 204, 134, 17);
-        var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
+        var back = button("뒤로", "settingsBack", MvpPaperButton.Icon.BACK);
         back.addActionListener(event -> showPage(Page.HOME));
-        page.place(back, 79, 223, 96, 17);
+        page.place(back, 79, 223, 134, 17);
         return page;
     }
 
@@ -474,7 +474,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.MenuButton audioButton(String name, Page origin) {
-        var button = button("소리", name, false, null);
+        var button = button("소리", name, MvpPaperButton.Icon.SOUND);
         button.addActionListener(event -> { audioReturn = origin; showPage(Page.AUDIO); });
         return button;
     }
@@ -485,7 +485,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(title("소리"), 76, 115, 140, 19);
         musicVolume.place(page, 150);
         effectVolume.place(page, 178);
-        var back = button("뒤로", "audioBack", false, RoomMenuArt.Button.SETTINGS_BACK);
+        var back = button("뒤로", "audioBack", MvpPaperButton.Icon.BACK);
         back.addActionListener(event -> showPage(audioReturn));
         page.place(back, 79, 215, 96, 20);
         return page;
@@ -499,7 +499,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(fieldLabel("비밀번호", passwordField), 79, 168, 134, 13);
         page.place(passwordField, 79, 182, 134, 17);
         page.place(loginButton, 79, 202, 134, 20);
-        var authSettings = button("설정", "authSettings", false, RoomMenuArt.Button.AUTH_SETTINGS);
+        var authSettings = button("설정", "authSettings", MvpPaperButton.Icon.SETTINGS);
         authSettings.addActionListener(event -> {
             if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
             showPage(Page.CONNECTION);
@@ -601,7 +601,7 @@ public final class RoomClientPanel extends JPanel {
         private final javax.swing.JTextArea history = new javax.swing.JTextArea();
         private final javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(history);
         private final JTextField input = field("lobbyChatInput");
-        private final RoomMenuArt.MenuButton list = button("명단", "lobbyMembers", false, null);
+        private final RoomMenuArt.MenuButton list = button("명단", "lobbyMembers", MvpPaperButton.Icon.LIST);
         private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
         private boolean showingMembers;
 
@@ -712,7 +712,7 @@ public final class RoomClientPanel extends JPanel {
     }
 
     private RoomMenuArt.MenuButton backButton(String name, Page signedInPage) {
-        var button = button("뒤로", name, false, RoomMenuArt.Button.BACK);
+        var button = button("뒤로", name, MvpPaperButton.Icon.BACK);
         button.addActionListener(event -> {
             if (current.stage() == RoomClientSession.Stage.CONNECTING) { disconnect(); }
             showPage(current.stage() == RoomClientSession.Stage.ROOMS ? signedInPage : Page.AUTH);
@@ -1088,7 +1088,6 @@ public final class RoomClientPanel extends JPanel {
         teamSlot.setMember(teammate, teammate == null ? null : prepared.get(teammate.playerId()), view.wardrobe());
         boolean ready = self != null && self.ready();
         readyButton.setText(ready ? "준비 취소" : "준비");
-        readyButton.setArt(ready ? RoomMenuArt.Button.CANCEL_READY : RoomMenuArt.Button.READY);
         boolean rosterReady = !view.wardrobe() || teammate != null && lobby.members().stream()
                 .allMatch(member -> view.outfits().containsKey(member.playerId()));
         readyButton.setEnabled(!view.busy() && roomFrames.isDone() && rosterReady && lobby != null && lobby.phase() == LobbySnapshot.Phase.WAITING);
@@ -1315,8 +1314,8 @@ public final class RoomClientPanel extends JPanel {
         return room.members() < 2 && room.phase() == LobbySnapshot.Phase.WAITING;
     }
 
-    private RoomMenuArt.MenuButton button(String text, String name, boolean primary, RoomMenuArt.Button art) {
-        var button = new RoomMenuArt.MenuButton(text, name, primary, art);
+    private RoomMenuArt.MenuButton button(String text, String name, MvpPaperButton.Icon art) {
+        var button = new RoomMenuArt.MenuButton(text, name, art);
         button.addActionListener(event -> audio.play(MvpSound.MENU));
         return button;
     }
@@ -1428,8 +1427,8 @@ public final class RoomClientPanel extends JPanel {
             caption = label(text, 10, RoomMenuArt.INK, SwingConstants.LEFT);
             value = label("", 10, RoomMenuArt.INK, SwingConstants.CENTER);
             value.setName(id + "Value");
-            less = button("<", id + "Less", false, null);
-            more = button(">", id + "More", false, null);
+            less = button("<", id + "Less", MvpPaperButton.Icon.NONE);
+            more = button(">", id + "More", MvpPaperButton.Icon.NONE);
             less.getAccessibleContext().setAccessibleName(text + " 줄이기");
             more.getAccessibleContext().setAccessibleName(text + " 키우기");
             less.addActionListener(event -> change(-10));
@@ -1484,8 +1483,8 @@ public final class RoomClientPanel extends JPanel {
         CostumeRow(String name, String id) {
             title = label(name, 10, RoomMenuArt.INK, SwingConstants.LEFT);
             option.setName(id + "Option");
-            previous = button("<", id + "Previous", false, null);
-            next = button(">", id + "Next", false, null);
+            previous = button("<", id + "Previous", MvpPaperButton.Icon.NONE);
+            next = button(">", id + "Next", MvpPaperButton.Icon.NONE);
             previous.getAccessibleContext().setAccessibleName("이전 " + name);
             next.getAccessibleContext().setAccessibleName("다음 " + name);
         }
