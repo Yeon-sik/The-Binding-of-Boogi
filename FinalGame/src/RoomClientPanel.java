@@ -171,8 +171,8 @@ public final class RoomClientPanel extends JPanel {
         effectVolume = new VolumeRow(ClientVolume.Channel.EFFECTS, "effects", "효과음");
         this.fingerprint = fingerprint == null ? "" : fingerprint.strip();
         this.gameScreen = gameScreen;
-        selfSlot = new MemberSlot("나", "selfSlot", gameScreen);
-        teamSlot = new MemberSlot("팀원", "teamSlot", gameScreen);
+        selfSlot = new MemberSlot("selfSlot", gameScreen);
+        teamSlot = new MemberSlot("teamSlot", gameScreen);
         costumePreview = new CostumePreview(gameScreen, "costumePreview", this::menuLamp);
         rewardPreview = new CostumePreview(gameScreen, "rewardPreview", this::menuLamp);
         session = new RoomClientSession(version, this::render, this::showRoomChat, signal -> {
@@ -603,6 +603,7 @@ public final class RoomClientPanel extends JPanel {
         private final JTextField input = field("lobbyChatInput");
         private final RoomMenuArt.MenuButton list = button("명단", "lobbyMembers", MvpPaperButton.Icon.LIST);
         private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
+        private final LobbyRoster roster = new LobbyRoster();
         private boolean showingMembers;
 
         LobbyChat() {
@@ -623,7 +624,7 @@ public final class RoomClientPanel extends JPanel {
                 if (showingMembers) { hideMembers(); }
                 else { session.sendChat("/list"); }
             });
-            add(channel); add(scroll); add(input); add(list);
+            add(channel); add(scroll); add(roster); add(input); add(list);
         }
 
         void append(String line) {
@@ -637,13 +638,57 @@ public final class RoomClientPanel extends JPanel {
             setVisible(true);
             showingMembers = true;
             list.setText("대화");
-            history.setText(members.stream().map(row -> row.seat() + "  " + row.nickname() + row.tag()
-                    + "  ·  클리어 " + row.clears() + "회").collect(java.util.stream.Collectors.joining("\n")));
-            history.setCaretPosition(0);
+            scroll.setVisible(false);
+            roster.rows = List.copyOf(members);
+            roster.getAccessibleContext().setAccessibleDescription(members.toString());
+            roster.setVisible(true);
+            roster.repaint();
+        }
+
+        private final class LobbyRoster extends JPanel {
+            private static final long serialVersionUID = 1L;
+            private transient List<GameScreen.Member> rows = List.of();
+
+            LobbyRoster() {
+                setName("lobbyRoster");
+                setVisible(false);
+                setOpaque(false);
+                setToolTipText("상대를 클릭하면 귓속말을 보낼 수 있어요");
+                setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+                addMouseListener(new MouseAdapter() {
+                    @Override public void mouseClicked(MouseEvent event) {
+                        int index = event.getY() / rowHeight() - 1;
+                        if (index < 0 || index >= rows.size()) { return; }
+                        var member = rows.get(index);
+                        if (member.seat().equals(self())) { return; }
+                        hideMembers();
+                        input.setText("/w " + member.tag() + " ");
+                        input.requestFocusInWindow();
+                    }
+                });
+            }
+
+            private int rowHeight() { return Math.max(1, getHeight() / 7); }
+            private String self() {
+                if (current == null) { return ""; }
+                return current.spectator() ? current.spectatorId() : current.selfPlayerId();
+            }
+
+            @Override protected void paintComponent(Graphics graphics) {
+                Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
+                try {
+                    g.setFont(RoomMenuArt.FONT.deriveFont(Math.max(1f, Math.min(getWidth() / 31f, rowHeight() * 0.68f))));
+                    MvpMemberTable.paint(g, rows, self(), 0, 0, getWidth(), rowHeight());
+                } finally { g.dispose(); }
+            }
         }
 
         void hideMembers() {
             showingMembers = false;
+            roster.setVisible(false);
+            roster.rows = List.of();
+            roster.getAccessibleContext().setAccessibleDescription(null);
+            scroll.setVisible(true);
             list.setText("명단");
             history.setText(String.join("\n", lines));
             history.setCaretPosition(history.getDocument().getLength());
@@ -658,12 +703,13 @@ public final class RoomClientPanel extends JPanel {
         }
 
         @Override public void doLayout() {
-            int w = getWidth(), h = getHeight(), unit = Math.max(1, h / 14);
+            int w = getWidth(), h = getHeight(), unit = Math.max(1, h / 16);
             var font = RoomMenuArt.FONT.deriveFont((float) unit);
             for (var component : List.of(channel, history, input, list)) { component.setFont(font); }
             channel.setBounds(unit, unit / 2, w / 2, 2 * unit);
             list.setBounds(w - 6 * unit, unit / 2, 5 * unit, 2 * unit);
             scroll.setBounds(unit, 3 * unit, w - 2 * unit, h - 6 * unit);
+            roster.setBounds(scroll.getBounds());
             input.setBounds(unit, h - 5 * unit / 2, w - 2 * unit, 2 * unit);
         }
     }
@@ -672,7 +718,7 @@ public final class RoomClientPanel extends JPanel {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
         placeVersion(page, "lobbyVersion");
         page.place(lobbyChatButton, 177, 115, 39, 17);
-        page.place(lobbyChat, 264, 109, 270, 139);
+        page.place(lobbyChat, 264, 101, 280, 164);
         lobbyChatButton.addActionListener(event -> {
             lobbyChatButton.setText("대화");
             lobbyChat.setVisible(!lobbyChat.isVisible());
@@ -680,8 +726,8 @@ public final class RoomClientPanel extends JPanel {
         });
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
-        page.place(selfSlot, 76, 149, 67, 66);
-        page.place(teamSlot, 149, 149, 67, 66);
+        page.place(selfSlot, 76, 149, 140, 32);
+        page.place(teamSlot, 76, 183, 140, 32);
         page.place(gameStatus, 76, 215, 140, 12);
         page.place(leaveButton, 76, 227, 52, 20);
         page.place(readyButton, 134, 227, 82, 20);
@@ -1082,8 +1128,8 @@ public final class RoomClientPanel extends JPanel {
         }
         var prepared = roomFrames.isDone() ? view.outfits() : java.util.Map.<String, PlayerOutfit>of();
         PlayerOutfit equipped = view.costumes() == null ? null : view.costumes().equipped().withMark(session.honors().mark());
-        selfSlot.setTitle(self == null ? "나" : view.names().getOrDefault(self.playerId(), "나") + " (나)");
-        teamSlot.setTitle(teammate == null ? "팀원" : view.names().getOrDefault(teammate.playerId(), "팀원"));
+        selfSlot.setIdentity(session, self, "나");
+        teamSlot.setIdentity(session, teammate, "팀원");
         selfSlot.setMember(self, self == null ? null : prepared.getOrDefault(self.playerId(), equipped), view.wardrobe());
         teamSlot.setMember(teammate, teammate == null ? null : prepared.get(teammate.playerId()), view.wardrobe());
         boolean ready = self != null && self.ready();
@@ -1116,7 +1162,7 @@ public final class RoomClientPanel extends JPanel {
         MemberSlot[] slots = {selfSlot, teamSlot};
         for (int i = 0; i < slots.length; i++) {
             LobbySnapshot.Member member = i < members.size() ? members.get(i) : null;
-            slots[i].setTitle(member == null ? "빈 자리" : view.names().getOrDefault(member.playerId(), "참가자"));
+            slots[i].setIdentity(session, member, "참가자");
             slots[i].setMember(member, member == null ? null : prepared.get(member.playerId()), view.wardrobe());
         }
         readyButton.setVisible(false);
@@ -1501,29 +1547,37 @@ public final class RoomClientPanel extends JPanel {
 
     private static final class MemberSlot extends JPanel {
         private static final long serialVersionUID = 1L;
-        private final JLabel memberLabel;
-        private final JLabel readyLabel = label("", 11, RoomMenuArt.MUTED, SwingConstants.CENTER);
         private final transient GameScreen screen;
         private transient PlayerOutfit outfit;
         private String playerId;
+        private String nickname = "빈 자리";
+        private String detail = "";
         private boolean waitingForOutfit;
         private int state = 2;
 
-        MemberSlot(String title, String name, GameScreen screen) {
+        MemberSlot(String name, GameScreen screen) {
             super(null);
             this.screen = screen;
             setName(name);
             setOpaque(false);
-            memberLabel = label(title, 13, RoomMenuArt.INK, SwingConstants.CENTER);
-            add(memberLabel);
-            add(readyLabel);
         }
 
-        void setTitle(String title) {
-            if (!title.equals(memberLabel.getText())) { memberLabel.setText(title); revalidate(); }
+        void setIdentity(RoomClientSession session, LobbySnapshot.Member member, String role) {
+            if (member == null) {
+                nickname = "빈 자리";
+                detail = "";
+                setToolTipText(null);
+                return;
+            }
+            String seat = member.playerId();
+            nickname = session.nickname(seat);
+            String title = session.title(seat);
+            detail = title.isEmpty() ? role : role + " · " + title;
+            setToolTipText(detail + "   " + nickname + session.tag(seat));
         }
 
         void setMember(LobbySnapshot.Member member, PlayerOutfit preparedOutfit, boolean supportsOutfits) {
+            if (member == null) { setToolTipText(null); }
             state = member == null ? 2 : member.ready() ? 1 : 0;
             String nextPlayer = member == null ? null : member.playerId();
             waitingForOutfit = supportsOutfits && nextPlayer != null && preparedOutfit == null;
@@ -1531,33 +1585,36 @@ public final class RoomClientPanel extends JPanel {
                 outfit = nextPlayer != null && !supportsOutfits && preparedOutfit == null ? PlayerOutfit.DEFAULT : preparedOutfit;
             }
             playerId = nextPlayer;
-            readyLabel.setText(switch (state) { case 0 -> "준비 전"; case 1 -> "준비 완료"; default -> "빈 자리"; });
-            readyLabel.setForeground(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
-            setToolTipText(memberLabel.getText());
+            String caption = member == null ? "빈 자리" : getToolTipText() + "   " + readyText();
+            getAccessibleContext().setAccessibleName(caption);
             repaint();
         }
 
-        @Override public void doLayout() {
-            float scale = getHeight() / 66f;
-            memberLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(13 * scale))));
-            int width = memberLabel.getFontMetrics(memberLabel.getFont()).stringWidth(memberLabel.getText());
-            if (width > getWidth() && getWidth() > 0) {
-                memberLabel.setFont(memberLabel.getFont().deriveFont(memberLabel.getFont().getSize2D() * getWidth() / width));
-            }
-            readyLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(11 * scale))));
-            memberLabel.setBounds(0, Math.round(2 * scale), getWidth(), Math.round(15 * scale));
-            readyLabel.setBounds(0, Math.round(51 * scale), getWidth(), Math.round(13 * scale));
-        }
+        private String readyText() { return state == 1 ? "준비 완료" : "준비 전"; }
 
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = RoomMenuArt.pixelGraphics(graphics);
             try {
-                RoomMenuArt.playerSlot(g, state, getWidth(), getHeight(), screen == null && !waitingForOutfit);
+                int w = getWidth(), h = getHeight();
+                if (w <= 0 || h <= 0) { return; }
+                float scale = h / 32f;
+                RoomMenuArt.playerSlot(g, state, w, h, screen == null && !waitingForOutfit);
                 if (screen != null && outfit != null) {
-                    screen.paintOutfitPreview(g, outfit, false, getWidth() / 2, getHeight() * 50 / 66, getHeight() / 120.0);
+                    screen.paintOutfitPreview(g, outfit, false, h/2, h*29/32, h/79.0);
                 }
-            }
-            finally { g.dispose(); }
+                int x = h + Math.round(2*scale), end = w - Math.round(5*scale);
+                g.setColor(RoomMenuArt.INK);
+                g.setFont(RoomMenuArt.FONT.deriveFont(12*scale));
+                MvpNameText.draw(g, state == 2 ? "빈 자리" : nickname, x, Math.round((state == 2 ? 20 : 14)*scale), end-x);
+                if (state != 2) {
+                    g.setFont(RoomMenuArt.FONT.deriveFont(9*scale));
+                    int statusX = end - g.getFontMetrics().stringWidth(readyText());
+                    g.setColor(RoomMenuArt.MUTED);
+                    MvpNameText.draw(g, detail, x, Math.round(26*scale), statusX-x-Math.round(3*scale));
+                    g.setColor(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
+                    g.drawString(readyText(), statusX, Math.round(26*scale));
+                }
+            } finally { g.dispose(); }
         }
     }
 

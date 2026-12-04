@@ -36,6 +36,7 @@ import javax.swing.SwingUtilities;
 
 /** 실제 TLS 전송과 Swing 컨트롤을 함께 검사한다. */
 public final class RoomClientAcceptanceTest {
+    private static final String LONG_NAME = "가나다라마바사아자차카타";
     private RoomClientAcceptanceTest() { }
 
     public static void main(String[] args) throws Exception {
@@ -48,6 +49,7 @@ public final class RoomClientAcceptanceTest {
         costumeEntranceTiming();
         lampFlicker();
         cancelledButtonPress();
+        fullRoster(output);
         try (Fixture fixture = new Fixture(output);
                 UiClient a = new UiClient(fixture, "A", true);
                 UiClient b = new UiClient(fixture, "B", false);
@@ -128,10 +130,10 @@ public final class RoomClientAcceptanceTest {
                         check(edt(() -> !button(b, "shop").getParent().isVisible()),
                                 "the main menu stays hidden until it can render with the wardrobe button");
                     } finally { gate.release().countDown(); }
-                    b.firstName();
+                    b.firstName(LONG_NAME);
                     await("wardrobe and main menu appear together", () -> edt(() ->
                             button(b, "shop").getParent().isVisible() && button(b, "shop").isVisible() && button(b, "shop").isEnabled()));
-                } else { client.authenticate(false, account, "test-password-123"); client.firstName(); }
+                } else { client.authenticate(false, account, "test-password-123"); client.firstName(client == c ? "WWWWWWWWWWWW" : LONG_NAME); }
                 await("v8 login", () -> browser(client));
                 if (client == a) {
                     a.click("codex");
@@ -315,7 +317,19 @@ public final class RoomClientAcceptanceTest {
             a.click("lobbyMembers");
             await("lobby list includes both seats", () -> edt(() -> button(a, "lobbyMembers").getText().equals("대화")));
             capture(a, output.resolve("lobby-members.png"));
-            a.click("lobbyMembers");
+            edt(() -> {
+                var slot = (javax.swing.JComponent) find(a.panel, "teamSlot");
+                String tag = b.view().profile().tag();
+                check(slot.getToolTipText().contains(LONG_NAME + tag), "full nickname and tag on teammate card");
+                Component panel = find(a.panel, "lobbyRoster");
+                check(panel.getAccessibleContext().getAccessibleDescription().contains(LONG_NAME), "full name in roster");
+                panel.dispatchEvent(new MouseEvent(panel, MouseEvent.MOUSE_CLICKED, 0, 0, 40,
+                        panel.getHeight() * 5 / 14, 1, false));
+                var input = (JTextField) find(a.panel, "lobbyChatInput");
+                check(input.getText().equals("/w " + tag + " "), "lobby selects the exact duplicate by tag");
+                input.setText("");
+                return null;
+            });
             a.click("lobbyChat");
             capture(b, output.resolve("wardrobe-room-lobby.png"));
             a.click("ready");
@@ -501,6 +515,35 @@ public final class RoomClientAcceptanceTest {
         return false;
     }
 
+    private static void fullRoster(Path output) throws Exception {
+        var images = new BufferedImage[2];
+        for (int variant = 0; variant < images.length; variant++) {
+            var rows = new java.util.ArrayList<GameScreen.Member>();
+            String name = variant == 0 ? LONG_NAME : LONG_NAME.substring(0, 11) + "하";
+            for (int i = 0; i < 6; i++) {
+                rows.add(new GameScreen.Member(i < 2 ? "P" + (i + 1) : "S" + (i - 1), name, "#ABCDEFG" + i, i));
+            }
+            images[variant] = new BufferedImage(394, 161, BufferedImage.TYPE_INT_RGB);
+            var g = images[variant].createGraphics();
+            try {
+                g.setFont(RoomMenuArt.FONT.deriveFont(16f));
+                MvpMemberTable.paint(g, rows, "S4", 0, 0, 394, 23);
+            } finally { g.dispose(); }
+        }
+        for (int row = 1; row <= 6; row++) {
+            boolean changed = false;
+            for (int y = row * 23; y < (row + 1) * 23; y++) {
+                for (int x = 0; x < 394; x++) {
+                    if (images[0].getRGB(x, y) == images[1].getRGB(x, y)) { continue; }
+                    check(x >= 62 && x < 220, "last letter stays in the nickname column");
+                    changed = true;
+                }
+            }
+            check(changed, "last letter visible in roster row " + row);
+        }
+        ImageIO.write(images[0], "png", output.resolve("full-roster.png").toFile());
+    }
+
     private static void cancelledButtonPress() throws Exception {
         edt(() -> {
             var sheet = RoomMenuAssets.image("ui/concepts/buttons-v1/icon-motion/button-base-sheet.png");
@@ -557,12 +600,12 @@ public final class RoomClientAcceptanceTest {
         edt(() -> {
             Graphics2D g = sprite.createGraphics();
             g.setRenderingHint(java.awt.RenderingHints.KEY_INTERPOLATION, java.awt.RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            try { new MvpGameScreen().paintOutfitPreview(g, PlayerOutfit.DEFAULT, false, w / 2, h * 50 / 66, h / 120.0); }
+            try { new MvpGameScreen().paintOutfitPreview(g, PlayerOutfit.DEFAULT, false, h / 2, h * 29 / 32, h / 79.0); }
             finally { g.dispose(); }
             return null;
         });
         int pixels = 0;
-        for (int y = h * 17 / 66; y < h * 50 / 66; y++) {
+        for (int y = 0; y < h; y++) {
             for (int x = 0; x < w; x++) {
                 int color = sprite.getRGB(x, y);
                 if ((color >>> 24) != 255) { continue; }
@@ -1215,10 +1258,11 @@ public final class RoomClientAcceptanceTest {
         private void authenticate(boolean signup, String username, String password) throws Exception {
             set("username", username); set("password", password); click(signup ? "signup" : "login");
         }
-        private void firstName() throws Exception {
+        private void firstName() throws Exception { firstName("상상부기"); }
+        private void firstName(String name) throws Exception {
             await("nickname required", () -> view().stage() == RoomClientSession.Stage.NICKNAME && !view().busy());
             check(view().profile().nickname() == null, "no initial nickname");
-            set("nickname", "상상부기");
+            set("nickname", name);
             click("saveNickname");
         }
         private void checkAuthError(String title, String detail) throws Exception {

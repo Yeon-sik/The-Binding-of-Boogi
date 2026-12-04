@@ -19,7 +19,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 public class GameClient implements AutoCloseable { // 서버 연결과 송수신을 관리하는 클라이언트
-    static final String APP_VERSION = "0.8.0";
+    static final String APP_VERSION = "0.8.1";
     private static final long PING_SAMPLE_MAX_AGE = TimeUnit.SECONDS.toNanos(15);
 
     private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호

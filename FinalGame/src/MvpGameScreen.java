@@ -53,13 +53,13 @@ public final class MvpGameScreen implements GameScreen {
     private final JPanel roomActions = new JPanel(new FlowLayout(FlowLayout.RIGHT, 8, 0));
     private final java.util.Map<JComponent, Dimension> roomActionSizes = new java.util.IdentityHashMap<>();
     private final Arena canvas = new Arena();
-    private final JLabel selfLabel = label("selfLabel", "내 플레이어 —");
+    private final JLabel selfLabel = new MvpNameText.Label("selfLabel", "내 플레이어 —");
     private final JLabel pingLabel = label("pingLabel", "");
     private final JLabel stageLabel = label("stageLabel", "STAGE —");
     private final JLabel matchGoldLabel = label("matchGoldLabel", "경기 골드 0");
     private final JLabel potionLabel = label("potionLabel", "포션 0");
     private final JLabel healthLabel = new ShellLabel("healthLabel");
-    private final JLabel partnerLabel = label("partnerLabel", "동료 대기 중");
+    private final JLabel partnerLabel = new MvpNameText.Label("partnerLabel", "동료 대기 중");
     private final JLabel partnerHealth = new ShellLabel("partnerHealth");
     private final PlayerHud localHud = new PlayerHud(true);
     private final PlayerHud partnerHud = new PlayerHud(false);
@@ -1057,19 +1057,7 @@ public final class MvpGameScreen implements GameScreen {
                 g.setColor(new Color(179, 142, 100)); g.drawRect(2, 2, 409, height - 5);
                 g.setFont(sprites.font(14)); g.drawString("방 명단  " + rows.size() + "명", 15, 24);
                 g.setFont(sprites.font(11)); g.drawString("Esc  닫기", 341, 23);
-                g.setColor(MUTED);
-                g.drawString("자리", 16, 47); g.drawString("닉네임", 86, 47);
-                g.drawString("고유 태그", 236, 47); g.drawString("스테이지 클리어", 313, 47);
-                for (int i = 0; i < rows.size(); i++) {
-                    Member row = rows.get(i);
-                    int y = 57 + 23 * i;
-                    g.setColor(new Color(46, 39, 47)); g.fillRect(10, y, 394, 21);
-                    g.setColor(row.seat().equals(self) ? new Color(158, 204, 178) : LIGHT);
-                    g.drawString(row.seat() + (row.seat().startsWith("S") ? " 관전" : " 참가"), 16, y + 15);
-                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), row.nickname(), 145), 86, y + 15);
-                    g.drawString(row.tag(), 236, y + 15);
-                    g.drawString(row.clears() + "회", 341, y + 15);
-                }
+                MvpMemberTable.paint(g, rows, self, 10, 34, 394, 23);
                 g.setColor(MUTED); g.drawString("상대를 클릭하면 귓속말을 보낼 수 있어요", 15, height - 14);
             } finally { g.dispose(); }
         }
@@ -1142,9 +1130,8 @@ public final class MvpGameScreen implements GameScreen {
                     String message = line.text();
                     g.setColor(line.whisper() ? new Color(216, 169, 255)
                             : line.mine() ? new Color(158, 204, 178) : new Color(225, 181, 121));
-                    String caption = MvpArenaRenderer.fitChatLine(g.getFontMetrics(), sender, 120);
-                    g.drawString(caption, 14, y);
-                    int left = 21 + g.getFontMetrics().stringWidth(caption);
+                    int captionWidth = MvpNameText.draw(g, sender, 14, y, 171);
+                    int left = 21 + captionWidth;
                     g.setColor(LIGHT);
                     g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), message, (open ? 302 : 279) - left), left, y);
                 }
@@ -1359,7 +1346,12 @@ public final class MvpGameScreen implements GameScreen {
                 var view = arenaView(room, getWidth(), getHeight());
                 if (view.scale() <= 0) { return; }
                 g.transform(view.roomToScreen());
-                renderer.paint(g, world, self, now, dungeon);
+                // 왼쪽 체력창 끝을 필드 좌표로 변환해 이름이 그 뒤로 가려지지 않게 한다.
+                int hudRight = (int) Math.ceil((partnerHud.getX() + partnerHud.getWidth() + 4
+                        - view.roomToScreen().getTranslateX()) / view.scale());
+                int hudBottom = (int) Math.ceil((partnerHud.getY() + partnerHud.getHeight() + 4
+                        - view.roomToScreen().getTranslateY()) / view.scale());
+                renderer.paint(g, world, self, now, dungeon, hudRight, hudBottom);
                 if (world != null && world.phase() == GameSnapshot.Phase.RUNNING && !mapExpanded() && !roomCaption.isEmpty()) {
                     g.setFont(sprites.font(12));
                     var metrics = g.getFontMetrics();
