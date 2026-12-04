@@ -124,6 +124,20 @@ public final class RoomClientAcceptanceTest {
                             button(b, "shop").getParent().isVisible() && button(b, "shop").isVisible() && button(b, "shop").isEnabled()));
                 } else { client.authenticate(false, account, "test-password-123"); client.firstName(); }
                 await("v8 login", () -> browser(client));
+                if (client == a) {
+                    a.click("codex");
+                    await("open codex", () -> edt(() -> find(a.panel, "codexBook").isShowing()
+                            || find(a.panel, "codexBook").isVisible()));
+                    capture(a, output.resolve("codex-monsters.png"));
+                    edt(() -> {
+                        var panel = (JComponent) find(a.panel, "codexBook");
+                        var key = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_PAGE_DOWN, 0);
+                        panel.getActionForKeyStroke(key).actionPerformed(new java.awt.event.ActionEvent(panel, 0, ""));
+                        return null;
+                    });
+                    capture(a, output.resolve("codex-bosses.png"));
+                    a.click("codexBack");
+                }
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
                     checkButtonHighlight(componentImage(b, "shop"), 0xffeed2ac);
@@ -1241,6 +1255,9 @@ public final class RoomClientAcceptanceTest {
     }
 
     private static final class ShopTestStore implements MatchStore {
+        @Override public Codex codex(String account) {
+            return new Codex(Map.of("cat", new Codex.Count(7,0), "vscode", new Codex.Count(3,1)));
+        }
         private final java.util.Map<String, Wardrobe> wardrobes = new java.util.HashMap<>();
         private final AtomicReference<WardrobeGate> delayWardrobe = new AtomicReference<>();
         private String firstAccount;

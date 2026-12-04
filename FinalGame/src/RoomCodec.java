@@ -25,7 +25,7 @@ final class RoomCodec {
     private static final java.util.regex.Pattern SPECTATOR = java.util.regex.Pattern.compile("S[1-9][0-9]{0,8}");
 
     sealed interface Request permits Members, Whisper, Profile, Rename, Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
-            SubscribeChat, Chat, Shop, SelectStyle, Achievements, Resume, Reconnect, SubscribeTeam, Signal, Spectate {
+            SubscribeChat, Chat, Shop, SelectStyle, Book, Achievements, Resume, Reconnect, SubscribeTeam, Signal, Spectate {
         long id();
     }
 
@@ -42,6 +42,7 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
+    record Book(long id) implements Request { }
     record Achievements(long id, boolean team) implements Request { }
     enum WardrobeFormat {
         LEGACY, STYLES, SHELLS;
@@ -99,6 +100,7 @@ final class RoomCodec {
                 requireLength(f, 5);
                 yield new Whisper(id, ContractIds.room(f[2]), whisperTarget(f[3]), decodeChat(f[4]));
             }
+            case "CODEX" -> { requireLength(f, 2); yield new Book(id); }
             case "PROFILE", "PROFILE_V2" -> { requireLength(f, 2); yield new Profile(id, f[0].equals("PROFILE_V2")); }
             case "RENAME" -> { requireLength(f, 3); yield new Rename(id, text(f[2])); }
             case "SHOP_VIEW", "BUY_CROWN" -> {

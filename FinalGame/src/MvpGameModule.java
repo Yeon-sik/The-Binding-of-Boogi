@@ -53,6 +53,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private final MvpRoomGrid.Size roomSize;
         private final long matchSeed;
         private final Map<String, List<GameSnapshot.ItemOffer>> itemOffers = new LinkedHashMap<>();
+        private final Set<String> flawless = new HashSet<>();
+        private final List<RewardGrant> bossRewards = new ArrayList<>();
         private final Set<String> pendingRevives = new HashSet<>();
         private long itemCounter;
         private List<MvpDungeonMap.Room> rooms = List.of();
@@ -64,6 +66,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private long monsterCounter;
         private long bulletCounter;
         private boolean goldCollected;
+        private boolean bossStarted;
 
         private State(MatchSetup setup, List<MvpGameRules.Stage> stages, Mode mode) {
             this.stages = stages;
@@ -266,6 +269,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         Fighter fighter = state.fighters.get(actor.playerId());
         if (fighter == null) { return StepResult.rejected(state, GameError.NOT_MEMBER); }
         fighter.away = away;
+        if (away) { state.flawless.remove(fighter.id); }
         // 끊기기 직전의 이동·발사 입력이 유예 중에 남아 캐릭터를 움직이지 않게 한다.
         fighter.stopMovement();
         fighter.pendingShot = null;
@@ -309,7 +313,9 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 clearStage(state, nextTick, events);
             }
         }
-        return StepResult.accepted(state, events);
+        var result = new StepResult<>(state, events, null, state.bossRewards);
+        state.bossRewards.clear();
+        return result;
     }
 
     @Override
@@ -437,6 +443,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         state.nextStageTick = 0;
         state.goldCollected = false;
         state.itemOffers.clear();
+        state.flawless.clear();
+        state.bossStarted = false;
         clearControls(state);
         int slot = 0;
         for (Fighter fighter : state.fighters.values()) {
@@ -571,6 +579,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         }
         if (room.kind() == DungeonLayout.Kind.BOSS) {
             var spawn = room.template().monsterSpawns().getFirst();
+            // 부활로 같은 방을 다시 만들 때는 이미 받은 피해를 지우지 않는다.
+            if (!state.bossStarted) {
+                state.bossStarted = true;
+                state.fighters.values().stream().filter(Fighter::targetable).forEach(f -> state.flawless.add(f.id));
+            }
             boolean claude = state.mode == Mode.CLAUDE_PRACTICE || state.stageId == 2;
             spawnMonster(state, claude ? MvpClaudeBossAttack.KIND_ID : MvpVscodeBossAttack.KIND_ID,
                     spawn.centerX(), spawn.centerY(), MvpVscodeBossAttack.WALK_SPEED, events);
@@ -740,6 +753,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             hit.hp = Math.max(0, hit.hp - bullet.damage);
             if (hit.claudeAttack != null) { hit.claudeAttack.startSecondPhase(state.tick, hit.hp); }
             if (hit.hp == 0) {
+                if (hit.bossAttack != null || hit.claudeAttack != null) {
+                    for (String player : state.flawless.stream().sorted().toList()) {
+                        state.bossRewards.add(new RewardGrant("clean-" + hit.id + "-" + player, player, 0,
+                                Map.of("flawless-" + hit.kind, 1L)));
+                    }
+                }
                 state.monsters.remove(hit.id);
                 events.add(new GameDomainEvent.MonsterKilled(state.stageId, hit.id, bullet.owner));
             }
@@ -962,6 +981,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             fighter.nextHurtTick = state.tick + MvpGameRules.HURT_COOLDOWN;
             return;
         }
+        state.flawless.remove(fighter.id);
         fighter.hp = Math.max(0, fighter.hp - damage);
         fighter.nextHurtTick = state.tick + MvpGameRules.HURT_COOLDOWN;
         if (fighter.hp == 0) {

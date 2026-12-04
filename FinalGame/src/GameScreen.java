@@ -16,6 +16,9 @@ public interface GameScreen {
     default boolean placeRoomAction(JComponent action) { return false; }
 
     /** 로컬 표시 설정. 전투 규칙과 서버 입력에는 영향을 주지 않는다. */
+    default java.awt.image.BufferedImage discoveryArt(String id) { return null; }
+    default void discoveryNotice(String name) { }
+
     default void showHitboxes(boolean enabled) { }
 
     /** 방 참가 직후 한 번. selfPlayerId로 자기 캐릭터를 구분한다. */

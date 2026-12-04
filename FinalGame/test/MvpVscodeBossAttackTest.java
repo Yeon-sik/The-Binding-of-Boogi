@@ -205,6 +205,10 @@ public final class MvpVscodeBossAttackTest {
         var second = startedBoss(module);
         var untouched = game(second);
         MvpDungeonTest.fight(first);
+        var clean = game(first).players().stream().filter(p -> p.hp() == p.maxHp()).map(GameSnapshot.Player::playerId).sorted().toList();
+        check(!clean.isEmpty() && first.rewards().stream().map(RewardGrant::playerId).sorted().toList().equals(clean)
+                && first.rewards().stream().allMatch(r -> r.items().equals(java.util.Map.of("flawless-vscode", 1L))),
+                "Practice has no healing, so only full-health participants earn the flawless mark: " + clean + first.rewards());
         check(game(first).monsters().isEmpty() && game(first).bullets().stream().noneMatch(GameSnapshot.Bullet::hostile)
                 && game(first).phase() == GameSnapshot.Phase.RUNNING && game(first).dungeon().clearedRooms().contains("BOSS"),
                 "Death removes attacks and hostile bullets while opening the room and stairs");

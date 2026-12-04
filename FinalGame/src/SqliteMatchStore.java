@@ -112,6 +112,7 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 """);
         execute("CREATE INDEX IF NOT EXISTS match_players_account ON match_players(account_id,match_id)");
         migrateStageClears();
+        transaction(this::migrateCodex);
         execute("CREATE VIEW IF NOT EXISTS cleared_matches AS SELECT * FROM matches WHERE outcome = 'CLEARED' AND settled = 1");
         execute("""
                 CREATE TRIGGER IF NOT EXISTS account_assets_on_signup AFTER INSERT ON accounts BEGIN
@@ -127,6 +128,67 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             if (row.next()) { return; }
         }
         execute("ALTER TABLE account_achievements ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0 CHECK(" + column + " >= 0)");
+    }
+
+    // 테이블 생성과 과거 원장 반영을 같은 트랜잭션에 넣어 중단 후 재실행해도 중복되지 않는다.
+    private void migrateCodex() throws SQLException {
+        try (var q = statement("SELECT 1 FROM sqlite_master WHERE type='table' AND name='discoveries'");
+                var rows = q.executeQuery()) {
+            if (rows.next()) { return; }
+        }
+        execute("""
+                CREATE TABLE discoveries (
+                    account_id TEXT NOT NULL REFERENCES accounts(account_id) ON DELETE CASCADE,
+                    entry_id TEXT NOT NULL, total INTEGER NOT NULL CHECK(total > 0), first_seen INTEGER NOT NULL,
+                    PRIMARY KEY(account_id,entry_id)
+                ) STRICT
+                """);
+        try (var q = statement("SELECT match_id,events,started_at FROM matches ORDER BY started_at,match_id");
+                var rows = q.executeQuery()) {
+            while (rows.next()) {
+                indexDiscoveries(rows.getString(2).lines().map(MatchLedger::decode).toList(), 0,
+                        roster(rows.getString(1)), rows.getLong(3));
+            }
+        }
+    }
+
+    private void indexDiscoveries(List<MatchLedger.Entry> events, int first, Map<String,String> roster,
+            long time) throws SQLException {
+        if (events.subList(first, events.size()).stream().noneMatch(e ->
+                e.event() instanceof GameDomainEvent.MonsterKilled || e.event() instanceof GameDomainEvent.ItemAcquired)) { return; }
+        var spawned = new java.util.HashMap<String,String>();
+        for (int i = 0; i < events.size(); i++) {
+            var event = events.get(i).event();
+            if (event instanceof GameDomainEvent.MonsterSpawned spawn) {
+                spawned.put(spawn.stageId() + ":" + spawn.entityId(), spawn.kindId());
+            } else if (i >= first && event instanceof GameDomainEvent.MonsterKilled kill) {
+                String kind = spawned.get(kill.stageId() + ":" + kill.entityId());
+                if (kind != null) {
+                    for (String account : roster.values()) { discover(account, kind, time); }
+                }
+            } else if (i >= first && event instanceof GameDomainEvent.ItemAcquired item) {
+                discover(roster.get(item.playerId()), item.itemId(), time);
+            }
+        }
+    }
+
+    private void discover(String account, String id, long time) throws SQLException {
+        update("""
+                INSERT INTO discoveries(account_id,entry_id,total,first_seen) VALUES (?,?,1,?)
+                ON CONFLICT(account_id,entry_id) DO UPDATE SET total=total+1
+                """, account, id, time);
+    }
+
+    @Override public synchronized Codex codex(String account) {
+        var entries = new TreeMap<String,Codex.Count>();
+        try (var q = statement("""
+                SELECT d.entry_id,d.total,COALESCE(i.quantity,0) FROM discoveries d
+                LEFT JOIN account_items i ON i.account_id=d.account_id AND i.item_id='flawless-' || d.entry_id
+                WHERE d.account_id=?
+                """, account); var rows = q.executeQuery()) {
+            while (rows.next()) { entries.put(rows.getString(1), new Codex.Count(rows.getLong(2), rows.getLong(3))); }
+        } catch (SQLException e) { throw storageFailure(e); }
+        return new Codex(entries);
     }
 
     private void migrateStageClears() {
@@ -194,6 +256,10 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 }
                 require(snapshot.game().tick() > previous.game().tick() || frame.equals(old.snapshot())
                         || snapshot.game().phase() == GameSnapshot.Phase.ABORTED, "Conflicting checkpoint tick");
+            }
+            if (old == null || eventFrames.length() != old.events().length()) {
+                int first = old == null ? 0 : Math.toIntExact(old.events().lines().count());
+                indexDiscoveries(events, first, roster, System.currentTimeMillis());
             }
             for (RewardGrant reward : rewards) { saveReward(snapshot, reward); }
             String outcome = snapshot.game().phase().terminal() ? snapshot.game().phase().name() : "RUNNING";

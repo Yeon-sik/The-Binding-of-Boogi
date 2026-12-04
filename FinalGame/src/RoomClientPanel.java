@@ -54,7 +54,7 @@ public final class RoomClientPanel extends JPanel {
     private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
     private static final long FADE_IN_NANOS = 850_000_000L;
 
-    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, NICKNAME, AUDIO, SHOP, ACHIEVEMENTS, GAME }
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, NICKNAME, AUDIO, SHOP, CODEX, ACHIEVEMENTS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
     private enum CostumePart { HOODIE, SHELL }
@@ -105,6 +105,10 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton readyButton = button("준비", "ready", true, RoomMenuArt.Button.READY);
     private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
     private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
+    private final RoomMenuArt.MenuButton bookButton = button("도감", "codex", false, null);
+    private final RoomMenuArt.MenuButton bookBack = backButton("codexBack", Page.HOME);
+    private final CodexPanel bookPanel;
+    private transient Codex displayedBook;
     private final RoomMenuArt.MenuButton shopButton = button("치장", "shop", false, null);
     private final transient CostumeRow hoodieRow = new CostumeRow("상의", "hoodie");
     private final transient CostumeRow shellRow = new CostumeRow("등딱지", "shell");
@@ -201,6 +205,9 @@ public final class RoomClientPanel extends JPanel {
         lobbyTitle.setName("lobbyTitle");
         gameStatus.setName("gameStatus");
 
+        bookPanel = new CodexPanel(gameScreen, bookBack);
+        content.add(bookPanel, Page.CODEX.name());
+        bookButton.addActionListener(event -> showPage(Page.CODEX));
         content.add(mainPage(), Page.HOME.name());
         content.add(connectionPage(), Page.CONNECTION.name());
         loginScene = authPage();
@@ -302,6 +309,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
         page.place(exit, 79, 213, 96, 20);
+        page.place(bookButton, 351, 265, 85, 23);
         page.place(shopButton, 446, 265, 85, 23);
         return page;
     }
@@ -749,6 +757,7 @@ public final class RoomClientPanel extends JPanel {
                 case SETTINGS -> (previousPage == Page.ACHIEVEMENTS ? achievementsTab : settingsSound).requestFocusInWindow();
                 case AUDIO -> (musicVolume.less.isEnabled() ? musicVolume.less : musicVolume.more).requestFocusInWindow();
                 case SHOP -> (hoodieRow.previous.isEnabled() ? hoodieRow.previous : shopBack).requestFocusInWindow();
+                case CODEX -> bookBack.requestFocusInWindow();
                 case ACHIEVEMENTS -> achievementsBack.requestFocusInWindow();
                 case GAME -> focusActiveGame();
             }
@@ -893,6 +902,19 @@ public final class RoomClientPanel extends JPanel {
         cancelName.setEnabled(!view.busy());
         boolean idle = !view.busy();
         MatchStore.Wardrobe costumes = view.costumes();
+        Codex nextBook = session.book();
+        bookButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && nextBook != null);
+        if (nextBook != displayedBook) {
+            if (displayedBook != null && nextBook != null && gameScreen != null && view.roomId() != null) {
+                for (var entry : Codex.BOOK) {
+                    if (!displayedBook.entries().containsKey(entry.id()) && nextBook.entries().containsKey(entry.id())) {
+                        gameScreen.discoveryNotice(entry.name());
+                    }
+                }
+            }
+            displayedBook = nextBook;
+            bookPanel.updateBook(nextBook);
+        }
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && costumes != null);
         shopButton.setEnabled(shopButton.isVisible());
         if (activePage == Page.SHOP) { renderWardrobe(view); }
@@ -985,7 +1007,7 @@ public final class RoomClientPanel extends JPanel {
             message = view.message();
         }
         boolean showAccount = switch (activePage) {
-            case HOME, SHOP, SETTINGS, AUDIO, ACHIEVEMENTS -> true;
+            case HOME, SHOP, CODEX, SETTINGS, AUDIO, ACHIEVEMENTS -> true;
             default -> false;
         };
         if (showAccount && !view.username().isEmpty()) {

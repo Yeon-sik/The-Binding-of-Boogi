@@ -20,7 +20,7 @@ final class RoomClientSession {
     private static final long RECONNECT_RETRY_NANOS = 2_000_000_000L;
 
     enum Stage { DISCONNECTED, CONNECTING, AUTH, NICKNAME, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, PROFILE_V2, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
+    private enum Action { SIGNUP, LOGIN, CODEX, PROFILE_V2, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2,
         RESUME, RECONNECT, SPECTATE, SUBSCRIBE_TEAM }
     private record Pending(long id, Action action, String argument, long started) { }
@@ -78,6 +78,8 @@ final class RoomClientSession {
     private RoomMatchReplica replica;
     private boolean chatEnabled;
     private MatchStore.Wardrobe costumes;
+    private Codex book;
+    Codex book() { return book; }
     private MatchStore.Achievements achievements;
     private boolean teamStats;
     private long matchGold;
@@ -189,6 +191,7 @@ final class RoomClientSession {
         profile = null;
         channels = false;
         costumes = null;
+        book = null;
         achievements = null;
         teamStats = false;
         wardrobe = false;
@@ -368,6 +371,7 @@ final class RoomClientSession {
         pending = new Pending(++requestId, action, argument, System.nanoTime());
         error = false;
         message = switch (action) {
+            case CODEX -> "도감을 불러오는 중…";
             case SIGNUP -> "회원가입 처리 중입니다…";
             case PROFILE_V2, PROFILE -> "닉네임 확인 중…";
             case RENAME -> "닉네임 저장 중…";
@@ -461,6 +465,11 @@ final class RoomClientSession {
                 }
                 if (!spectator && !roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
                 outfits = Map.copyOf(roster);
+                changed();
+            }
+            case "CODEX" -> {
+                RoomCodec.requireLength(fields, 2);
+                book = Codex.decode(fields[1]);
                 changed();
             }
             case "NAMES" -> {
@@ -560,6 +569,11 @@ final class RoomClientSession {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
         if (abandoned.remove(id)) { return; }
+        if (pending != null && pending.action() == Action.CODEX && (id == 0 || id == pending.id()) && !fields[2].equals("OK")) {
+            book = null;
+            begin(Action.ACHIEVEMENTS_V2, "login", "");
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.PROFILE_V2) {
             begin(Action.PROFILE, "", "");
             return;
@@ -652,8 +666,12 @@ final class RoomClientSession {
                     message = "닉네임을 변경했습니다.";
                 } else {
                     stage = Stage.ROOMS;
-                    begin(Action.ACHIEVEMENTS_V2, "login", "");
+                    begin(channels ? Action.CODEX : Action.ACHIEVEMENTS_V2, "login", "");
                 }
+            }
+            case CODEX -> {
+                book = Codex.decode(fields[3]);
+                begin(Action.ACHIEVEMENTS_V2, "login", "");
             }
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> {
                 teamStats = completed.action() == Action.ACHIEVEMENTS_V2;

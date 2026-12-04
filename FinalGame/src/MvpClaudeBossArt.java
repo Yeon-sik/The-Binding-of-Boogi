@@ -68,6 +68,8 @@ final class MvpClaudeBossArt {
 
     BufferedImage projectile() { return projectile; }
 
+    java.awt.image.BufferedImage portrait() { return hover[0][0]; }
+
     MvpSprites.BossFrame body(GameSnapshot.Monster monster, boolean moving, GameSnapshot.Facing movement, long tick, long hitAgeNanos) {
         var time = MvpClaudeBossAttack.timeline(monster.attack());
         if (time == null) { return new MvpSprites.BossFrame(hover[0][0], 132); }
