@@ -32,6 +32,13 @@ final class SqliteUserStore implements UserStore, AutoCloseable {
                         password_hash TEXT NOT NULL
                     ) STRICT
                     """);
+            var columns = new java.util.HashSet<String>();
+            try (var rows = statement.executeQuery("PRAGMA table_info(accounts)")) {
+                while (rows.next()) { columns.add(rows.getString("name")); }
+            }
+            if (!columns.contains("nickname")) { statement.execute("ALTER TABLE accounts ADD COLUMN nickname TEXT"); }
+            if (!columns.contains("tag")) { statement.execute("ALTER TABLE accounts ADD COLUMN tag TEXT"); }
+            statement.execute("CREATE UNIQUE INDEX IF NOT EXISTS accounts_tag ON accounts(tag)");
             IdentityStorage.privateFile(database);
         } catch (IOException | SQLException e) {
             try { connection.close(); } catch (SQLException cleanup) { e.addSuppressed(cleanup); }
@@ -66,6 +73,41 @@ final class SqliteUserStore implements UserStore, AutoCloseable {
             return insert.executeUpdate() == 1;
         } catch (SQLException e) {
             throw new UncheckedIOException("SQLite account write failed", new IOException(e));
+        }
+    }
+
+    @Override
+    public synchronized AccountProfile profile(String account) {
+        try (var read = connection.prepareStatement("SELECT nickname,tag FROM accounts WHERE account_id=?");
+                var assign = connection.prepareStatement("UPDATE OR IGNORE accounts SET tag=? WHERE account_id=? AND tag IS NULL")) {
+            read.setString(1, account);
+            assign.setString(2, account);
+            // 동시에 로그인하거나 난수가 겹쳐도 이미 발급된 태그를 덮어쓰지 않는다.
+            for (int attempt = 0; attempt <= 16; attempt++) {
+                try (var row = read.executeQuery()) {
+                    if (!row.next()) { throw new SQLException("Unknown account"); }
+                    if (row.getString(2) != null) { return new AccountProfile(row.getString(1), row.getString(2)); }
+                }
+                if (attempt < 16) {
+                    assign.setString(1, AccountProfile.newTag());
+                    assign.executeUpdate();
+                }
+            }
+            throw new SQLException("Could not allocate unique tag");
+        } catch (SQLException e) {
+            throw new UncheckedIOException("SQLite profile lookup failed", new IOException(e));
+        }
+    }
+
+    @Override
+    public synchronized AccountProfile rename(String account, String nickname) {
+        try (var update = connection.prepareStatement("UPDATE accounts SET nickname=? WHERE account_id=?")) {
+            update.setString(1, AccountProfile.checkedName(nickname));
+            update.setString(2, account);
+            if (update.executeUpdate() != 1) { throw new SQLException("Unknown account"); }
+            return profile(account);
+        } catch (SQLException e) {
+            throw new UncheckedIOException("SQLite nickname update failed", new IOException(e));
         }
     }
 

@@ -137,6 +137,7 @@ public final class RoomService<S> {
         if (room != null) {
             if (session.spectator) {
                 session.leaveRoom();
+                room.sendNames();
             } else if (session.ticket != null && room.runtime.suspend(session.id)) {
                 reservations.put(session.account, new Reservation(session, room, serviceTick + graceTicks));
                 session.room = null;
@@ -195,9 +196,12 @@ public final class RoomService<S> {
             return;
         }
         PlayerOutfit outfit;
-        try { outfit = matchStore.wardrobe(account).equipped(); }
+        try {
+            session.profile = auth.profile(account);
+            outfit = matchStore.wardrobe(account).equipped();
+        }
         catch (UncheckedIOException e) {
-            LOG.log(System.Logger.Level.ERROR, "Account inventory read failed", e);
+            LOG.log(System.Logger.Level.ERROR, "Account profile or inventory read failed", e);
             session.result(requestId, "INTERNAL_ERROR");
             return;
         }
@@ -259,7 +263,30 @@ public final class RoomService<S> {
 
     private void dispatch(Session session, RoomCodec.Request request) {
         if (session.account == null) { session.result(request.id(), "NOT_AUTHENTICATED"); return; }
+        if (session.profile.nickname() == null && !(request instanceof RoomCodec.Profile || request instanceof RoomCodec.Rename)) {
+            session.result(request.id(), "NICKNAME_REQUIRED");
+            return;
+        }
         switch (request) {
+            case RoomCodec.Profile profile -> {
+                session.profileAware = true;
+                session.result(profile.id(), "OK", RoomCodec.profile(session.profile));
+            }
+            case RoomCodec.Rename rename -> {
+                if (session.room != null || reservations.containsKey(session.account)) {
+                    session.result(rename.id(), "ALREADY_IN_ROOM");
+                    return;
+                }
+                try {
+                    session.profile = auth.rename(session.account, rename.nickname());
+                    session.result(rename.id(), "OK", RoomCodec.profile(session.profile));
+                } catch (IllegalArgumentException e) {
+                    session.result(rename.id(), "INVALID_NICKNAME");
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Cannot save nickname", e);
+                    session.result(rename.id(), "INTERNAL_ERROR");
+                }
+            }
             case RoomCodec.Achievements requestStats -> {
                 try {
                     MatchStore.Achievements stats = matchStore.achievements(session.account);
@@ -329,6 +356,7 @@ public final class RoomService<S> {
                 if (room == null) { return; }
                 if (session.spectator) {
                     session.leaveRoom();
+                    room.sendNames();
                     session.result(leave.id(), "OK");
                     return;
                 }
@@ -591,7 +619,20 @@ public final class RoomService<S> {
             }
         }
 
+        private void sendNames() {
+            List<String> names = new ArrayList<>();
+            sessions.values().stream().filter(peer -> peer.room == this).forEach(peer ->
+                    names.add(peer.participantId() + ":" + RoomCodec.encoded(peer.profile.nickname())));
+            reservations.values().stream().filter(away -> away.room == this).forEach(away ->
+                    names.add(away.playerId + ":" + RoomCodec.encoded(away.profile.nickname())));
+            if (names.isEmpty()) { return; }
+            String frame = "NAMES|" + id + "|" + String.join(",", names);
+            sessions.values().stream().filter(peer -> peer.room == this && peer.profileAware)
+                    .forEach(peer -> peer.connection.send(frame));
+        }
+
         private void sendOutfits() {
+            sendNames();
             List<Session> peers = sessions.values().stream().filter(peer -> peer.room == this).toList();
             List<Reservation> away = reservations.values().stream().filter(reservation -> reservation.room == this).toList();
             for (Session peer : peers) {
@@ -641,6 +682,8 @@ public final class RoomService<S> {
 
     /** 끊긴 세션이 남긴 경기 자리와, 같은 클라이언트가 이어받을 때 필요한 기능 협상 결과. */
     private final class Reservation {
+        private final AccountProfile profile;
+        private final boolean profileAware;
         private final String account;
         private final HostedRoom room;
         private final String playerId;
@@ -654,6 +697,8 @@ public final class RoomService<S> {
         private final boolean matchGoldAware;
 
         private Reservation(Session session, HostedRoom room, long deadline) {
+            profile = session.profile;
+            profileAware = session.profileAware;
             account = session.account;
             this.room = room;
             playerId = session.playerId;
@@ -668,6 +713,8 @@ public final class RoomService<S> {
         }
 
         private void restoreCapabilities(Session session) {
+            session.profile = profile;
+            session.profileAware = profileAware;
             session.shopAware = shopAware;
             session.wardrobeAware = wardrobeAware;
             session.wardrobeFormat = wardrobeFormat;
@@ -683,6 +730,8 @@ public final class RoomService<S> {
         private final ServerReceiver connection;
         private volatile boolean disconnected;
         private long lastRequest;
+        private AccountProfile profile;
+        private boolean profileAware;
         private String account;
         private String playerId;
         private String spectatorId;

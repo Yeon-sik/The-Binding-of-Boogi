@@ -31,6 +31,7 @@ public final class SettlementTest {
             throw new AssertionError("Second server acquired active database");
         }
         if (args.length == 2) { crash(work, args[1]); return; }
+        profiles(work.resolve("profiles.db"));
         persistence(work.resolve("store.db"));
         legacyRecovery(work.resolve("legacy.db"));
         achievementMigration(work.resolve("achievement-migration.db"));
@@ -39,6 +40,24 @@ public final class SettlementTest {
         startupRecovery(work.resolve("main-recovery"));
         network(work.resolve("network.db"), work.resolve("identity"));
         System.out.println("ALL SETTLEMENT TESTS PASSED");
+    }
+
+    private static void profiles(Path database) throws Exception {
+        sql(database, "CREATE TABLE accounts(account_id TEXT PRIMARY KEY,username TEXT UNIQUE,salt TEXT,password_hash TEXT) STRICT");
+        sql(database, "INSERT INTO accounts VALUES ('a','one','salt','hash'),('b','two','salt','hash')");
+        String tag;
+        try (var users = new SqliteUserStore(database)) {
+            AccountProfile first = users.profile("a");
+            tag = first.tag();
+            check(first.nickname() == null && tag.matches("#[0-9A-Z]{8}"), "legacy first login");
+            check(!users.rename("b", "부기").tag().equals(users.rename("a", "부기").tag()), "duplicate names, unique tags");
+            rejects(() -> users.rename("a", "  "));
+            check(users.rename("a", "새이름").tag().equals(tag), "stable tag on rename");
+        }
+        try (var users = new SqliteUserStore(database)) {
+            check(users.profile("a").equals(new AccountProfile("새이름", tag)), "profile survives restart");
+            check(users.find("one").orElseThrow().passwordHash().equals("hash"), "login data preserved");
+        }
     }
 
     private static void ownership(Path work) throws Exception {
@@ -402,6 +421,7 @@ public final class SettlementTest {
         private void login(String username, String expected) throws IOException {
             send(RoomCodec.credentials("LOGIN", ++request, username, "test-password"));
             result(expected);
+            if (expected.equals("OK")) { request("RENAME", "|" + RoomCodec.encoded("부기")); }
         }
         private String request(String command, String suffix) throws IOException { send(command + "|" + ++request + suffix); return result("OK"); }
         private String result(String expected) throws IOException {

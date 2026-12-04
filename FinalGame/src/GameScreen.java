@@ -40,6 +40,8 @@ public interface GameScreen {
 
     default void paintOutfitPreview(java.awt.Graphics2D g, PlayerOutfit outfit, boolean rear, int x, int feet, double scale) { }
 
+    default void showNames(java.util.Map<String, String> names) { }
+
     default void showOutfits(java.util.Map<String, PlayerOutfit> players) { }
 
     default void showMatchGold(long gold) { }

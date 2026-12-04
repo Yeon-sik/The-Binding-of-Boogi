@@ -390,6 +390,8 @@ public final class TeamFeatureTest {
             edt(() -> session.authenticate(true, username, PASSWORD));
             await("signed up", view -> !view.busy() && view.message().contains("가입했습니다"));
             edt(() -> session.authenticate(false, username, PASSWORD));
+            await("first nickname", view -> view.stage() == RoomClientSession.Stage.NICKNAME);
+            edt(() -> session.rename("부기"));
             await("signed in", view -> view.stage() == RoomClientSession.Stage.ROOMS && !view.busy() && view.costumes() != null);
         }
 
@@ -515,6 +517,10 @@ public final class TeamFeatureTest {
             username = name;
             send(RoomCodec.credentials("LOGIN", nextId(), name, PASSWORD));
             awaitResult("OK");
+            if (RoomCodec.profile(request("PROFILE", "", "OK")).nickname() == null) {
+                request("LIST_ROOMS", "", "NICKNAME_REQUIRED");
+                request("RENAME", "|" + RoomCodec.encoded("부기"), "OK");
+            }
         }
 
         private String request(String command, String fields, String status) throws IOException {
@@ -643,7 +649,7 @@ public final class TeamFeatureTest {
                         lobby = frame;
                     }
                     case "PONG", "ROOMS" -> { }
-                    case "PRESENCE", "SIGNAL", "ROOM_CHAT", "SPECTATE_END", "OUTFITS", "MATCH_GOLD" -> frames.add(frame);
+                    case "NAMES", "PRESENCE", "SIGNAL", "ROOM_CHAT", "SPECTATE_END", "OUTFITS", "MATCH_GOLD" -> frames.add(frame);
                     default -> throw new AssertionError("Unexpected frame: " + frame);
                 }
             }

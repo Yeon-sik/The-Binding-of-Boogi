@@ -15,6 +15,16 @@ import java.util.Set;
 
 /** B 전용 그리기. 좌표·체력은 받은 스냅샷만 사용하고 표현용 방향·모션만 별도로 보관한다. */
 final class MvpArenaRenderer {
+    private java.util.Map<String, String> names = java.util.Map.of();
+
+    boolean setNames(java.util.Map<String, String> next) {
+        if (names.equals(next)) { return false; }
+        names = java.util.Map.copyOf(next);
+        return true;
+    }
+
+    String name(String id) { return id == null ? "참가자" : names.getOrDefault(id, "참가자"); }
+
     private static final Color INK = new Color(38, 48, 50);
     private static final Color LABEL_LIGHT = new Color(236, 232, 207);
     private static final Color SELF = new Color(42, 200, 172);
@@ -269,7 +279,7 @@ final class MvpArenaRenderer {
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
             }
             g.setComposite(AlphaComposite.SrcOver);
-            String name = player.playerId() + (local ? " 나" : "");
+            String name = name(player.playerId()) + (local ? " 나" : "");
             if (awayDeadline != null) {
                 name += " · 연결 끊김 " + Math.max(0, (awayDeadline - now + 999_999_999L) / 1_000_000_000L) + "초";
             }
@@ -338,7 +348,7 @@ final class MvpArenaRenderer {
             } else {
                 g.fillOval(x - 5, y - 5, 10, 10);
             }
-            String label = signal.playerId() + " " + signal.kind().label;
+            String label = name(signal.playerId()) + " " + signal.kind().label;
             int width = metrics.stringWidth(label) + 14;
             int left = Math.max(ROOM_BORDER, Math.min(room.width() - ROOM_BORDER - width, x - width / 2));
             int top = Math.max(ROOM_BORDER, y - 48);

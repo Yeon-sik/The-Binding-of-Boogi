@@ -50,10 +50,11 @@ public final class MvpGameScreenTest {
         Harness h = harness("P2");
         JComponent root = h.screen.component();
         check(root == h.screen.component(), "Stable component for A to attach");
+        h.screen.showNames(java.util.Map.of("P1", "친구", "P2", "상상부기"));
         h.screen.showLobby(lobby(LobbySnapshot.Phase.WAITING));
         key(h.screen, KeyEvent.VK_W, false);
         check(h.sent.isEmpty(), "No game input while waiting");
-        check(label(root, "selfLabel").contains("P2") && label(root, "lobbyLabel").contains("P1"), "Local identity and lobby members");
+        check(label(root, "selfLabel").contains("상상부기") && label(root, "lobbyLabel").contains("친구"), "Local identity and lobby members");
         h.screen.showLobby(lobby(LobbySnapshot.Phase.PLAYING));
         h.screen.showGame(verified(10, 3, 1, GameSnapshot.Phase.RUNNING, match(1), 100, 80));
         check(label(root, "healthLabel").contains("100 / 100"), "Self P2 health, not P1 health");
@@ -276,10 +277,11 @@ public final class MvpGameScreenTest {
         for (int i = 0; i < 40; i++) { time.addAndGet(50_000_000L); screen.pulse(); local.step(); }
         check(local.snapshot().stageId() == 2 && label(screen.component(), "stageLabel").equals("STAGE 2"), "Local stage transition reaches the screen");
         local.select("P2");
+        screen.showNames(java.util.Map.of("P1", "친구", "P2", "상상부기"));
         int y = player(local.snapshot(), "P2").y();
         key(screen, KeyEvent.VK_W, false);
         local.step();
-        check(player(local.snapshot(), "P2").y() < y && label(screen.component(), "selfLabel").contains("P2"), "Switching actor controls P2 instead of P1");
+        check(player(local.snapshot(), "P2").y() < y && label(screen.component(), "selfLabel").contains("상상부기"), "Switching actor controls P2 instead of P1");
         GameSnapshot paused = local.snapshot();
         local.setPaused(true);
         key(screen, KeyEvent.VK_RIGHT, false);
