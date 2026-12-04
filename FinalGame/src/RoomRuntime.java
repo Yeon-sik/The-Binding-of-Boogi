@@ -47,9 +47,8 @@ public final class RoomRuntime<S> {
     private final GameModule<S> module;
     private final MatchPlan plan;
     private final Consumer<Update> publish;
-    private final Map<String, Member> members = new LinkedHashMap<>();
+    private final LinkedHashMap<String, Member> members = new LinkedHashMap<>();
     private final ArrayDeque<Pending> inputs = new ArrayDeque<>();
-    private long nextPlayerNumber = 1;
     private String matchId;
     private S state;
     private GameSnapshot snapshot;
@@ -61,16 +60,27 @@ public final class RoomRuntime<S> {
         this.publish = Objects.requireNonNull(publish);
     }
 
-    /** 호출자가 인증하고 이 방에 배정한 세션에 방 수명의 참가자 ID를 발급한다. */
+    /** 빈 번호만 재사용한다. 이미 앉은 사람과 재접속 유예 중인 사람은 이동하지 않는다. */
+    static String firstVacant(String prefix, int capacity, List<String> occupied) {
+        for (int i = 1; i <= capacity; i++) {
+            String seat = prefix + i;
+            if (!occupied.contains(seat)) { return seat; }
+        }
+        return null;
+    }
+
     public JoinResult join(String sessionId) {
         ContractIds.uuid(sessionId, "session ID");
         Member existing = members.get(sessionId);
         if (existing != null) { return new JoinResult(Status.OK, existing.actor.playerId()); }
         if (state != null) { return new JoinResult(Status.ROOM_PLAYING, null); }
-        if (members.size() == CAPACITY) { return new JoinResult(Status.ROOM_FULL, null); }
+        String seat = firstVacant("P", CAPACITY, members.values().stream().map(m -> m.actor.playerId()).toList());
+        if (seat == null) { return new JoinResult(Status.ROOM_FULL, null); }
 
-        Member member = new Member("P" + nextPlayerNumber++);
-        members.put(sessionId, member);
+        Member member = new Member(seat);
+        // 대기실과 경기 시작 시 플레이어 순서도 항상 P1, P2로 유지한다.
+        if (seat.equals("P1")) { members.putFirst(sessionId, member); }
+        else { members.putLast(sessionId, member); }
         publish(Optional.empty());
         return new JoinResult(Status.OK, member.actor.playerId());
     }

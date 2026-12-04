@@ -17,6 +17,7 @@ final class RoomCodec {
     static final int MAX_BULLETS = GameSnapshot.MAX_BULLETS;
     static final int MAX_ROOMS = 16;
     static final int MAX_PICKUPS = 16;
+    static final String TAGGED_READY = "TAGGED_READY";
     static final String CHAT_CAPABILITY = "CHAT";
     /** SUBSCRIBE_TEAM 결과. 이 값을 받은 클라이언트에만 PRESENCE·SIGNAL·관전자 채팅을 보낸다. */
     static final String TEAM_CAPABILITY = "SIGNAL,PRESENCE,SPECTATE";
@@ -149,7 +150,9 @@ final class RoomCodec {
             }
             case "SET_READY" -> {
                 if (f.length != 4 && f.length != 5) { throw badFormat(); }
-                yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), f.length == 5 ? ContractIds.player(f[4]) : null);
+                String teammate = f.length == 5 ? f[4] : null;
+                if (teammate != null && !teammate.matches("#[0-9A-Z]{8}")) { ContractIds.player(teammate); }
+                yield new Ready(id, ContractIds.room(f[2]), flag(f[3]), teammate);
             }
             case "MOVE_INPUT", "ATTACK", "BUY_HEAL", "BUY_POTION", "USE_POTION", "INTERACT" -> {
                 if (f.length != 7 && f.length != 9) { throw badFormat(); }

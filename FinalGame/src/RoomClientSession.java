@@ -64,6 +64,8 @@ final class RoomClientSession {
     private Map<String, String> names = Map.of();
     private Map<String, String> chatNames = Map.of();
     private boolean channels;
+    private boolean taggedReady;
+    private Map<String, String> seatTags = Map.of();
 
     private String username = "";
     private List<RoomCodec.RoomInfo> rooms = List.of();
@@ -281,7 +283,9 @@ final class RoomClientSession {
             var partner = lobby.members().stream().map(LobbySnapshot.Member::playerId)
                     .filter(id -> !id.equals(selfPlayerId) && outfits.containsKey(id)).findFirst();
             if (partner.isEmpty()) { return; }
-            teammate = "|" + partner.get();
+            String target = taggedReady ? seatTags.get(partner.get()) : partner.get();
+            if (target == null) { fail(reason("ROSTER_CHANGED")); return; }
+            teammate = "|" + target;
         }
         begin(Action.SET_READY, "", "|" + roomId + "|" + (ready ? "0" : "1") + teammate);
     }
@@ -331,7 +335,13 @@ final class RoomClientSession {
                         fail("명단은 /list, 귓속말은 /w #태그 내용 으로 입력하세요.");
                         return false;
                     }
-                    try { frame = RoomCodec.whisper(id, roomId, parts[1], parts[2]); }
+                    try {
+                        String target = RoomCodec.whisperTarget(parts[1]);
+                        // 전송 도중 자리가 교체되어도 요청 시점의 계정에만 전달한다.
+                        if (!target.startsWith("#")) { target = seatTags.get(target); }
+                        if (target == null) { fail(reason("NO_RECIPIENT")); return false; }
+                        frame = RoomCodec.whisper(id, roomId, target, parts[2]);
+                    }
                     catch (IllegalArgumentException e) {
                         fail("명단에서 태그나 자리 번호를 확인하고 /w #태그 내용 으로 입력하세요.");
                         return false;
@@ -473,6 +483,7 @@ final class RoomClientSession {
                 Map<String, String> labels = new HashMap<>(roster);
                 labels.replaceAll((seat, name) -> java.util.Collections.frequency(roster.values(), name) > 1
                         ? name + tags.getOrDefault(seat, "") : name);
+                seatTags = Map.copyOf(tags);
                 chatNames = Map.copyOf(labels);
                 names = Map.copyOf(roster);
                 changed();
@@ -738,7 +749,11 @@ final class RoomClientSession {
                 if (RoomCodec.CHAT_CAPABILITY.equals(fields[3])) { begin(Action.SUBSCRIBE_CHAT, "", "|" + roomId); }
                 else { subscribeTeam(); }
             }
-            case SUBSCRIBE_CHAT -> { chatEnabled = true; subscribeTeam(); }
+            case SUBSCRIBE_CHAT -> {
+                chatEnabled = true;
+                taggedReady = channels && RoomCodec.TAGGED_READY.equals(fields[3]);
+                subscribeTeam();
+            }
             case SUBSCRIBE_TEAM -> {
                 if (!RoomCodec.TEAM_CAPABILITY.equals(fields[3])) { throw invalid(); }
                 teamEvents = true;
@@ -797,6 +812,8 @@ final class RoomClientSession {
     private void clearRoom() {
         names = Map.of();
         chatNames = Map.of();
+        seatTags = Map.of();
+        taggedReady = false;
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;

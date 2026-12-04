@@ -56,7 +56,7 @@ public final class RoomModuleTest {
         f.room.join(SECOND);
         f.ok(f.ready(FIRST, 1, true));
         f.room.disconnect(SECOND);
-        f.room.join(THIRD);
+        equal("P2", f.room.join(THIRD).playerId(), "replacement takes the vacant P2 seat");
         f.ok(f.ready(THIRD, 1, true));
         equal(0, module.starts, "new teammate cannot reuse previous ready");
         f.ok(f.ready(FIRST, 2, true));
@@ -111,7 +111,7 @@ public final class RoomModuleTest {
         equal(List.of(), combat.latest().lobby().members(), "waiting participant can leave");
         require(combat.latest().match().isEmpty(), "waiting departure creates no match");
         String matchId = combat.start(THIRD, SECOND);
-        equal("P2", combat.latest().lobby().members().getFirst().playerId(), "new membership gets a new player ID");
+        equal("P1", combat.latest().lobby().members().getFirst().playerId(), "empty room starts again at P1");
         combat.ok(combat.input(THIRD, 2, matchId, 1));
         combat.ok(combat.room.leave(THIRD, 3, "R1"));
         combat.assertAbort(matchId, 1, GameModule.AbortReason.PLAYER_LEFT, List.of(SECOND));
@@ -230,7 +230,7 @@ public final class RoomModuleTest {
         require(f.room.suspend(SECOND), "repeated suspension is harmless");
         require(f.room.away(SECOND) && !f.room.away(THIRD), "only the dropped seat is away");
         equal(publications, f.updates.size(), "suspension publishes no lobby or match change");
-        equal(List.of("P2:away"), module.presence, "B is told once that P2 is away");
+        equal(List.of("P1:away"), module.presence, "the module sees the held P1 seat once");
         f.room.step();
         equal(List.of(), module.handled, "the dropped connection's queued input is discarded");
         equal(GameSnapshot.Phase.RUNNING, f.match().snapshot().phase(), "the match keeps running");
@@ -241,13 +241,13 @@ public final class RoomModuleTest {
         require(f.room.resume(SECOND, FOURTH), "the new session takes the held seat");
         require(!f.room.away(FOURTH), "resumed seat is present");
         equal(List.of(FOURTH, THIRD), f.latest().sessionIds(), "seat order is kept for the new session");
-        equal(List.of("P2", "P3"), f.latest().lobby().members().stream().map(LobbySnapshot.Member::playerId).toList(),
+        equal(List.of("P1", "P2"), f.latest().lobby().members().stream().map(LobbySnapshot.Member::playerId).toList(),
                 "player IDs are kept");
         equal(LobbySnapshot.Phase.PLAYING, f.latest().lobby().phase(), "the match is still playing");
-        equal(List.of("P2:away", "P2:back"), module.presence, "B is told P2 is back");
+        equal(List.of("P1:away", "P1:back"), module.presence, "the module sees P1 return");
         f.ok(f.input(FOURTH, 1, matchId, 1));
         f.room.step();
-        equal(List.of("P2"), module.handled, "request IDs restart and control the same player");
+        equal(List.of("P1"), module.handled, "request IDs restart and control the same player");
 
         require(f.room.suspend(THIRD), "the other seat can also be held");
         f.room.disconnect(THIRD);
