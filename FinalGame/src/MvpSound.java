@@ -3,7 +3,8 @@ enum MvpSound {
     MENU("menu-select"), SHOT("paper-shot"), HIT("enemy-hit"), HURT("player-hurt"),
     COIN("coin"), HEAL("potion"), STAIRS("stairs"),
     BOSS_WAKE("boss-wake"), BOSS_CHARGE("boss-charge"), BOSS_VOLLEY("boss-volley"),
-    BOSS_SLAM("boss-slam"), BOSS_SWEEP("boss-sweep"), BOSS_DEFEAT("boss-defeat");
+    BOSS_SLAM("boss-slam"), BOSS_SWEEP("boss-sweep"), BOSS_DEFEAT("boss-defeat"),
+    BOSS_BEAM("boss-beam"), BOSS_SHIFT("boss-shift");
 
     final String file;
 

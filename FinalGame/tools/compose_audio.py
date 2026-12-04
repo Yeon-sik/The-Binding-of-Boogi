@@ -154,6 +154,20 @@ def effects():
         cue.add(i * 0.081, pluck(note, 0.39, 0.12), 0.8+i*0.05, 0.22*(-1)**i)
     cue.save("boss-defeat", 0.57)
 
+    # Claude's beam drops in pitch, with a flickering overtone while the eye is open.
+    cue = Take(0.54)
+    t = timeline(0.50)
+    phase = TAU * (185*t + 17*(1-np.exp(-23*t)))
+    beam = np.sin(phase + 1.8*np.sin(2.01*phase)) * (0.78 + 0.22*np.cos(TAU*24*t))
+    cue.add(0, beam * envelope(t, 0.006, 0.38, 0.09))
+    cue.save("boss-beam", 0.49)
+
+    cue = Take(0.72)
+    cue.add(0, drum(0.50, 44, 3.8, 0.24))
+    for i, note in enumerate((50, 57, 62, 65, 69)):
+        cue.add(i*0.075, bell(note, 0.39, 0.17), 0.7, (i-2)*0.22)
+    cue.save("boss-shift", 0.57)
+
 
 def pluck(note, length, decay):
     t = timeline(length)
