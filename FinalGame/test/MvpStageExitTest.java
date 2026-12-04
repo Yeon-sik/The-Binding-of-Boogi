@@ -5,9 +5,27 @@ public final class MvpStageExitTest {
     private MvpStageExitTest() { }
 
     public static void main(String[] args) {
+        heldDoorOnKill();
         clearedBossRevisit();
         standingOnNewExit();
         System.out.println("ALL STAGE EXIT TESTS PASSED: walk-through, range and one shared interaction");
+    }
+
+    private static void heldDoorOnKill() {
+        var driver = MvpVscodeBossAttackTest.startedBoss();
+        var left = new GameInput.Move(-1,0);
+        MvpDungeonTest.fight(driver, () -> driver.submit("P2", left));
+        check(game(driver).roomVisit().roomId().equals("BOSS"), "kill tick left the room: " + game(driver).roomVisit());
+        check(player(driver,"P2").x() == 0 && player(driver,"P2").hp() > 0, "live teammate is pushing the locked door");
+        for (int i = 0; i < 8; i++) {
+            driver.submit("P2", left);
+            driver.step();
+            check(game(driver).roomVisit().roomId().equals("BOSS"), "holding a locked door must not skip the drop");
+        }
+        driver.submit("P2", new GameInput.Move(0,0));
+        driver.submit("P2", left);
+        driver.step();
+        check(game(driver).roomVisit().roomId().equals("START"), "a fresh press opens the same exit immediately");
     }
 
     private static void clearedBossRevisit() {

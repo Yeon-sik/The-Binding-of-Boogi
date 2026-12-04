@@ -95,6 +95,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private long nextHurtTick;
         private GameInput.Attack pendingShot;
         private GameInput.Move lastMove;
+        private GameInput.Move heldAtUnlock;
         /** 재접속 유예 중. 움직이지 않고 피해를 받지 않으며 몬스터의 추적·탄환 대상에서 빠진다. */
         private boolean away;
 
@@ -105,6 +106,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private void stopMovement() {
             movement.clear();
             lastMove = null;
+            heldAtUnlock = null;
             velocity = MvpWalkVelocity.STOP;
         }
     }
@@ -249,7 +251,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             case GameInput.Interact ignored -> {
                 return interact(state, fighter);
             }
-            case GameInput.Move move -> fighter.movement.update(move, state.tick);
+            case GameInput.Move move -> {
+                if (!move.equals(fighter.heldAtUnlock)) { fighter.heldAtUnlock = null; }
+                fighter.movement.update(move, state.tick);
+            }
             case GameInput.Attack attack -> {
                 long attackTick = state.tick + 1;
                 long pending = state.fighters.values().stream().filter(f -> f.pendingShot != null).count();
@@ -306,8 +311,17 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                     GameSnapshot.RoomVisit current = state.dungeon.current();
                     if (!state.dungeon.clearedRooms().contains(current.roomId())) {
                         clearDungeonRoom(state, events);
+                        // 잠긴 문을 밀던 입력으로 전리품을 보기도 전에 둘 다 퇴장하는 것을 막는다.
+                        var room = MvpDungeonMap.room(state.rooms, current.roomId());
+                        for (var fighter : state.fighters.values()) {
+                            if (fighter.lastMove != null && room.exits().keySet().stream()
+                                    .anyMatch(direction -> atDoor(fighter, direction, state.roomSize))) {
+                                fighter.heldAtUnlock = fighter.lastMove;
+                            }
+                        }
+                    } else {
+                        tryDoor(state, events);
                     }
-                    tryDoor(state, events);
                 }
             } else if (state.monsters.isEmpty()) {
                 clearStage(state, nextTick, events);
@@ -537,7 +551,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         MvpDungeonMap.Room current = MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId());
         // 서버가 고정한 참가자 순서로 한 건만 선택한다. 도착한 두 입력이 경기를 두 번 이동시키지 않는다.
         for (Fighter fighter : state.fighters.values()) {
-            if (fighter.hp == 0 || fighter.lastMove == null) { continue; }
+            if (fighter.hp == 0 || fighter.lastMove == null || fighter.heldAtUnlock != null) { continue; }
             for (MvpDungeonMap.Direction direction : MvpDungeonMap.Direction.values()) {
                 String target = current.exits().get(direction);
                 if (target != null && atDoor(fighter, direction, state.roomSize)) {
@@ -641,6 +655,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             GameInput.Move move = fighter.movement.next(state.tick);
             // 문 진입은 남은 속도와 별도로 현재 이동 입력을 확인한다.
             fighter.lastMove = move;
+            if (move == null) { fighter.heldAtUnlock = null; }
             fighter.velocity = fighter.velocity.next(move == null ? 0 : move.dx(), move == null ? 0 : move.dy(), inertia,
                     fighter.items.stats().moveSpeed());
             int targetX = fighter.x + (int) fighter.velocity.x();

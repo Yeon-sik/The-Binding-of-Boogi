@@ -27,6 +27,9 @@ public final class WeeklyGoalTest {
         bossRevisitCheckpoint();
         randomLayoutLedger("mvp-random-rooms-2");
         randomLayoutLedger("mvp-random-rooms-3");
+        var blocked = new GameSnapshot.Player("P2", 524, 386, 88, 100);
+        check(Client.towardDoor(MvpRoomTemplate.TWO_PILLARS, blocked, MvpDungeonMap.Direction.LEFT)
+                .equals(new GameInput.Move(-1,0)), "test player routes around the lower pillar before aligning with the left door");
         randomLayoutLedger("mvp-random-rooms-4");
         randomLayoutLedger(MvpGameModule.RANDOM_PLAN.rulesVersion());
         System.out.println("[PASS] room codec, canonical hash, gap, tamper and dungeon checkpoint checks");
@@ -1129,23 +1132,40 @@ public final class WeeklyGoalTest {
                     "the server advances both players when one interacts with the stairs");
         }
 
+        // 문과 같은 줄로 맞추는 직선 경로에 기둥이 있으면, 먼저 장애물이 없는 중앙 통로 쪽으로 우회한다.
+        private static GameInput.Move towardDoor(MvpRoomTemplate template, GameSnapshot.Player player,
+                MvpDungeonMap.Direction direction) {
+            int size = MvpGameRules.PLAYER_SIZE;
+            int dx = MvpRoomGrid.DUNGEON.centerX() - player.x() - size / 2;
+            int dy = MvpRoomGrid.DUNGEON.centerY() - player.y() - size / 2;
+            var horizontal = new GameInput.Move(Integer.signum(dx),0);
+            var vertical = new GameInput.Move(0,Integer.signum(dy));
+            if (direction.dx != 0 && Math.abs(dy) > 10) {
+                return template.blocksMovement(player.x(), player.y()+Math.min(0,dy), size, size+Math.abs(dy))
+                        ? horizontal : vertical;
+            }
+            if (direction.dy != 0 && Math.abs(dx) > 10) {
+                return template.blocksMovement(player.x()+Math.min(0,dx), player.y(), size+Math.abs(dx), size)
+                        ? vertical : horizontal;
+            }
+            return new GameInput.Move(direction.dx, direction.dy);
+        }
+
         private void goThrough(MvpDungeonMap.Direction direction, String target) throws IOException {
+            // 전투 회피 입력을 놓고 다음 방으로 향하는 새 이동을 시작한다.
+            inputFrom(view, new GameInput.Move(0,0));
             GameSnapshot.RoomVisit before = view.game().roomVisit();
             long start = view.game().tick();
             while (before.equals(view.game().roomVisit()) && view.game().tick() - start < 180) {
                 GameSnapshot game = view.game();
                 GameSnapshot.Player self = self(game);
-                var size = MvpRoomGrid.sizeOf(game);
-                int centerX = size.centerX() - self.x() - MvpGameRules.PLAYER_SIZE / 2;
-                int centerY = size.centerY() - self.y() - MvpGameRules.PLAYER_SIZE / 2;
-                GameInput.Move move = new GameInput.Move(direction.dx, direction.dy);
-                if (direction.dx != 0 && Math.abs(centerY) > 8) { move = new GameInput.Move(0, Integer.signum(centerY)); }
-                if (direction.dy != 0 && Math.abs(centerX) > 8) { move = new GameInput.Move(Integer.signum(centerX), 0); }
+                var room = MvpDungeonView.from(game).currentRoom();
+                GameInput.Move move = towardDoor(room.template(), self, direction);
                 inputFrom(view, move);
                 await(() -> view.game().tick() > game.tick());
             }
             check(view.game().roomVisit().equals(new GameSnapshot.RoomVisit(target, before.number() + 1))
-                    && view.game().bullets().isEmpty(), "crossing an open door switches rooms and clears the bullets");
+                    && view.game().bullets().isEmpty(), "crossing an open door switches rooms and clears the bullets: " + before + " -> " + target + " at " + view.game());
         }
 
         private void send(String message) throws IOException {

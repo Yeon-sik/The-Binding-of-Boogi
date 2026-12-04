@@ -592,6 +592,10 @@ public final class MvpDungeonTest {
     }
 
     static List<GameDomainEvent> fight(GameModuleDriver<MvpGameModule.State> driver) {
+        return fight(driver, () -> { });
+    }
+
+    static List<GameDomainEvent> fight(GameModuleDriver<MvpGameModule.State> driver, Runnable partnerInput) {
         List<GameDomainEvent> events = new ArrayList<>();
         for (int i = 0; i < 300 && !game(driver).monsters().isEmpty() && game(driver).phase() == GameSnapshot.Phase.RUNNING; i++) {
             GameSnapshot.Player p = player(game(driver), "P1");
@@ -605,6 +609,7 @@ public final class MvpDungeonTest {
                 driver.submit("P1", new GameInput.Move(Math.abs(dx) > 8 ? Integer.signum(dx) : 0, 0));
                 driver.submit("P1", new GameInput.Attack(0, dy >= 0 ? 1 : -1));
             }
+            partnerInput.run();
             events.addAll(driver.step());
         }
         check(game(driver).monsters().isEmpty(), "Room can be cleared through actual projectiles");
