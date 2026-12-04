@@ -154,7 +154,7 @@ public final class RoomClientAcceptanceTest {
                 }
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
-                    checkButtonHighlight(componentImage(b, "shop"), 0xffeed2ac);
+                    checkButtonHighlight(componentImage(b, "shop"));
                     edt(() -> {
                         b.press("shop");
                         check(!b.panel.session().view().busy() && previewDescription(b).endsWith("앞면과 뒷면"),
@@ -180,7 +180,7 @@ public final class RoomClientAcceptanceTest {
                             "the audio page keeps the signed-in account");
                     capture(b, output.resolve("audio-settings.png"));
                     b.click("audioBack");
-                    checkButtonHighlight(componentImage(b, "achievementsTab"), 0xffeed2ac);
+                    checkButtonHighlight(componentImage(b, "achievementsTab"));
                     b.click("achievementsTab");
                     checkTopLeftVersion(b, "achievementsVersion");
                     check(edt(() -> ((JLabel) find(b.panel, "goal-TEAM_KILLS")).getText().equals("0 / 10마리")
@@ -224,8 +224,8 @@ public final class RoomClientAcceptanceTest {
                     await("yellow and green preview loads", () -> previewDescription(b).startsWith("노란색")
                             && previewDescription(b).contains("초록 등딱지"));
                     check(!b.view().costumes().equipped().greenShell(), "shell preview does not equip it");
-                    checkButtonHighlight(componentImage(b, "shellNext"), 0xffeed2ac);
-                    checkButtonHighlight(componentImage(b, "applyStyle"), 0xffb36970);
+                    checkButtonHighlight(componentImage(b, "shellNext"));
+                    checkButtonHighlight(componentImage(b, "applyStyle"));
                     Path preview = output.resolve("costume-shop.png");
                     capture(b, preview);
                     BufferedImage styled = ImageIO.read(preview.toFile());
@@ -503,8 +503,28 @@ public final class RoomClientAcceptanceTest {
 
     private static void cancelledButtonPress() throws Exception {
         edt(() -> {
-            var first = new RoomMenuArt.MenuButton("첫째", "first", false, null);
-            var second = new RoomMenuArt.MenuButton("둘째", "second", false, null);
+            var sheet = RoomMenuAssets.image("ui/concepts/buttons-v1/icon-motion/button-base-sheet.png");
+            for (var icon : List.of(MvpPaperButton.Icon.ROOMS, MvpPaperButton.Icon.BOOK, MvpPaperButton.Icon.NONE)) {
+                var sample = new RoomMenuArt.MenuButton(icon == MvpPaperButton.Icon.ROOMS ? "방 참가" : "도감", "sample", icon);
+                sample.setSize(134,23);
+                for (int state = 0; state < 3; state++) {
+                    sample.getModel().setRollover(state == 1);
+                    sample.getModel().setArmed(state == 2);
+                    sample.getModel().setPressed(state == 2);
+                    var image = new BufferedImage(134,23,BufferedImage.TYPE_INT_ARGB);
+                    var g = image.createGraphics();
+                    try { sample.paint(g); } finally { g.dispose(); }
+                    for (int y = 0; y < 23; y++) {
+                        for (int x = 0; x < 134; x++) {
+                            if (x >= 4 && x < 100) { continue; }
+                            check(image.getRGB(x,y) == sheet.getRGB(2 + 140*state + x,30+y),
+                                    "all button states preserve join frame edges, shadow and hover arrow");
+                        }
+                    }
+                }
+            }
+            var first = new RoomMenuArt.MenuButton("첫째", "first", MvpPaperButton.Icon.NONE);
+            var second = new RoomMenuArt.MenuButton("둘째", "second", MvpPaperButton.Icon.NONE);
             first.setSize(64, 24);
             second.setSize(64, 24);
             var clicked = new ArrayList<String>();
@@ -525,8 +545,8 @@ public final class RoomClientAcceptanceTest {
         });
     }
 
-    private static void checkButtonHighlight(BufferedImage button, int normalHighlight) {
-        check(hasColour(button, normalHighlight) || hasColour(button, 0xffdc9a83),
+    private static void checkButtonHighlight(BufferedImage button) {
+        check(hasColour(button, 0xffe5c7a3) || hasColour(button, 0xffdc9a83),
                 "dynamic buttons use the original atlas highlight");
     }
 

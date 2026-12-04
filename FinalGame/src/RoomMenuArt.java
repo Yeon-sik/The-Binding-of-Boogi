@@ -53,12 +53,6 @@ final class RoomMenuArt {
             MENU_PAPER,
             note("school-note", 16, 123),
             note("side-note", 228, 151));
-    private static final BufferedImage BUTTONS = image("buttons-v1/icon-motion/button-base-sheet.png");
-    private static final BufferedImage STATIC_BUTTONS = image("buttons-v1/button-sheet.png");
-    private static final BufferedImage ICONS = image("buttons-v1/icon-motion/icon-sheet.png");
-    private static final BufferedImage DARK_ICONS = tint(ICONS, new Color(0x252B3F));
-    private static final BufferedImage LIGHT_ICONS = tint(ICONS, CREAM);
-    private static final BufferedImage PRESSED_ICONS = tint(ICONS, new Color(0xF2D7BB));
     private static final BufferedImage POPUPS = image("rooms-v1/popup-parts.png");
     private static final BufferedImage DOODLES = image("drawing-motion-v1/drawing-sheet.png");
     private static final BufferedImage ROOM_DOODLES = image("rooms-v1/drawings/paper-drawing-sheet.png");
@@ -114,8 +108,6 @@ final class RoomMenuArt {
         }
     }
 
-    private enum ButtonAtlas { ANIMATED, STATIC, POPUP }
-
     private record Layer(BufferedImage art, int x, int y) {
         Layer(String relative, int x, int y) { this(image(relative), x, y); }
         void paint(Graphics2D g) {
@@ -136,38 +128,6 @@ final class RoomMenuArt {
     }
 
     private static Layer note(String name, int x, int y) { return new Layer(SCENE + "notes/" + name + ".png", x, y); }
-
-    enum Button {
-        CREATE(0, 134, 23, 5, 0), ROOMS(1, 134, 23, 5, 2), SETTINGS(2, 96, 20, 4, 1),
-        EXIT(3, 96, 20, 4, 1), LOGIN(4, 134, 20, 4, 1), SIGNUP(5, 92, 18, 3, 0),
-        DISCONNECT(ButtonAtlas.STATIC, 6, 134, 23, -1, 0),
-        SETTINGS_BACK(ButtonAtlas.STATIC, 7, 96, 20, -1, 0),
-        AUTH_SETTINGS(ButtonAtlas.STATIC, 8, 40, 18, -1, 0),
-        BACK(2, 52, 20), JOIN(3, 82, 20), LEAVE(4, 52, 20), READY(5, 82, 20),
-        CANCEL_READY(6, 82, 20), REFRESH(8, 56, 17);
-
-        private final ButtonAtlas atlas;
-        private final int row;
-        private final int width;
-        private final int height;
-        private final int iconY;
-        private final int phase;
-
-        Button(ButtonAtlas atlas, int row, int width, int height, int iconY, int phase) {
-            this.atlas = atlas;
-            this.row = row;
-            this.width = width;
-            this.height = height;
-            this.iconY = iconY;
-            this.phase = phase;
-        }
-
-        Button(int row, int width, int height, int iconY, int phase) {
-            this(ButtonAtlas.ANIMATED, row, width, height, iconY, phase);
-        }
-
-        Button(int row, int width, int height) { this(ButtonAtlas.POPUP, row, width, height, -1, 0); }
-    }
 
     static final class PaperPage extends JPanel {
         private static final long serialVersionUID = 1L;
@@ -248,13 +208,11 @@ final class RoomMenuArt {
 
     static final class MenuButton extends JButton {
         private static final long serialVersionUID = 1L;
-        private final boolean primary;
-        private Button art;
+        private final MvpPaperButton.Icon art;
         private boolean mousePress;
 
-        MenuButton(String text, String name, boolean primary, Button art) {
+        MenuButton(String text, String name, MvpPaperButton.Icon art) {
             super(text);
-            this.primary = primary;
             this.art = art;
             setName(name);
             setFont(FONT.deriveFont(11f));
@@ -268,10 +226,6 @@ final class RoomMenuArt {
                     cancelMousePress();
                 }
             });
-        }
-
-        void setArt(Button value) {
-            if (art != value) { art = value; repaint(); }
         }
 
         @Override protected void processMouseEvent(MouseEvent event) {
@@ -317,72 +271,9 @@ final class RoomMenuArt {
         @Override protected void paintComponent(Graphics graphics) {
             Graphics2D g = pixelGraphics(graphics);
             try {
-                int state = getModel().isPressed() && getModel().isArmed() ? 2 : getModel().isRollover() ? 1 : 0;
-                if (!isEnabled()) { g.setComposite(AlphaComposite.SrcOver.derive(0.55f)); }
-                if (art == null) {
-                    if (!paintLabeledButton(g, state)) { paintTextButton(g, state); }
-                } else if (!paintButton(g, state)) {
-                    paintTextButton(g, state);
-                }
-                if (state == 0 && (isFocusOwner() || isSelected())) {
-                    g.setColor(primary ? CREAM : WINE);
-                    g.drawRect(4, 4, getWidth() - 9, getHeight() - 9);
-                }
+                int phase = art == MvpPaperButton.Icon.ROOMS ? 2 : 0;
+                MvpPaperButton.paint(this, g, art, FONT, animationFrame(280, phase));
             } finally { g.dispose(); }
-        }
-
-        private boolean paintButton(Graphics2D g, int state) {
-            BufferedImage sheet = switch (art.atlas) {
-                case ANIMATED -> BUTTONS;
-                case STATIC -> STATIC_BUTTONS;
-                case POPUP -> POPUPS;
-            };
-            boolean popup = art.atlas == ButtonAtlas.POPUP;
-            int sx = 2 + state * (popup ? 144 : 140);
-            int sy = 2 + art.row * (popup ? 70 : 28);
-            if (!tile(g, sheet, sx, sy, art.width, art.height, 0, 0, getWidth(), getHeight())) { return false; }
-            if (art.atlas == ButtonAtlas.ANIMATED) {
-                int frame = animationFrame(280, art.phase);
-                BufferedImage icons = state == 2 ? PRESSED_ICONS : primary || state == 1 ? LIGHT_ICONS : DARK_ICONS;
-                double scaleX = getWidth() / (double) art.width;
-                double scaleY = getHeight() / (double) art.height;
-                int y = art.iconY + (state == 2 ? 1 : 0);
-                tile(g, icons, 1 + frame * 13, 1 + art.row * 13, 11, 11,
-                        (int) Math.round(7 * scaleX), (int) Math.round(y * scaleY),
-                        (int) Math.round(11 * scaleX), (int) Math.round(11 * scaleY));
-            }
-            return true;
-        }
-
-        private boolean paintLabeledButton(Graphics2D g, int state) {
-            if (POPUPS == null || getWidth() < 3 || getHeight() < 3) { return false; }
-            Button frame = primary ? Button.READY : Button.BACK;
-            int sx = 2 + state * 144;
-            int sy = 2 + frame.row * 70;
-            int edge = Math.min((getWidth() - 1) / 2, Math.max(1, 4 * getHeight() / frame.height));
-            // The outer four columns and an interior column avoid the atlas label and focus marker.
-            tile(g, POPUPS, sx, sy, 4, frame.height, 0, 0, edge, getHeight());
-            tile(g, POPUPS, sx + 5, sy, 1, frame.height, edge, 0, getWidth() - 2 * edge, getHeight());
-            tile(g, POPUPS, sx + frame.width - 4, sy, 4, frame.height, getWidth() - edge, 0, edge, getHeight());
-            paintCaption(g, primary || state != 0 ? CREAM : INK, state == 2 ? Math.max(1, getHeight() / frame.height) : 0);
-            return true;
-        }
-
-        private void paintTextButton(Graphics2D g, int state) {
-            boolean dark = primary || state != 0;
-            g.setColor(dark ? (state == 2 ? WINE.darker() : WINE) : PAPER);
-            g.fillRect(1, 1, getWidth() - 2, getHeight() - 2);
-            g.setColor(dark ? CREAM : MUTED);
-            g.drawRect(0, 0, getWidth() - 1, getHeight() - 1);
-            paintCaption(g, dark ? CREAM : INK, 0);
-        }
-
-        private void paintCaption(Graphics2D g, Color color, int offset) {
-            g.setColor(color);
-            g.setFont(getFont());
-            var metrics = g.getFontMetrics();
-            g.drawString(getText(), (getWidth() - metrics.stringWidth(getText())) / 2,
-                    (getHeight() - metrics.getHeight()) / 2 + metrics.getAscent() + offset);
         }
     }
 
@@ -475,19 +366,6 @@ final class RoomMenuArt {
     private static boolean tile(Graphics2D g, BufferedImage image, int sx, int sy, int sw, int sh,
             int x, int y, int width, int height) {
         return image != null && g.drawImage(image, x, y, x + width, y + height, sx, sy, sx + sw, sy + sh, null);
-    }
-
-    private static BufferedImage tint(BufferedImage source, Color color) {
-        if (source == null) { return null; }
-        BufferedImage result = new BufferedImage(source.getWidth(), source.getHeight(), BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = result.createGraphics();
-        try {
-            g.drawImage(source, 0, 0, null);
-            g.setComposite(AlphaComposite.SrcIn);
-            g.setColor(color);
-            g.fillRect(0, 0, result.getWidth(), result.getHeight());
-        } finally { g.dispose(); }
-        return result;
     }
 
     private static BufferedImage image(String relative) { return readImage("ui/concepts/" + relative); }

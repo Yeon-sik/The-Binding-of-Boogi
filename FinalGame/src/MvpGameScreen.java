@@ -1077,9 +1077,9 @@ public final class MvpGameScreen implements GameScreen {
 
     private final class Footer extends JPanel {
         private static final long serialVersionUID = 1L;
-        private final SpriteButton toggle = new SpriteButton("toggle", "Enter  팀 대화", MvpGameScreen.this::openChat);
-        private final SpriteButton collapse = new SpriteButton("collapse", "", () -> setChatMode(ChatMode.COLLAPSED));
-        private final SpriteButton send = new SpriteButton("send", "", MvpGameScreen.this::submitChat);
+        private final SpriteButton toggle = new SpriteButton("toggle", MvpPaperButton.Icon.CHAT, "Enter  팀 대화", MvpGameScreen.this::openChat);
+        private final SpriteButton collapse = new SpriteButton("collapse", MvpPaperButton.Icon.MINUS, "", () -> setChatMode(ChatMode.COLLAPSED));
+        private final SpriteButton send = new SpriteButton("send", MvpPaperButton.Icon.SEND, "", MvpGameScreen.this::submitChat);
 
         Footer() {
             super(null);
@@ -1163,21 +1163,16 @@ public final class MvpGameScreen implements GameScreen {
 
     private final class SpriteButton extends javax.swing.JButton {
         private static final long serialVersionUID = 1L;
-        private final String id;
-        SpriteButton(String id, String text, Runnable action) {
-            super(text); this.id = id; setName("gameChat-" + id);
+        private final MvpPaperButton.Icon icon;
+        SpriteButton(String id, MvpPaperButton.Icon icon, String text, Runnable action) {
+            super(text); this.icon = icon; setName("gameChat-" + id);
             setRolloverEnabled(true); setFocusable(false); setOpaque(false); setBorderPainted(false); setContentAreaFilled(false);
             addActionListener(event -> action.run());
         }
         @Override protected void paintComponent(Graphics graphics) {
-            Graphics2D g = pixels(graphics, uiScale());
-            try {
-                String state = !isEnabled() ? "disabled" : getModel().isPressed() ? "pressed" : getModel().isRollover() ? "hover" : "idle";
-                sprites.chatArt().paint(g, id + "-" + state, 0, 0);
-                if (!getText().isEmpty()) {
-                    g.setFont(sprites.font(11)); g.setColor(LIGHT); g.drawString(getText(), 8, 14);
-                }
-            } finally { g.dispose(); }
+            Graphics2D g = (Graphics2D) graphics.create();
+            try { MvpPaperButton.paint(this, g, icon, sprites.font(11), 0); }
+            finally { g.dispose(); }
         }
     }
 

@@ -45,8 +45,7 @@ final class MvpSprites {
     private final BossFrame[] bossDeath;
 
     MvpSprites() {
-        Path assets = Path.of(System.getProperty("mvp.assets",
-                Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
+        Path assets = assetRoot();
         String monsters = "sprites/pixel-grid-v2/friends-monsters-v1/";
         for (var item : MvpItemCatalog.Item.values()) { load("item-" + item.id, assets, item.assetPath()); }
         MvpBoogiSprites composed;
@@ -251,7 +250,12 @@ final class MvpSprites {
         if (image != null) { images.put(key, image); }
     }
 
-    private static BufferedImage loadImage(Path assets, String relativePath) {
+    static Path assetRoot() {
+        return Path.of(System.getProperty("mvp.assets",
+                Files.isDirectory(Path.of("FinalGame/assets")) ? "FinalGame/assets" : "assets"));
+    }
+
+    static BufferedImage loadImage(Path assets, String relativePath) {
         try (InputStream stream = openAsset(assets, relativePath)) {
             return stream == null ? null : ImageIO.read(stream);
         } catch (IOException ignored) { return null; }
