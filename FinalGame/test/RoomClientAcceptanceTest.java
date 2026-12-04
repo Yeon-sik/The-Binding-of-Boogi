@@ -283,6 +283,12 @@ public final class RoomClientAcceptanceTest {
             var teammate = componentImage(b, "teamSlot");
             check(hasColour(teammate, 0xffffd96e) && hasColour(teammate, 0xffb882ef) && hasColour(teammate, 0xff65dcd5),
                     "the teammate portrait renders the equipped crown, aura and star steps");
+            a.click("lobbyChat");
+            a.click("lobbyMembers");
+            await("lobby list includes both seats", () -> edt(() -> button(a, "lobbyMembers").getText().equals("대화")));
+            capture(a, output.resolve("lobby-members.png"));
+            a.click("lobbyMembers");
+            a.click("lobbyChat");
             capture(b, output.resolve("wardrobe-room-lobby.png"));
             a.click("ready");
             b.click("ready");
@@ -353,7 +359,42 @@ public final class RoomClientAcceptanceTest {
             }
 
             System.out.println("[PASS] v8 Swing clients show the starting room, generated minimap and shared movement");
+            submit(a, "list");
+            await("private roster opens", () -> edt(() -> find(a.panel, "roomMembers").isVisible()));
+            capture(a, output.resolve("room-members.png"));
+            edt(() -> {
+                Component panel = find(a.panel, "roomMembers");
+                int y = (int) (panel.getHeight() * 91.0 / 140);
+                panel.dispatchEvent(new MouseEvent(panel, MouseEvent.MOUSE_CLICKED, 0, 0, 40, y, 1, false));
+                check(chatInput(a).getText().equals("/w " + b.view().profile().tag() + " "), "row selects exact duplicate by tag");
+                chatInput(a).setText("/w 잘못된대상 내용");
+                chatInput(a).postActionEvent();
+                check(!chatInput(a).getText().isEmpty(), "malformed whisper stays in the editor");
+                chatInput(a).setText("");
+                chatInput(a).postActionEvent();
+                return null;
+            });
+            submit(b, "/w " + a.view().profile().tag() + " 비밀 대화");
+            await("private message visible at both ends", () -> displayedChat(a).stream().anyMatch(line -> line.contains("귓속말 받음"))
+                    && displayedChat(b).stream().anyMatch(line -> line.contains("귓속말 보냄")));
+            capture(a, output.resolve("whisper.png"));
             chatRoundTrip(a, b, c);
+            c.click("leaveRoom");
+            await("spectator returns to browser", () -> browser(c));
+            edt(() -> { table(c).setRowSelectionInterval(0, 0); return null; });
+            c.click("spectateRoom");
+            await("third Swing client watches live match", () -> c.view().spectator() && c.view().chatEnabled()
+                    && !c.view().busy() && entered(c));
+            submit(c, "관전 전용");
+            submit(c, "/w " + a.view().profile().tag() + " 관전자 귓속말");
+            await("cross-role whisper", () -> displayedChat(a).stream().anyMatch(line -> line.contains("관전자 귓속말"))
+                    && displayedChat(c).stream().anyMatch(line -> line.contains("관전 전용")));
+            check(displayedChat(a).stream().noneMatch(line -> line.contains("관전 전용"))
+                    && displayedChat(b).stream().noneMatch(line -> line.contains("관전")), "only the intended player hears the whisper");
+            submit(c, "/list");
+            await("spectator roster opens", () -> edt(() -> find(c.panel, "roomMembers").isVisible()));
+            capture(c, output.resolve("spectator-members.png"));
+            c.click("leaveGame");
             capture(a, output.resolve("dungeon-chat.png"));
             a.click("leaveGame");
             await("leave clears the chat input and room history", () -> browser(a)
@@ -501,13 +542,26 @@ public final class RoomClientAcceptanceTest {
         game.getActionMap().get(action).actionPerformed(new ActionEvent(game, ActionEvent.ACTION_PERFORMED, action.toString()));
     }
 
+    private static void submit(UiClient client, String text) throws Exception {
+        edt(() -> {
+            gameKey(client, KeyEvent.VK_ENTER, false);
+            JTextField input = chatInput(client);
+            input.setText(text);
+            input.postActionEvent();
+            check(input.getText().isEmpty(), "chat command accepted");
+            return null;
+        });
+    }
+
     private static void chatRoundTrip(UiClient a, UiClient b, UiClient otherRoom) throws Exception {
         check(!a.view().roomId().equals(otherRoom.view().roomId()), "chat isolation test uses a separate room");
         List<String> sent = new ArrayList<>();
         for (int i = 0; i < 9; i++) {
+            // 앞선 명단 요청과 귓속말도 같은 전송 제한을 사용한다.
+            if (i > 0) { Thread.sleep(200); }
             UiClient sender = i % 2 == 0 ? a : b;
             String text = "한글 | 채팅 " + i;
-            sent.add(sender.view().profile().nickname() + ": " + text);
+            sent.add(sender.view().profile().nickname() + sender.view().profile().tag() + ": " + text);
             edt(() -> {
                 gameKey(sender, KeyEvent.VK_ENTER, false);
                 JTextField input = chatInput(sender);
@@ -519,11 +573,12 @@ public final class RoomClientAcceptanceTest {
             });
             List<String> expected = List.copyOf(sent.subList(Math.max(0, sent.size() - 4), sent.size()));
             await("both peers show the latest messages in server order",
-                    () -> displayedChat(a).equals(expected) && displayedChat(b).equals(expected));
+                    () -> displayedChat(a).stream().filter(line -> line.contains("한글 | 채팅")).toList().equals(expected)
+                            && displayedChat(b).stream().filter(line -> line.contains("한글 | 채팅")).toList().equals(expected));
         }
         check(otherRoom.view().stage() == RoomClientSession.Stage.LOBBY && displayedChat(otherRoom).isEmpty(),
                 "the third client receives no messages from another room");
-        System.out.println("[PASS] v8 room chat in both directions, Korean and delimiters, seven messages and room isolation");
+        System.out.println("[PASS] v8 room chat in both directions, Korean and delimiters, four visible messages and room isolation");
     }
 
     private static JTextField chatInput(UiClient client) {
@@ -1146,8 +1201,10 @@ public final class RoomClientAcceptanceTest {
         @Override public void showLobby(LobbySnapshot lobby) { screen.showLobby(lobby); }
         @Override public void showGame(VerifiedSnapshot game) { screen.showGame(game); }
         @Override public void enableChat(java.util.function.Predicate<String> send) { screen.enableChat(send); }
+        @Override public void showMembers(List<Member> members) { screen.showMembers(members); }
+        @Override public void showWhisper(String caption, String text) { screen.showWhisper(caption, text); }
         @Override public void showNames(java.util.Map<String, String> names) { screen.showNames(names); }
-        @Override public void showChat(String id, String message) { screen.showChat(id, message); }
+        @Override public void showChat(String id, String caption, String message) { screen.showChat(id, caption, message); }
         @Override public void showOutfits(Map<String, PlayerOutfit> outfits) { screen.showOutfits(outfits); }
         @Override public void showMatchGold(long gold) { screen.showMatchGold(gold); }
         @Override public void showPing(long millis) { screen.showPing(millis); }

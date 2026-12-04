@@ -84,7 +84,8 @@ public final class RoomService<S> {
             return;
         }
         session.lastRequest = request.id();
-        if (request instanceof RoomCodec.Chat && !session.chatAttempts.allow()) {
+        if ((request instanceof RoomCodec.Chat || request instanceof RoomCodec.Whisper || request instanceof RoomCodec.Members)
+                && !session.chatAttempts.allow()) {
             session.result(request.id(), "RATE_LIMITED");
             return;
         }
@@ -270,6 +271,7 @@ public final class RoomService<S> {
         switch (request) {
             case RoomCodec.Profile profile -> {
                 session.profileAware = true;
+                session.profileTags |= profile.tags();
                 session.result(profile.id(), "OK", RoomCodec.profile(session.profile));
             }
             case RoomCodec.Rename rename -> {
@@ -390,6 +392,23 @@ public final class RoomService<S> {
                 session.result(subscribe.id(), "OK", RoomCodec.TEAM_CAPABILITY);
                 session.connection.send(room.presenceFrame());
             }
+            case RoomCodec.Members members -> {
+                HostedRoom room = membership(session, members.id(), members.roomId());
+                if (room == null) { return; }
+                if (!session.chatEnabled) { session.result(members.id(), "CHAT_UNAVAILABLE"); return; }
+                try {
+                    String rows = sessions.values().stream().filter(peer -> peer.room == room)
+                            .sorted(java.util.Comparator.comparing((Session peer) -> peer.spectator)
+                                    .thenComparingInt(peer -> peer.participantId().length()).thenComparing(Session::participantId))
+                            .map(peer -> peer.participantId() + ":" + RoomCodec.profile(peer.profile) + ":"
+                                    + matchStore.stageClears(peer.account)).collect(Collectors.joining(","));
+                    session.connection.send("MEMBERS|" + room.id + "|" + rows);
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Cannot read stage totals", e);
+                    session.result(members.id(), "INTERNAL_ERROR");
+                }
+            }
+            case RoomCodec.Whisper whisper -> whisper(session, whisper);
             case RoomCodec.Chat chat -> {
                 HostedRoom room = membership(session, chat.id(), chat.roomId());
                 if (room != null) {
@@ -398,9 +417,8 @@ public final class RoomService<S> {
                         return;
                     }
                     String frame = RoomCodec.chatFrame(session.participantId(), room.id, chat.message());
-                    // 관전자 ID(S<n>)는 팀 기능을 구독해 그 형식을 아는 클라이언트에만 보낸다.
                     sessions.values().stream().filter(peer -> peer.room == room && peer.chatEnabled
-                                    && (!session.spectator || peer.teamAware))
+                                    && session.spectator == peer.spectator)
                             .forEach(peer -> peer.connection.send(frame));
                 }
             }
@@ -430,6 +448,20 @@ public final class RoomService<S> {
     }
 
     /** 위치와 대상은 클라이언트 값이 아니라 서버의 최신 공개 스냅샷에서 정한다. */
+    private void whisper(Session sender, RoomCodec.Whisper request) {
+        HostedRoom room = membership(sender, request.id(), request.roomId());
+        if (room == null) { return; }
+        if (!sender.chatEnabled) { sender.result(request.id(), "CHAT_UNAVAILABLE"); return; }
+        Session recipient = sessions.values().stream().filter(peer -> peer.room == room && peer.chatEnabled
+                && !peer.disconnected && (peer.participantId().equals(request.target())
+                || peer.profile.tag().equals(request.target()))).findFirst().orElse(null);
+        if (recipient == null || !recipient.profileTags) { sender.result(request.id(), "NO_RECIPIENT"); return; }
+        if (recipient == sender) { sender.result(request.id(), "WHISPER_SELF"); return; }
+        String text = "|" + RoomCodec.encoded(request.message());
+        recipient.connection.send("PRIVATE|" + room.id + "|IN|" + RoomCodec.profile(sender.profile) + text);
+        sender.connection.send("PRIVATE|" + room.id + "|OUT|" + RoomCodec.profile(recipient.profile) + text);
+    }
+
     private void signal(Session session, RoomCodec.Signal request) {
         HostedRoom room = membership(session, request.id(), request.roomId());
         if (room == null) { return; }
@@ -620,15 +652,19 @@ public final class RoomService<S> {
         }
 
         private void sendNames() {
-            List<String> names = new ArrayList<>();
-            sessions.values().stream().filter(peer -> peer.room == this).forEach(peer ->
-                    names.add(peer.participantId() + ":" + RoomCodec.encoded(peer.profile.nickname())));
-            reservations.values().stream().filter(away -> away.room == this).forEach(away ->
-                    names.add(away.playerId + ":" + RoomCodec.encoded(away.profile.nickname())));
+            Map<String, AccountProfile> names = new LinkedHashMap<>();
+            sessions.values().stream().filter(peer -> peer.room == this)
+                    .forEach(peer -> names.put(peer.participantId(), peer.profile));
+            reservations.values().stream().filter(away -> away.room == this)
+                    .forEach(away -> names.put(away.playerId, away.profile));
             if (names.isEmpty()) { return; }
-            String frame = "NAMES|" + id + "|" + String.join(",", names);
+            String prefix = "NAMES|" + id + "|";
+            String plain = prefix + names.entrySet().stream().map(entry -> entry.getKey() + ":"
+                    + RoomCodec.encoded(entry.getValue().nickname())).collect(Collectors.joining(","));
+            String tagged = prefix + names.entrySet().stream().map(entry -> entry.getKey() + ":"
+                    + RoomCodec.profile(entry.getValue())).collect(Collectors.joining(","));
             sessions.values().stream().filter(peer -> peer.room == this && peer.profileAware)
-                    .forEach(peer -> peer.connection.send(frame));
+                    .forEach(peer -> peer.connection.send(peer.profileTags ? tagged : plain));
         }
 
         private void sendOutfits() {
@@ -684,6 +720,7 @@ public final class RoomService<S> {
     private final class Reservation {
         private final AccountProfile profile;
         private final boolean profileAware;
+        private final boolean profileTags;
         private final String account;
         private final HostedRoom room;
         private final String playerId;
@@ -699,6 +736,7 @@ public final class RoomService<S> {
         private Reservation(Session session, HostedRoom room, long deadline) {
             profile = session.profile;
             profileAware = session.profileAware;
+            profileTags = session.profileTags;
             account = session.account;
             this.room = room;
             playerId = session.playerId;
@@ -715,6 +753,7 @@ public final class RoomService<S> {
         private void restoreCapabilities(Session session) {
             session.profile = profile;
             session.profileAware = profileAware;
+            session.profileTags = profileTags;
             session.shopAware = shopAware;
             session.wardrobeAware = wardrobeAware;
             session.wardrobeFormat = wardrobeFormat;
@@ -732,6 +771,7 @@ public final class RoomService<S> {
         private long lastRequest;
         private AccountProfile profile;
         private boolean profileAware;
+        private boolean profileTags;
         private String account;
         private String playerId;
         private String spectatorId;

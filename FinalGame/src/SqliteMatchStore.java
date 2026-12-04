@@ -110,6 +110,8 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                     FOREIGN KEY(account_id,item_id) REFERENCES account_items(account_id,item_id) ON DELETE CASCADE
                 ) STRICT
                 """);
+        execute("CREATE INDEX IF NOT EXISTS match_players_account ON match_players(account_id,match_id)");
+        migrateStageClears();
         execute("CREATE VIEW IF NOT EXISTS cleared_matches AS SELECT * FROM matches WHERE outcome = 'CLEARED' AND settled = 1");
         execute("""
                 CREATE TRIGGER IF NOT EXISTS account_assets_on_signup AFTER INSERT ON accounts BEGIN
@@ -125,6 +127,35 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             if (row.next()) { return; }
         }
         execute("ALTER TABLE account_achievements ADD COLUMN " + column + " INTEGER NOT NULL DEFAULT 0 CHECK(" + column + " >= 0)");
+    }
+
+    private void migrateStageClears() {
+        transaction(() -> {
+            try (var query = statement("SELECT 1 FROM pragma_table_info('matches') WHERE name='stage_clears'");
+                    var rows = query.executeQuery()) {
+                if (rows.next()) { return; }
+            }
+            execute("ALTER TABLE matches ADD COLUMN stage_clears INTEGER NOT NULL DEFAULT 0 CHECK(stage_clears >= 0)");
+            // 기존 경기의 원장에서 실제 클리어만 복원한다. 진입 직후 중단한 경기는 증가하지 않는다.
+            try (var query = statement("SELECT match_id,events FROM matches");
+                    var rows = query.executeQuery()) {
+                while (rows.next()) {
+                    long clears = rows.getString(2).lines().map(MatchLedger::decode)
+                            .filter(entry -> entry.event() instanceof GameDomainEvent.StageCleared).count();
+                    update("UPDATE matches SET stage_clears=? WHERE match_id=?", clears, rows.getString(1));
+                }
+            }
+        });
+    }
+
+    @Override public synchronized long stageClears(String account) {
+        try (var query = statement("""
+                SELECT COALESCE(SUM(m.stage_clears),0) FROM match_players p
+                JOIN matches m ON m.match_id=p.match_id WHERE p.account_id=?
+                """, account); var rows = query.executeQuery()) {
+            if (!rows.next()) { throw new SQLException("Missing stage total"); }
+            return rows.getLong(1);
+        } catch (SQLException e) { throw storageFailure(e); }
     }
 
     @Override public synchronized void save(VerifiedSnapshot snapshot, List<MatchLedger.Entry> events,
@@ -166,8 +197,9 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
             }
             for (RewardGrant reward : rewards) { saveReward(snapshot, reward); }
             String outcome = snapshot.game().phase().terminal() ? snapshot.game().phase().name() : "RUNNING";
-            update("UPDATE matches SET snapshot=?,events=?,result_hash=?,outcome=? WHERE match_id=?",
-                    frame, eventFrames, digest(frame + "\n" + eventFrames), outcome, snapshot.matchId());
+            long clears = events.stream().filter(entry -> entry.event() instanceof GameDomainEvent.StageCleared).count();
+            update("UPDATE matches SET snapshot=?,events=?,result_hash=?,outcome=?,stage_clears=? WHERE match_id=?",
+                    frame, eventFrames, digest(frame + "\n" + eventFrames), outcome, clears, snapshot.matchId());
             if (snapshot.game().phase().terminal()) { settle(snapshot.matchId(), outcome, outcome); }
         });
     }

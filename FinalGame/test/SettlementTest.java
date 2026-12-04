@@ -160,6 +160,11 @@ public final class SettlementTest {
             check(store.achievements(ACCOUNT_A).finalClears() == 1 && store.achievements(ACCOUNT_B).finalClears() == 1,
                     "retry settles final clear exactly once for both accounts");
             check(query(database, "SELECT COUNT(*) FROM cleared_matches") == 1, "only completed clear appears");
+            check(store.stageClears(ACCOUNT_A) == 1 && store.stageClears(ACCOUNT_B) == 1, "one clear per player after retries");
+            sql(database, "ALTER TABLE matches DROP COLUMN stage_clears");
+            try (var migrated = new SqliteMatchStore(database)) {
+                check(migrated.stageClears(ACCOUNT_A) == 1 && migrated.stageClears(ACCOUNT_B) == 1, "old ledger backfill");
+            }
             check(store.recover() == 0, "settled match is skipped on restart");
             rejects(() -> match.save(store, List.of(new RewardGrant("late", "P1", 0, Map.of("potion", 1L)))));
             System.out.println("[PASS] migration, acquisition deduplication, conflicting reward refusal, atomic rollback and retry");
@@ -456,7 +461,7 @@ public final class SettlementTest {
         private Fixture() { ledger.append(0, List.of(new GameDomainEvent.MatchStarted(List.of("P1", "P2"), 1))); }
         private void advance(long tick, GameSnapshot.Phase phase) {
             snapshot = new GameSnapshot(tick, phase, 1, snapshot.players(), List.of(), List.of());
-            if (phase == GameSnapshot.Phase.CLEARED) { ledger.append(tick, List.of(new GameDomainEvent.MatchCleared(1))); }
+            if (phase == GameSnapshot.Phase.CLEARED) { ledger.append(tick, List.of(new GameDomainEvent.StageCleared(1), new GameDomainEvent.MatchCleared(1))); }
             if (phase == GameSnapshot.Phase.FAILED) { ledger.append(tick, List.of(new GameDomainEvent.MatchFailed(1, "TEST"))); }
             if (phase == GameSnapshot.Phase.ABORTED) { ledger.append(tick, List.of(new GameDomainEvent.MatchAborted(1, GameModule.AbortReason.PLAYER_LEFT))); }
         }

@@ -20,7 +20,7 @@ final class RoomClientSession {
     private static final long RECONNECT_RETRY_NANOS = 2_000_000_000L;
 
     enum Stage { DISCONNECTED, CONNECTING, AUTH, NICKNAME, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
+    private enum Action { SIGNUP, LOGIN, PROFILE_V2, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2,
         RESUME, RECONNECT, SPECTATE, SUBSCRIBE_TEAM }
     private record Pending(long id, Action action, String argument, long started) { }
@@ -43,6 +43,9 @@ final class RoomClientSession {
 
     private final Consumer<View> listener;
     private final BiConsumer<String, String> chatListener;
+    private Consumer<List<GameScreen.Member>> membersListener = ignored -> { };
+    private BiConsumer<String, String> whisperListener = (caption, text) -> { };
+
     private final Consumer<TeamSignal> signalListener;
     private final Set<Long> abandoned = new LinkedHashSet<>();
     private final Timer maintenance = new Timer(1000, event -> maintain());
@@ -59,6 +62,9 @@ final class RoomClientSession {
     private String message = "서버 주소와 포트를 확인한 뒤 연결하세요.";
     private AccountProfile profile;
     private Map<String, String> names = Map.of();
+    private Map<String, String> chatNames = Map.of();
+    private boolean channels;
+
     private String username = "";
     private List<RoomCodec.RoomInfo> rooms = List.of();
     private String roomId;
@@ -106,6 +112,11 @@ final class RoomClientSession {
         this.chatListener = chatListener;
         this.signalListener = signalListener;
     }
+
+    void onMembers(Consumer<List<GameScreen.Member>> listener) { membersListener = listener; }
+    void onWhisper(BiConsumer<String, String> listener) { whisperListener = listener; }
+
+    String chatName(String seat) { return chatNames.getOrDefault(seat, "참가자"); }
 
     View view() {
         requireEdt();
@@ -174,6 +185,7 @@ final class RoomClientSession {
     private void signOut() {
         username = "";
         profile = null;
+        channels = false;
         costumes = null;
         achievements = null;
         teamStats = false;
@@ -308,7 +320,24 @@ final class RoomClientSession {
         long id = ++requestId;
         String frame;
         try {
-            frame = RoomCodec.chatFrame(Long.toString(id), roomId, text);
+            String messageText = text.strip();
+            boolean list = messageText.equalsIgnoreCase("list") || messageText.equalsIgnoreCase("/list");
+            if (list || messageText.startsWith("/")) {
+                if (!channels) { fail("이 서버는 명단과 귓속말을 지원하지 않습니다."); return false; }
+                if (list) { frame = "MEMBERS|" + id + "|" + roomId; }
+                else {
+                    String[] parts = messageText.split("\\s+", 3);
+                    if (parts.length != 3 || !(parts[0].equalsIgnoreCase("/w") || parts[0].equals("/귓"))) {
+                        fail("명단은 /list, 귓속말은 /w #태그 내용 으로 입력하세요.");
+                        return false;
+                    }
+                    try { frame = RoomCodec.whisper(id, roomId, parts[1], parts[2]); }
+                    catch (IllegalArgumentException e) {
+                        fail("명단에서 태그나 자리 번호를 확인하고 /w #태그 내용 으로 입력하세요.");
+                        return false;
+                    }
+                }
+            } else { frame = RoomCodec.chatFrame(Long.toString(id), roomId, text); }
         } catch (IllegalArgumentException e) {
             fail("채팅은 제어 문자 없이 " + GameProtocol.MAX_CHAT_CHARS + "자까지 입력하세요.");
             return false;
@@ -330,7 +359,7 @@ final class RoomClientSession {
         error = false;
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
-            case PROFILE -> "닉네임 확인 중…";
+            case PROFILE_V2, PROFILE -> "닉네임 확인 중…";
             case RENAME -> "닉네임 저장 중…";
             case LOGIN -> "로그인 중입니다…";
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> "계정 업적을 불러오는 중입니다…";
@@ -370,7 +399,7 @@ final class RoomClientSession {
             case "ROOMS" -> {
                 RoomCodec.requireLength(fields, 2);
                 // 첫 닉네임을 입력하는 동안 다른 방이 바뀔 수 있다. 입장 전 최신 목록을 다시 요청한다.
-                if (stage == Stage.NICKNAME || pending != null && pending.action() == Action.PROFILE) { return; }
+                if (stage == Stage.NICKNAME || pending != null && (pending.action() == Action.PROFILE || pending.action() == Action.PROFILE_V2)) { return; }
                 if (stage != Stage.ROOMS) { throw invalid(); }
                 rooms = RoomCodec.roomList(fields[1]);
                 changed();
@@ -428,19 +457,56 @@ final class RoomClientSession {
                 RoomCodec.requireLength(fields, 3);
                 if (!fields[1].equals(roomId)) { throw invalid(); }
                 Map<String, String> roster = new HashMap<>();
+                Map<String, String> tags = new HashMap<>();
                 for (String entry : fields[2].split(",", -1)) {
-                    String[] pair = entry.split(":", -1);
+                    String[] pair = entry.split(":", 2);
                     RoomCodec.requireLength(pair, 2);
-                    String name = AccountProfile.checkedName(RoomCodec.text(pair[1]));
-                    if (roster.put(RoomCodec.chatSource(pair[0], true), name) != null) { throw invalid(); }
+                    String seat = RoomCodec.chatSource(pair[0], true);
+                    String name;
+                    if (channels) {
+                        AccountProfile member = RoomCodec.profile(pair[1]);
+                        name = member.nickname();
+                        tags.put(seat, member.tag());
+                    } else { name = AccountProfile.checkedName(RoomCodec.text(pair[1])); }
+                    if (name == null || roster.put(seat, name) != null) { throw invalid(); }
                 }
+                Map<String, String> labels = new HashMap<>(roster);
+                labels.replaceAll((seat, name) -> java.util.Collections.frequency(roster.values(), name) > 1
+                        ? name + tags.getOrDefault(seat, "") : name);
+                chatNames = Map.copyOf(labels);
                 names = Map.copyOf(roster);
                 changed();
+            }
+            case "MEMBERS" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!chatEnabled || !fields[1].equals(roomId)) { throw invalid(); }
+                var members = new java.util.ArrayList<GameScreen.Member>();
+                for (String row : fields[2].split(",", -1)) {
+                    String[] columns = row.split(":", -1);
+                    RoomCodec.requireLength(columns, 4);
+                    AccountProfile member = RoomCodec.profile(columns[1] + ":" + columns[2]);
+                    long clears = Long.parseLong(columns[3]);
+                    if (clears < 0 || member.nickname() == null) { throw invalid(); }
+                    members.add(new GameScreen.Member(RoomCodec.chatSource(columns[0], true), member.nickname(), member.tag(), clears));
+                }
+                if (members.size() > 2 + RoomCodec.MAX_SPECTATORS) { throw invalid(); }
+                membersListener.accept(List.copyOf(members));
+            }
+            case "PRIVATE" -> {
+                RoomCodec.requireLength(fields, 5);
+                if (!chatEnabled || !fields[1].equals(roomId)) { throw invalid(); }
+                AccountProfile peer = RoomCodec.profile(fields[3]);
+                String direction = switch (fields[2]) {
+                    case "IN" -> "받음";
+                    case "OUT" -> "보냄";
+                    default -> throw invalid();
+                };
+                whisperListener.accept("[귓속말 " + direction + "] " + peer.nickname() + peer.tag(), RoomCodec.decodeChat(fields[4]));
             }
             case "ROOM_CHAT" -> {
                 RoomCodec.requireLength(fields, 4);
                 if (!chatEnabled || !fields[2].equals(roomId)) { throw invalid(); }
-                chatListener.accept(RoomCodec.chatSource(fields[1], teamEvents), RoomCodec.decodeChat(fields[3]));
+                chatListener.accept(RoomCodec.chatSource(fields[1], true), RoomCodec.decodeChat(fields[3]));
             }
             case "PRESENCE" -> {
                 RoomCodec.requireLength(fields, 3);
@@ -483,6 +549,10 @@ final class RoomClientSession {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
         if (abandoned.remove(id)) { return; }
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.PROFILE_V2) {
+            begin(Action.PROFILE, "", "");
+            return;
+        }
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.PROFILE) {
             // 프로필을 지원하지 않는 이전 서버도 기존 기능은 이용할 수 있다.
             stage = Stage.ROOMS;
@@ -543,7 +613,7 @@ final class RoomClientSession {
         pending = null;
         if (!fields[2].equals("OK")) {
             switch (completed.action()) {
-                case PROFILE -> { disconnect("계정 정보를 읽지 못했습니다. 다시 로그인하세요."); return; }
+                case PROFILE_V2, PROFILE -> { disconnect("계정 정보를 읽지 못했습니다. 다시 로그인하세요."); return; }
                 case RESUME -> { teamSupported = false; refreshRooms(); return; }
                 case RECONNECT -> { reconnectRejected(fields[2]); return; }
                 case SUBSCRIBE_TEAM -> { message = roomMessage(); changed(); return; }
@@ -559,9 +629,10 @@ final class RoomClientSession {
             case LOGIN -> {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
-                begin(Action.PROFILE, "", "");
+                begin(Action.PROFILE_V2, "", "");
             }
-            case PROFILE, RENAME -> {
+            case PROFILE_V2, PROFILE, RENAME -> {
+                if (completed.action() == Action.PROFILE_V2) { channels = true; }
                 profile = RoomCodec.profile(fields[3]);
                 if (profile.nickname() == null) {
                     stage = Stage.NICKNAME;
@@ -725,6 +796,7 @@ final class RoomClientSession {
 
     private void clearRoom() {
         names = Map.of();
+        chatNames = Map.of();
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
@@ -851,6 +923,8 @@ final class RoomClientSession {
             case "INVALID_CREDENTIALS" -> "아이디 또는 비밀번호가 올바르지 않습니다.";
             case "ALREADY_LOGGED_IN" -> "이미 로그인한 계정입니다. 다른 창의 연결을 종료한 뒤 다시 시도하세요.";
             case "RATE_LIMITED" -> "요청이 너무 많습니다. 잠시 후 다시 시도하세요.";
+            case "NO_RECIPIENT" -> "같은 방에서 대화 가능한 상대를 찾지 못했습니다. /list로 확인하세요.";
+            case "WHISPER_SELF" -> "자기 자신에게는 귓속말을 보낼 수 없습니다.";
             case "CHAT_UNAVAILABLE" -> "채팅이 연결되지 않았습니다.";
             case "ROOM_FULL" -> "방이 가득 찼습니다. 다른 방을 선택하세요.";
             case "ROOM_PLAYING" -> "이미 경기가 진행 중인 방입니다. 다른 방을 선택하세요.";

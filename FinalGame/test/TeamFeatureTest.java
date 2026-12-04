@@ -44,6 +44,9 @@ public final class TeamFeatureTest {
     }
 
     private static void codec() {
+        check(RoomCodec.whisperTarget("p31").equals("P31"), "replacement seats retain their server IDs");
+        check(RoomCodec.whisperTarget("동명이인#abc123yz").equals("#ABC123YZ"), "nickname plus tag");
+        rejects(() -> RoomCodec.whisperTarget("동명이인"), "ambiguous nickname");
         var signal = new TeamSignal("P2", TeamSignal.Kind.FOCUS, 400, 200, "M3");
         String frame = RoomCodec.signalFrame("R4", signal);
         check(frame.equals("SIGNAL|R4|P2|FOCUS|400|200|M3"), "signal frame: " + frame);
@@ -223,30 +226,59 @@ public final class TeamFeatureTest {
             watcher.awaitResult("SPECTATOR");
             watcher.request("SIGNAL", "|" + room + "|HELP", "SPECTATOR");
 
+            Client second = fixture.player(false);
+            extra.add(second);
+            second.room = room;
+            check(second.request("SPECTATE", "|" + room, "OK").equals("S2"), "second spectator");
+            second.sync(); second.subscribeChat();
             watcher.send(RoomCodec.chatFrame(Long.toString(watcher.nextId()), room, "화이팅"));
-            String cheer = a.awaitFrame("ROOM_CHAT");
-            check(cheer.startsWith("ROOM_CHAT|S1|" + room + "|"), "team clients see spectator chat: " + cheer);
-            b.send(RoomCodec.chatFrame(Long.toString(b.nextId()), room, "고마워"));
-            String reply = a.awaitFrame("ROOM_CHAT");
-            check(reply.startsWith("ROOM_CHAT|P2|"), "player chat still reaches players: " + reply);
-            // 같은 연결의 프레임은 순서대로 오므로, 자기 채팅을 받기 전까지 관전자 채팅이 없으면 받지 않은 것이다.
-            b.await(() -> b.framesOf("ROOM_CHAT").stream().anyMatch(frame -> frame.startsWith("ROOM_CHAT|P2|")));
-            check(b.framesOf("ROOM_CHAT").stream().noneMatch(frame -> frame.startsWith("ROOM_CHAT|S1|")),
-                    "older chat clients never receive spectator IDs");
-            watcher.await(() -> watcher.framesOf("ROOM_CHAT").stream().anyMatch(frame -> frame.startsWith("ROOM_CHAT|P2|")));
+            check(second.awaitFrame("ROOM_CHAT").startsWith("ROOM_CHAT|S1|"), "spectators share chat");
+            b.send(RoomCodec.chatFrame(Long.toString(b.nextId()), room, "준비"));
+            check(a.awaitFrame("ROOM_CHAT").startsWith("ROOM_CHAT|P2|"), "players share chat");
+
+            AccountProfile target = RoomCodec.profile(watcher.request("PROFILE", "", "OK"));
+            a.send(RoomCodec.whisper(a.nextId(), room, target.tag(), "개인 | 메시지"));
+            String incoming = watcher.awaitFrame("PRIVATE");
+            check(incoming.startsWith("PRIVATE|" + room + "|IN|") && RoomCodec.decodeChat(RoomCodec.fields(incoming)[4])
+                    .equals("개인 | 메시지"), "tag whisper reaches only selected duplicate nickname");
+            check(a.awaitFrame("PRIVATE").contains("|OUT|"+ target.tag()), "sender sees private receipt");
+            watcher.send(RoomCodec.whisper(watcher.nextId(), room, "P2", "답장"));
+            check(b.awaitFrame("PRIVATE").contains("|IN|" + target.tag()), "spectator can whisper to a player");
+            check(watcher.awaitFrame("PRIVATE").contains("|OUT|"), "spectator sees receipt");
+            for (Client peer : List.of(a, b, watcher, second)) {
+                peer.request("LIST_ROOMS", "", "OK");
+                String forbidden = peer == a || peer == b ? "ROOM_CHAT|S" : "ROOM_CHAT|P";
+                check(peer.framesOf("ROOM_CHAT").stream().noneMatch(frame -> frame.startsWith(forbidden)), "channel isolation");
+                int expected = peer == watcher ? 2 : peer == second ? 0 : 1;
+                check(peer.framesOf("PRIVATE").size() == expected, "only sender and recipient receive whispers");
+            }
 
             a.send("SIGNAL|" + a.nextId() + "|" + room + "|GATHER");
             check(watcher.awaitFrame("SIGNAL").startsWith("SIGNAL|" + room + "|P1|GATHER|"), "spectators see signals");
             a.attack();
             watcher.await(() -> watcher.killsBy("P1") == 1);
 
-            for (int i = 0; i < RoomCodec.MAX_SPECTATORS - 1; i++) {
+            for (int i = 1; i < RoomCodec.MAX_SPECTATORS - 1; i++) {
                 Client more = fixture.player(false);
                 extra.add(more);
                 more.request("SPECTATE", "|" + room, "OK");
             }
             try (Client full = fixture.player(false)) {
                 full.request("SPECTATE", "|" + room, "SPECTATORS_FULL");
+                String other = full.create("다른 방");
+                full.sync(); full.subscribeChat();
+                full.send(RoomCodec.whisper(full.nextId(), other, target.tag(), "다른 방"));
+                full.awaitResult("NO_RECIPIENT");
+                full.request("MEMBERS", "|" + room, "NOT_MEMBER");
+                a.send("MEMBERS|" + a.nextId() + "|" + room);
+                String[] rows = RoomCodec.fields(a.awaitFrame("MEMBERS"))[2].split(",");
+                check(rows.length == 6 && rows[0].startsWith("P1:#") && rows[1].startsWith("P2:#")
+                        && rows[2].equals("S1:" + RoomCodec.profile(target) + ":0"), "private six-person list");
+                b.request("LIST_ROOMS", "", "OK");
+                check(b.framesOf("MEMBERS").isEmpty(), "list is visible only to its requester");
+                second.leave();
+                b.send(RoomCodec.whisper(b.nextId(), room, "S2", "퇴장 후"));
+                b.awaitResult("NO_RECIPIENT");
             }
 
             a.leave();
@@ -517,7 +549,7 @@ public final class TeamFeatureTest {
             username = name;
             send(RoomCodec.credentials("LOGIN", nextId(), name, PASSWORD));
             awaitResult("OK");
-            if (RoomCodec.profile(request("PROFILE", "", "OK")).nickname() == null) {
+            if (RoomCodec.profile(request("PROFILE_V2", "", "OK")).nickname() == null) {
                 request("LIST_ROOMS", "", "NICKNAME_REQUIRED");
                 request("RENAME", "|" + RoomCodec.encoded("부기"), "OK");
             }
@@ -649,7 +681,7 @@ public final class TeamFeatureTest {
                         lobby = frame;
                     }
                     case "PONG", "ROOMS" -> { }
-                    case "NAMES", "PRESENCE", "SIGNAL", "ROOM_CHAT", "SPECTATE_END", "OUTFITS", "MATCH_GOLD" -> frames.add(frame);
+                    case "MEMBERS", "PRIVATE", "NAMES", "PRESENCE", "SIGNAL", "ROOM_CHAT", "SPECTATE_END", "OUTFITS", "MATCH_GOLD" -> frames.add(frame);
                     default -> throw new AssertionError("Unexpected frame: " + frame);
                 }
             }
