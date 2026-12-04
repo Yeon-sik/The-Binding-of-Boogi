@@ -97,6 +97,15 @@ public final class RoomClientAcceptanceTest {
         System.out.println("ALL ROOM CLIENT TESTS PASSED (v7 and v8 Swing controls, pinned TLS)");
     }
 
+    private static void nextBookPage(UiClient client) throws Exception {
+        edt(() -> {
+            var panel = (JComponent) find(client.panel, "codexBook");
+            var key = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_PAGE_DOWN, 0);
+            panel.getActionForKeyStroke(key).actionPerformed(new java.awt.event.ActionEvent(panel, 0, ""));
+            return null;
+        });
+    }
+
     private static void dungeonScreen(Path output) throws Exception {
         var store = new ShopTestStore();
         var rooms = new RoomService<>(new AuthService(new MemoryUserStore()),
@@ -129,13 +138,10 @@ public final class RoomClientAcceptanceTest {
                     await("open codex", () -> edt(() -> find(a.panel, "codexBook").isShowing()
                             || find(a.panel, "codexBook").isVisible()));
                     capture(a, output.resolve("codex-monsters.png"));
-                    edt(() -> {
-                        var panel = (JComponent) find(a.panel, "codexBook");
-                        var key = javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_PAGE_DOWN, 0);
-                        panel.getActionForKeyStroke(key).actionPerformed(new java.awt.event.ActionEvent(panel, 0, ""));
-                        return null;
-                    });
+                    nextBookPage(a);
                     capture(a, output.resolve("codex-bosses.png"));
+                    nextBookPage(a);
+                    capture(a, output.resolve("codex-items.png"));
                     a.click("codexBack");
                 }
                 if (client == b) {
@@ -1256,7 +1262,7 @@ public final class RoomClientAcceptanceTest {
 
     private static final class ShopTestStore implements MatchStore {
         @Override public Codex codex(String account) {
-            return new Codex(Map.of("cat", new Codex.Count(7,0), "vscode", new Codex.Count(3,1)));
+            return new Codex(Map.of("cat", new Codex.Count(7,0), "vscode", new Codex.Count(3,1), "stale-lunch", new Codex.Count(2,0)));
         }
         private final java.util.Map<String, Wardrobe> wardrobes = new java.util.HashMap<>();
         private final AtomicReference<WardrobeGate> delayWardrobe = new AtomicReference<>();

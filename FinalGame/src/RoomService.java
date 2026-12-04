@@ -305,6 +305,7 @@ public final class RoomService<S> {
             }
             case RoomCodec.Book book -> {
                 try {
+                    session.drops = book.drops();
                     session.book = matchStore.codex(session.account);
                     session.result(book.id(), "OK", session.book.encode());
                 } catch (UncheckedIOException e) {
@@ -634,13 +635,14 @@ public final class RoomService<S> {
                     List<String> events = ledger.append(match.snapshot().tick(), match.events()).stream()
                             .map(MatchLedger.Entry::frame).toList();
                     latestSnapshot = ledger.checkpoint(match.snapshot());
-                    String classic = RoomCodec.snapshot(latestSnapshot);
+                    String classic = RoomCodec.snapshot(latestSnapshot, false, false);
                     boolean includeItems = sessions.values().stream().anyMatch(peer -> peer.room == this && peer.inventory);
-                    String withItems = includeItems ? RoomCodec.snapshot(latestSnapshot, true) : classic;
+                    String withItems = includeItems ? RoomCodec.snapshot(latestSnapshot, true, false) : classic;
+                    String drops = RoomCodec.hasDrops(latestSnapshot) ? RoomCodec.snapshot(latestSnapshot) : null;
                     // 저장 실패는 게임 루프의 종료 경로로 전파한다. 커밋된 획득만 재시작 후 복구한다.
                     matchStore.save(latestSnapshot, ledger.entries(), accountsByPlayer, match.rewards());
-                    for (String event : events) { send(update, event, event, true); }
-                    send(update, classic, withItems, true);
+                    for (String event : events) { send(update, event, event, null, true); }
+                    send(update, classic, withItems, drops, true);
                     publishMatchGold(match.snapshot());
                     if (match.snapshot().phase().terminal() || match.events().stream().anyMatch(e ->
                             e instanceof GameDomainEvent.MonsterKilled || e instanceof GameDomainEvent.ItemAcquired)) {
@@ -649,7 +651,7 @@ public final class RoomService<S> {
                 }
                 if (lobbyChanged) {
                     String frame = RoomCodec.lobby(lobby);
-                    send(update, frame, frame, false);
+                    send(update, frame, frame, null, false);
                 }
             } catch (IllegalArgumentException e) {
                 LOG.log(System.Logger.Level.ERROR, "Invalid match publication in room " + id, e);
@@ -661,11 +663,11 @@ public final class RoomService<S> {
          * 재접속한 세션과 관전자는 SYNC 응답의 원장 전체 재전송부터 받아야 하므로, 그 전에는 경기 프레임을
          * 보내지 않는다. 중간 순번만 먼저 받으면 클라이언트 원장 검증이 실패한다.
          */
-        private void send(RoomRuntime.Update update, String classic, String withItems, boolean match) {
+        private void send(RoomRuntime.Update update, String classic, String withItems, String drops, boolean match) {
             sessions.values().stream().filter(peer -> update.sessionIds().contains(peer.id)
                             ? !(match && peer.awaitingReplay)
                             : peer.room == this && peer.spectator && peer.synced)
-                    .forEach(peer -> peer.connection.send(peer.inventory ? withItems : classic));
+                    .forEach(peer -> peer.connection.send(peer.drops && drops != null ? drops : peer.inventory ? withItems : classic));
         }
 
         private void publishMatchGold(GameSnapshot snapshot) {
@@ -742,7 +744,7 @@ public final class RoomService<S> {
             if (latestSnapshot != null && !failed && players().stream().allMatch(player ->
                     player.account.equals(accountsByPlayer.get(player.playerId)))) {
                 for (MatchLedger.Entry entry : ledger.entries()) { connection.send(entry.frame()); }
-                connection.send(RoomCodec.snapshot(latestSnapshot, peer.inventory));
+                connection.send(RoomCodec.snapshot(latestSnapshot, peer.inventory, peer.drops));
             }
         }
     }
@@ -750,6 +752,7 @@ public final class RoomService<S> {
     /** 끊긴 세션이 남긴 경기 자리와, 같은 클라이언트가 이어받을 때 필요한 기능 협상 결과. */
     private final class Reservation {
         private final AccountProfile profile;
+        private final boolean drops;
         private final Codex book;
         private final boolean profileAware;
         private final boolean profileTags;
@@ -767,6 +770,7 @@ public final class RoomService<S> {
 
         private Reservation(Session session, HostedRoom room, long deadline) {
             profile = session.profile;
+            drops = session.drops;
             book = session.book;
             profileAware = session.profileAware;
             profileTags = session.profileTags;
@@ -785,6 +789,7 @@ public final class RoomService<S> {
 
         private void restoreCapabilities(Session session) {
             session.profile = profile;
+            session.drops = drops;
             session.book = book;
             session.profileAware = profileAware;
             session.profileTags = profileTags;
@@ -804,6 +809,7 @@ public final class RoomService<S> {
         private volatile boolean disconnected;
         private long lastRequest;
         private AccountProfile profile;
+        private boolean drops;
         private Codex book;
         private boolean profileAware;
         private boolean profileTags;

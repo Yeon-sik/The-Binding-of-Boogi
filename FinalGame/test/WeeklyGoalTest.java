@@ -341,6 +341,8 @@ public final class WeeklyGoalTest {
 
             check(one.request("ACHIEVEMENTS", "", "OK").equals("0,0,0"), "new account starts at zero");
             check(two.request("ACHIEVEMENTS", "", "OK").equals("0,0,0"), "teammate starts at zero");
+            check(one.request("CODEX_V2", "", "OK").isEmpty() && two.request("CODEX_V2", "", "OK").isEmpty(),
+                    "new accounts have no discoveries");
             one.join("R1");
             two.join("R1");
             other.join("R2");
@@ -490,6 +492,8 @@ public final class WeeklyGoalTest {
         GameSnapshot cleared = active.view.game();
         Client exiting = active.self(cleared).hp() > 0 ? active : partner;
         check(exiting.self(cleared).hp() > 0, "a surviving player can take the unlocked stairs");
+        check(cleared.itemOffers().size() == 1 && cleared.itemOffers().getFirst().drop(), "boss always leaves one shared drop");
+        if (!explore) { exiting.collectDrop(); }
         exiting.useStageExit();
     }
 
@@ -1081,6 +1085,27 @@ public final class WeeklyGoalTest {
             }
         }
 
+        private Codex book = Codex.EMPTY;
+
+        private void collectDrop() throws IOException {
+            var offer = view.game().itemOffers().getFirst();
+            check(!book.entries().containsKey(offer.itemId()), "a visible drop alone is not a discovery");
+            long start = view.game().tick();
+            while (view.game().tick() - start < 140) {
+                var game = view.game();
+                var player = self(game);
+                int dx = offer.x() - player.x() - 14, dy = offer.y() - player.y() - 14;
+                if (Math.hypot(dx,dy) < 40) { break; }
+                inputFrom(view, new GameInput.Move(Integer.signum(dx), Integer.signum(dy)));
+                await(() -> view.game().tick() > game.tick());
+            }
+            inputFrom(view, new GameInput.Move(0,0));
+            inputFrom(view, new GameInput.Interact());
+            await(() -> book.entries().containsKey(offer.itemId()));
+            check(view.game().itemOffers().isEmpty() && book.entries().get(offer.itemId()).total() == 1
+                    && count(GameDomainEvent.ItemAcquired.class) == 1, "pickup consumes the shared offer and registers once");
+        }
+
         private void useStageExit() throws IOException {
             long start = view.game().tick();
             var size = MvpRoomGrid.sizeOf(view.game());
@@ -1144,6 +1169,7 @@ public final class WeeklyGoalTest {
                             check(fields[1].equals(room), "foreign gold update");
                             matchGold = Long.parseLong(fields[2]);
                         }
+                        case "CODEX" -> book = Codex.decode(fields[1]);
                         case "ROOMS" -> RoomCodec.roomList(fields[1]);
                         case "LOBBY" -> check(RoomCodec.lobby(frame).roomId().equals(room), "foreign lobby");
                         case "EVENT" -> {

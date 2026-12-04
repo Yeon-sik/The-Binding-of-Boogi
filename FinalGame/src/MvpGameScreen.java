@@ -601,6 +601,7 @@ public final class MvpGameScreen implements GameScreen {
         } else if (inShop()) {
             hints += inventory ? "    E  포션 구매" : "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)";
         }
+        if (latest != null && latest.game().itemOffers().stream().anyMatch(GameSnapshot.ItemOffer::drop)) { hints += "    E  아이템 줍기"; }
         if (signalSender != null) { hints += "    1 여기로 · 2 도와줘 · 3 집중"; }
         controls.setText(hints.strip());
     }
@@ -784,11 +785,12 @@ public final class MvpGameScreen implements GameScreen {
         if (player == null || player.hp() == 0) { return; }
         String hint;
         if (key == KeyEvent.VK_E) {
-            if (dungeon != null && dungeon.stageExitOpen(latest.game().phase())) {
+            if (dungeon != null && dungeon.stageExitOpen(latest.game().phase())
+                    && MvpStageExit.inRange(MvpRoomGrid.sizeOf(latest.game()), player.x(), player.y())) {
                 send(new GameInput.Interact());
                 return;
             }
-            if (latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
+            if (latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion()) || !latest.game().itemOffers().isEmpty()) {
                 hint = interactionHint(player);
                 if (hint == null) { send(new GameInput.Interact()); return; }
             } else {
@@ -814,7 +816,7 @@ public final class MvpGameScreen implements GameScreen {
             var offer = nearest.get();
             if (player.items().contains(offer.itemId())) { return "이미 획득한 아이템입니다"; }
             if (player.gold() < offer.price()) { return "골드 부족 · " + offer.price() + " G 필요"; }
-            if (offer.itemId().equals("stale-lunch") && player.hp() == player.maxHp()) { return "체력이 가득 찼습니다"; }
+            if (!offer.drop() && offer.itemId().equals("stale-lunch") && player.hp() == player.maxHp()) { return "체력이 가득 찼습니다"; }
             return null;
         }
         if (inShop() && Math.hypot(MvpRoomGrid.sizeOf(latest.game()).centerX() - player.x() - 14,
@@ -841,7 +843,7 @@ public final class MvpGameScreen implements GameScreen {
             }
             GameInput.Attack attack = attack();
             // 아이템 모드는 서버의 50ms 판정에 맞춰 갱신한다. 실제 발사 간격은 서버의 공속 수치가 정한다.
-            long attackRefresh = latest != null && latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())
+            long attackRefresh = hasRunInventory()
                     ? MvpGameRules.TICK_NANOS : ATTACK_INTERVAL;
             if (attack != null && now - lastAttack >= attackRefresh) {
                 send(attack);
@@ -1279,10 +1281,17 @@ public final class MvpGameScreen implements GameScreen {
         } finally { g.dispose(); }
     }
 
+    private boolean hasRunInventory() {
+        if (latest == null) { return false; }
+        var player = localPlayer();
+        return latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())
+                || player != null && !player.items().isEmpty();
+    }
+
     private void paintInventory(Graphics2D graphics, GameSnapshot world, double scale, int width, int height) {
         canvas.inventoryScale = 0;
         if (world == null || dungeon == null || mapExpanded() || latest == null
-                || !latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) { return; }
+                || !hasRunInventory()) { return; }
         var player = localPlayer();
         if (player == null) { return; }
         int left = width - 169, top = 181;
@@ -1337,7 +1346,7 @@ public final class MvpGameScreen implements GameScreen {
         @Override public String getToolTipText(MouseEvent event) {
             var player = localPlayer();
             if (player == null || inventoryScale <= 0 || latest == null
-                    || !latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) { return null; }
+                    || !hasRunInventory()) { return null; }
             var item = MvpItemArt.inventoryItemAt(player, (event.getX() - inventoryLeft) / inventoryScale,
                     (event.getY() - inventoryTop) / inventoryScale);
             if (item == null) { return null; }

@@ -50,7 +50,7 @@ final class MvpItemArt {
                 center(g, item.name, offer.x(), offer.y() + 37);
                 g.setFont(sprites.font(9)); g.setColor(available ? new Color(246, 197, 105) : new Color(177, 168, 172));
                 String label = offer.ownerPlayerId() != null ? available ? "내 보상 · E 선택" : "동료 보상"
-                        : offer.price() + " G · E 구매";
+                        : offer.drop() ? item.grade() + " · E 줍기" : offer.price() + " G · E 구매";
                 center(g, label, offer.x(), offer.y() + 51);
             } finally { g.dispose(); }
         }
@@ -60,7 +60,7 @@ final class MvpItemArt {
             graphics.drawOval(focused.x() - 34, focused.y() + 3, 68, 25);
             graphics.drawImage(sprites.hudArt().itemDescription(room.width() - 64), 32, room.height() - 61, null);
             graphics.setFont(sprites.font(12)); graphics.setColor(new Color(248, 220, 172));
-            center(graphics, item.name + " · " + (focused.price() == 0 ? "E 선택" : focused.price() + " G · E 구매"), room.centerX(), room.height() - 40);
+            center(graphics, item.name + " · " + (focused.drop() ? item.grade() + " · E 줍기" : focused.price() == 0 ? "E 선택" : focused.price() + " G · E 구매"), room.centerX(), room.height() - 40);
             graphics.setFont(sprites.font(11)); graphics.setColor(new Color(230, 222, 213));
             center(graphics, item.description, room.centerX(), room.height() - 23);
         }
