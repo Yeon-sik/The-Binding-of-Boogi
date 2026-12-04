@@ -37,14 +37,15 @@ public final class TeamFeatureTest {
             legacyClientAbortsImmediately(fixture);
             ticketReconnectKeepsTheMatch(fixture);
             loginResumeAndGraceExpiry(fixture);
+            fixedSeats(fixture);
             spectatorWatchesWithoutPlaying(fixture);
             clientSessionReconnects(fixture);
         }
-        System.out.println("ALL TEAM FEATURE TESTS PASSED: 6 groups, protocol " + PROTOCOL);
+        System.out.println("ALL TEAM FEATURE TESTS PASSED: 7 groups, protocol " + PROTOCOL);
     }
 
     private static void codec() {
-        check(RoomCodec.whisperTarget("p31").equals("P31"), "replacement seats retain their server IDs");
+        check(RoomCodec.whisperTarget("p1").equals("P1"), "seat targets ignore case");
         check(RoomCodec.whisperTarget("동명이인#abc123yz").equals("#ABC123YZ"), "nickname plus tag");
         rejects(() -> RoomCodec.whisperTarget("동명이인"), "ambiguous nickname");
         var signal = new TeamSignal("P2", TeamSignal.Kind.FOCUS, 400, 200, "M3");
@@ -198,6 +199,35 @@ public final class TeamFeatureTest {
         System.out.println("[PASS] login resumes a held seat and the grace expiry cancels the match once");
     }
 
+    private static void fixedSeats(Fixture fixture) throws Exception {
+        try (Client first = fixture.player(false); Client staying = fixture.player(false); Client next = fixture.player(false)) {
+            String room = first.create("고정 자리");
+            staying.join(room);
+            check(first.player.equals("P1") && staying.player.equals("P2"), "each room starts with P1 and P2");
+            String oldTag = RoomCodec.profile(first.request("PROFILE_V2", "", "OK")).tag();
+            first.sync(); staying.sync(); staying.subscribeChat();
+            first.ready(); staying.ready();
+            staying.await(staying::running);
+            first.leave();
+            staying.await(() -> staying.aborted(GameModule.AbortReason.PLAYER_LEFT));
+            next.join(room);
+            check(next.player.equals("P1"), "replacement fills P1");
+            next.sync(); next.subscribeChat();
+            check(next.view == null, "new P1 does not inherit the former player's match");
+            check(RoomCodec.lobby(next.lobby).members().stream().map(LobbySnapshot.Member::playerId).toList()
+                    .equals(List.of("P1", "P2")), "stable lobby ordering");
+            staying.request("SET_READY", "|" + room + "|1|" + oldTag, "ROSTER_CHANGED");
+            staying.send(RoomCodec.whisper(staying.nextId(), room, oldTag, "이전 상대"));
+            staying.awaitResult("NO_RECIPIENT");
+            String newTag = RoomCodec.profile(next.request("PROFILE_V2", "", "OK")).tag();
+            staying.request("SET_READY", "|" + room + "|1|" + newTag, "OK");
+            next.ready();
+            next.await(next::running);
+            check(next.view.game().players().getFirst().playerId().equals("P1"), "new match starts in seat order");
+        }
+        System.out.println("[PASS] fixed player seats, new account identity and stale target rejection");
+    }
+
     private static void spectatorWatchesWithoutPlaying(Fixture fixture) throws Exception {
         List<Client> extra = new ArrayList<>();
         try (Client a = fixture.player(true); Client b = fixture.player(true); Client watcher = fixture.player(false)) {
@@ -261,7 +291,7 @@ public final class TeamFeatureTest {
             for (int i = 1; i < RoomCodec.MAX_SPECTATORS - 1; i++) {
                 Client more = fixture.player(false);
                 extra.add(more);
-                more.request("SPECTATE", "|" + room, "OK");
+                check(more.request("SPECTATE", "|" + room, "OK").equals("S" + (i + 2)), "ordered spectator seats");
             }
             try (Client full = fixture.player(false)) {
                 full.request("SPECTATE", "|" + room, "SPECTATORS_FULL");
@@ -279,6 +309,23 @@ public final class TeamFeatureTest {
                 second.leave();
                 b.send(RoomCodec.whisper(b.nextId(), room, "S2", "퇴장 후"));
                 b.awaitResult("NO_RECIPIENT");
+                full.leave();
+                check(full.request("SPECTATE", "|" + room, "OK").equals("S2"), "reuse S2 while S1, S3 and S4 stay seated");
+                full.room = room;
+                full.leave();
+                watcher.leave();
+                check(second.request("SPECTATE", "|" + room, "OK").equals("S1"), "lowest of two vacancies first");
+                second.room = room;
+                check(watcher.request("SPECTATE", "|" + room, "OK").equals("S2"), "next vacancy second");
+                watcher.room = room;
+                watcher.sync();
+
+                extra.get(1).close(); // S3의 비정상 종료. S4는 이동하지 않는다.
+                a.await(() -> {
+                    String latest = a.framesOf("NAMES").getLast();
+                    return latest.contains("S4:") && !latest.contains("S3:");
+                });
+                check(full.request("SPECTATE", "|" + room, "OK").equals("S3"), "reuse a disconnected seat");
             }
 
             a.leave();

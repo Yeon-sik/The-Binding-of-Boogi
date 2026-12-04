@@ -386,7 +386,7 @@ public final class RoomClientAcceptanceTest {
             await("third Swing client watches live match", () -> c.view().spectator() && c.view().chatEnabled()
                     && !c.view().busy() && entered(c));
             submit(c, "관전 전용");
-            submit(c, "/w " + a.view().profile().tag() + " 관전자 귓속말");
+            submit(c, "/w P1 관전자 귓속말");
             await("cross-role whisper", () -> displayedChat(a).stream().anyMatch(line -> line.contains("관전자 귓속말"))
                     && displayedChat(c).stream().anyMatch(line -> line.contains("관전 전용")));
             check(displayedChat(a).stream().noneMatch(line -> line.contains("관전 전용"))

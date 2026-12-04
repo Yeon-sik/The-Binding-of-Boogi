@@ -381,7 +381,8 @@ public final class RoomService<S> {
                 HostedRoom room = membership(session, subscribe.id(), subscribe.roomId());
                 if (room != null) {
                     session.chatEnabled = session.synced;
-                    session.result(subscribe.id(), session.chatEnabled ? "OK" : "CHAT_UNAVAILABLE");
+                    if (session.chatEnabled) { session.result(subscribe.id(), "OK", RoomCodec.TAGGED_READY); }
+                    else { session.result(subscribe.id(), "CHAT_UNAVAILABLE"); }
                 }
             }
             case RoomCodec.SubscribeTeam subscribe -> {
@@ -428,7 +429,8 @@ public final class RoomService<S> {
                 if (room == null) { return; }
                 if (session.spectator) { session.result(ready.id(), "SPECTATOR"); return; }
                 if (ready.teammate() != null && sessions.values().stream().noneMatch(peer ->
-                        peer != session && peer.room == room && !peer.spectator && ready.teammate().equals(peer.playerId))) {
+                        peer != session && peer.room == room && !peer.spectator
+                                && (ready.teammate().equals(peer.playerId) || ready.teammate().equals(peer.profile.tag())))) {
                     session.result(ready.id(), "ROSTER_CHANGED");
                     return;
                 }
@@ -513,8 +515,9 @@ public final class RoomService<S> {
         HostedRoom room = rooms.get(request.roomId());
         if (room == null) { session.result(request.id(), "NO_SUCH_ROOM"); return; }
         if (room.lobby.members().isEmpty()) { session.result(request.id(), "NOTHING_TO_WATCH"); return; }
-        if (room.spectators().size() >= RoomCodec.MAX_SPECTATORS) { session.result(request.id(), "SPECTATORS_FULL"); return; }
-        String spectatorId = "S" + room.nextSpectator++;
+        String spectatorId = RoomRuntime.firstVacant("S", RoomCodec.MAX_SPECTATORS,
+                room.spectators().stream().map(Session::participantId).toList());
+        if (spectatorId == null) { session.result(request.id(), "SPECTATORS_FULL"); return; }
         session.enterSpectator(room, spectatorId);
         session.result(request.id(), "OK", spectatorId);
         room.sendOutfits();
@@ -549,7 +552,6 @@ public final class RoomService<S> {
         private Map<String, String> accountsByPlayer;
         private VerifiedSnapshot latestSnapshot;
         private boolean failed;
-        private long nextSpectator = 1;
 
         private HostedRoom(String id, String name, boolean permanent) {
             this.id = id;
@@ -709,7 +711,9 @@ public final class RoomService<S> {
         private void replay(Session peer) {
             var connection = peer.connection;
             connection.send(RoomCodec.lobby(lobby));
-            if (latestSnapshot != null && !failed) {
+            // 같은 번호를 새 계정이 이어받았으면 이전 경기의 캐릭터와 결과를 새 사람으로 표시하지 않는다.
+            if (latestSnapshot != null && !failed && players().stream().allMatch(player ->
+                    player.account.equals(accountsByPlayer.get(player.playerId)))) {
                 for (MatchLedger.Entry entry : ledger.entries()) { connection.send(entry.frame()); }
                 connection.send(RoomCodec.snapshot(latestSnapshot, peer.inventory));
             }

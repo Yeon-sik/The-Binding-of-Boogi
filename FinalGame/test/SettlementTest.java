@@ -314,7 +314,7 @@ public final class SettlementTest {
                     long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(8);
                     while (store.achievements(accountA).stageEntries() < 2 && System.nanoTime() < deadline) { Thread.sleep(20); }
                     check(store.achievements(accountA).stageEntries() == 2 && store.achievements(accountB).stageEntries() == 2,
-                            "new player IDs map to same accounts after disconnect");
+                            "reused seats map to the current accounts after disconnect");
                     check(query(database, "SELECT COUNT(*) FROM match_settlements") == 4, "TLS path settles each player once");
                     try (Client again = new Client(server)) {
                         again.login("network_one");
