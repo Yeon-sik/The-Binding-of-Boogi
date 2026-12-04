@@ -14,6 +14,9 @@ final class MvpClaudeBossAttack {
     static final int BEAM_DAMAGE = 14;
     static final int SLAM_DAMAGE = 15;
     static final int DEATH_DURATION_MS = 880;
+    static final int PAPER_RELEASE_TICK = 18;
+    static final int BEAM_HIT_FRAME = 5;
+    static final int SLAM_HIT_TICK = 17;
     private static final int STRIDE = 64;
     private static final int PHASE_TWO = 512;
     private static final int COOLDOWN = 14;
@@ -173,7 +176,7 @@ final class MvpClaudeBossAttack {
     }
 
     List<Shot> releasedAt(long tick) {
-        return active(tick) && pattern == Pattern.PAPER && tick - startedAt == 18 ? shots : List.of();
+        return active(tick) && pattern == Pattern.PAPER && tick - startedAt == PAPER_RELEASE_TICK ? shots : List.of();
     }
 
     GameSnapshot.MonsterAttack pose(long tick) {
@@ -211,7 +214,7 @@ final class MvpClaudeBossAttack {
         if (time == null || time.pattern() != Pattern.BEAM) { return null; }
         int frame = bodyFrame(time);
         if (frame < 2 || frame > 9) { return null; }
-        return new Beam(eyeX(x, time.facing(), frame), eyeY(y, time.facing(), frame), time.facing(), frame, frame >= 5 && frame <= 8);
+        return new Beam(eyeX(x, time.facing(), frame), eyeY(y, time.facing(), frame), time.facing(), frame, frame >= BEAM_HIT_FRAME && frame <= 8);
     }
 
     static double eyeX(int x, GameSnapshot.Facing facing, int frame) {
@@ -238,13 +241,13 @@ final class MvpClaudeBossAttack {
         int local = time.elapsed();
         // 중심은 원본 양손 이펙트, 바깥쪽 열두 곳은 작은 파동을 사용한다.
         if (local >= 5 && local < 28) {
-            result.add(new Pulse(x, feet, bodyFrame(time), local >= 17 && local < 28, true));
+            result.add(new Pulse(x, feet, bodyFrame(time), local >= SLAM_HIT_TICK, true));
         }
         for (int ring = 1; ring <= 3; ring++) {
             local = time.elapsed() - ring * 2;
             if (local < 5 || local >= 25) { continue; }
-            boolean hit = local >= 17;
-            int frame = hit ? 2 + Math.min(4, (local - 17) * 50 / 80) : Math.min(1, (local - 5) * 50 / 300);
+            boolean hit = local >= SLAM_HIT_TICK;
+            int frame = hit ? 2 + Math.min(4, (local - SLAM_HIT_TICK) * 50 / 80) : Math.min(1, (local - 5) * 50 / 300);
             for (int direction = 0; direction < 4; direction++) {
                 int ox;
                 int oy;

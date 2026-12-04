@@ -4,6 +4,8 @@ import java.util.function.Consumer;
 final class MvpBossSounds {
     private MvpBossSounds() { }
 
+    private record Cue(long attackStart, MvpSound sound) { }
+
     static void accept(GameSnapshot before, GameSnapshot after, Consumer<MvpSound> sound) {
         if (after.phase() == GameSnapshot.Phase.ABORTED || after.phase() == GameSnapshot.Phase.FAILED) { return; }
         var previous = boss(before);
@@ -16,27 +18,40 @@ final class MvpBossSounds {
             sound.accept(MvpSound.BOSS_WAKE);
             previous = null;
         }
-        var now = MvpVscodeBossAttack.timeline(current.attack());
-        if (now == null) { return; }
-        var old = previous == null ? null : MvpVscodeBossAttack.timeline(previous.attack());
-        boolean sameAttack = old != null && old.pattern() == now.pattern()
-                && before.tick() - old.elapsed() == after.tick() - now.elapsed();
-        int impact = now.pattern().windupTicks();
-        if (now.elapsed() < impact) {
-            if (!sameAttack) { sound.accept(MvpSound.BOSS_CHARGE); }
-        } else if (!sameAttack || old.elapsed() < impact) {
-            sound.accept(switch (now.pattern()) {
-                case ERROR_SHOT -> MvpSound.BOSS_VOLLEY;
-                case CABLE_SLAM -> MvpSound.BOSS_SLAM;
-                case CABLE_SWEEP -> MvpSound.BOSS_SWEEP;
-            });
+        Cue now = cue(current, after.tick());
+        if (now != null && (previous == null || !now.equals(cue(previous, before.tick())))) {
+            sound.accept(now.sound());
         }
+    }
+
+    private static Cue cue(GameSnapshot.Monster monster, long tick) {
+        if (MvpClaudeBossAttack.KIND_ID.equals(monster.kindId())) {
+            var time = MvpClaudeBossAttack.timeline(monster.attack());
+            if (time == null) { return null; }
+            MvpSound sound = switch (time.pattern()) {
+                case PAPER -> time.elapsed() >= MvpClaudeBossAttack.PAPER_RELEASE_TICK ? MvpSound.BOSS_VOLLEY : MvpSound.BOSS_CHARGE;
+                case BEAM -> MvpClaudeBossAttack.bodyFrame(time) >= MvpClaudeBossAttack.BEAM_HIT_FRAME ? MvpSound.BOSS_BEAM : MvpSound.BOSS_CHARGE;
+                case SLAM_PLUS, SLAM_X -> time.elapsed() >= MvpClaudeBossAttack.SLAM_HIT_TICK ? MvpSound.BOSS_SLAM : MvpSound.BOSS_CHARGE;
+                case TRANSFORM -> MvpSound.BOSS_SHIFT;
+                case IDLE -> null;
+            };
+            return sound == null ? null : new Cue(tick - time.elapsed(), sound);
+        }
+        var time = MvpVscodeBossAttack.timeline(monster.attack());
+        if (time == null) { return null; }
+        MvpSound impact = switch (time.pattern()) {
+            case ERROR_SHOT -> MvpSound.BOSS_VOLLEY;
+            case CABLE_SLAM -> MvpSound.BOSS_SLAM;
+            case CABLE_SWEEP -> MvpSound.BOSS_SWEEP;
+        };
+        return new Cue(tick - time.elapsed(), time.elapsed() < time.pattern().windupTicks() ? MvpSound.BOSS_CHARGE : impact);
     }
 
     private static GameSnapshot.Monster boss(GameSnapshot world) {
         if (world != null) {
             for (var monster : world.monsters()) {
-                if (MvpVscodeBossAttack.KIND_ID.equals(monster.kindId())) { return monster; }
+                if (MvpVscodeBossAttack.KIND_ID.equals(monster.kindId())
+                        || MvpClaudeBossAttack.KIND_ID.equals(monster.kindId())) { return monster; }
             }
         }
         return null;
