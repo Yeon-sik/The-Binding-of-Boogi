@@ -285,13 +285,18 @@ final class RoomMenuArt {
     }
 
     static void playerSlot(Graphics2D g, int state, int width, int height, boolean showPortrait) {
-        if (!tile(g, POPUPS, 2 + state * 144, 72, 67, 66, 0, 0, width, height)) {
+        int source = 2 + state * 144;
+        int edge = Math.min(width / 2, height / 4);
+        if (tile(g, POPUPS, source, 72, 16, 66, 0, 0, edge, height)) {
+            tile(g, POPUPS, source + 16, 72, 35, 66, edge, 0, width - 2 * edge, height);
+            tile(g, POPUPS, source + 51, 72, 16, 66, width - edge, 0, edge, height);
+        } else {
             g.setColor(state == 1 ? new Color(0xC8C7A7) : PAPER);
             g.fillRect(0, 0, width, height);
         }
         if (showPortrait && state != 2) {
-            tile(g, POPUPS, 2, 492, 41, 35, 13 * width / 67, 16 * height / 66,
-                    41 * width / 67, 35 * height / 66);
+            tile(g, POPUPS, 2, 492, 41, 35, 13 * height / 67, 16 * height / 66,
+                    41 * height / 67, 35 * height / 66);
         }
     }
 

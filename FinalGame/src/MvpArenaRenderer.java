@@ -198,6 +198,11 @@ final class MvpArenaRenderer {
     }
 
     void paint(Graphics2D g, GameSnapshot world, String self, long now, MvpDungeonView dungeon) {
+        paint(g, world, self, now, dungeon, 0, 0);
+    }
+
+    void paint(Graphics2D g, GameSnapshot world, String self, long now, MvpDungeonView dungeon,
+               int hudRight, int hudBottom) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
@@ -279,11 +284,21 @@ final class MvpArenaRenderer {
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
             }
             g.setComposite(AlphaComposite.SrcOver);
+        }
+        // 두 캐릭터가 붙어도 이름이 그림이나 상대 이름 뒤에 가려지지 않게 마지막에 표시한다.
+        java.awt.Rectangle previousName = null;
+        for (var player : world.players()) {
+            boolean local = player.playerId().equals(self);
+            Long awayDeadline = awayUntil.get(player.playerId());
+            int cx = player.x() + MvpGameRules.PLAYER_SIZE / 2;
+            int feet = player.y() + MvpGameRules.PLAYER_SIZE;
+            PlayerOutfit outfit = outfits.getOrDefault(player.playerId(), PlayerOutfit.DEFAULT);
             String name = name(player.playerId()) + (local ? " 나" : "");
             if (awayDeadline != null) {
                 name += " · 연결 끊김 " + Math.max(0, (awayDeadline - now + 999_999_999L) / 1_000_000_000L) + "초";
             }
-            paintPlayerName(g, name, cx, nameBaseline(feet, outfit), room.width(), roomArt != null);
+            previousName = paintPlayerName(g, name, cx, nameBaseline(feet, outfit), room.width(),
+                    roomArt != null, previousName, hudRight, hudBottom);
         }
         paintSignals(g, world, room, now);
         if (!bossRoom || bossDefeatMillisRemaining(now) == 0) {
@@ -555,18 +570,29 @@ final class MvpArenaRenderer {
         return feet - scaled(outfit.crown() ? 65 : 59, MvpGameRules.ACTOR_SPRITE_SCALE);
     }
 
-    private void paintPlayerName(Graphics2D g, String name, int x, int y, int roomWidth, boolean darkFloor) {
+    private java.awt.Rectangle paintPlayerName(Graphics2D g, String name, int x, int y, int roomWidth,
+                                               boolean darkFloor, java.awt.Rectangle previous, int hudRight, int hudBottom) {
         g.setFont(sprites.font(10));
         var metrics = g.getFontMetrics();
-        int halfWidth = (metrics.stringWidth(name) + 1) / 2;
-        boolean overhang = y - metrics.getAscent() < ROOM_BORDER || x - halfWidth < ROOM_BORDER
-                || x + halfWidth > roomWidth - ROOM_BORDER;
+        int inset = Math.clamp(hudRight, 2, roomWidth / 2);
+        int width = Math.min(metrics.stringWidth(name), roomWidth - inset - 2);
+        int top = Math.max(2, y - metrics.getAscent());
+        int left = Math.clamp(x - width / 2, top < hudBottom ? inset : 2, roomWidth - width - 2);
+        var bounds = new java.awt.Rectangle(left, top, width, metrics.getHeight() + 1);
+        if (previous != null && previous.intersects(bounds)) {
+            int above = previous.y - bounds.height;
+            bounds.y = above >= 2 ? above : previous.y + previous.height;
+            if (bounds.y < hudBottom) { bounds.x = Math.max(left, inset); }
+        }
+        left = bounds.x;
+        int baseline = bounds.y + metrics.getAscent();
         g.setColor(INK);
-        if (darkFloor || overhang) {
-            centered(g, name, x + 1, y + 1);
+        if (darkFloor || bounds.y < ROOM_BORDER || left < ROOM_BORDER || left + width > roomWidth - ROOM_BORDER) {
+            MvpNameText.draw(g, name, left + 1, baseline + 1, width);
             g.setColor(LABEL_LIGHT);
         }
-        centered(g, name, x, y);
+        MvpNameText.draw(g, name, left, baseline, width);
+        return bounds;
     }
 
     private void paintBullet(Graphics2D g, GameSnapshot.Bullet bullet, GameSnapshot world, long now) {

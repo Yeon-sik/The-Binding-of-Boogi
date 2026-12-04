@@ -61,6 +61,7 @@ final class RoomClientSession {
     private boolean error;
     private String message = "서버 주소와 포트를 확인한 뒤 연결하세요.";
     private AccountProfile profile;
+    private Map<String, String> nicknames = Map.of();
     private Map<String, String> names = Map.of();
     private Map<String, String> chatNames = Map.of();
     private boolean channels;
@@ -128,6 +129,12 @@ final class RoomClientSession {
     void onMembers(Consumer<List<GameScreen.Member>> listener) { membersListener = listener; }
     void onWhisper(BiConsumer<String, String> listener) { whisperListener = listener; }
 
+    String nickname(String seat) { return nicknames.getOrDefault(seat, "참가자"); }
+    String tag(String seat) { return seatTags.getOrDefault(seat, ""); }
+    String title(String seat) {
+        var title = roomHonors.getOrDefault(seat, Honors.NONE).title();
+        return title == Honors.Title.NONE ? "" : title.label;
+    }
     String chatName(String seat) { return chatNames.getOrDefault(seat, "참가자"); }
 
     View view() {
@@ -513,6 +520,7 @@ final class RoomClientSession {
                     } else { name = AccountProfile.checkedName(RoomCodec.text(pair[1])); }
                     if (name == null || roster.put(seat, name) != null) { throw invalid(); }
                 }
+                nicknames = Map.copyOf(roster);
                 Map<String, String> labels = new HashMap<>(roster);
                 labels.replaceAll((seat, name) -> java.util.Collections.frequency(roster.values(), name) > 1
                         ? name + tags.getOrDefault(seat, "") : name);
@@ -862,6 +870,7 @@ final class RoomClientSession {
 
     private void clearRoom() {
         roomHonors = Map.of();
+        nicknames = Map.of();
         names = Map.of();
         chatNames = Map.of();
         seatTags = Map.of();
