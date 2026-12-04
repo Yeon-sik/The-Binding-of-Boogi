@@ -10,6 +10,16 @@ public final class MvpItemsTest {
     private MvpItemsTest() { }
 
     public static void main(String[] args) {
+        int drops = 0;
+        var seen = new java.util.HashSet<String>();
+        for (long i = 0; i < 10000; i++) {
+            long seed = i * 0x9E3779B97F4A7C15L;
+            var boss = MvpLoot.roll(seed, true, MvpItemCatalog.all());
+            check(boss != null && boss == MvpLoot.roll(seed, true, MvpItemCatalog.all()), "deterministic boss loot");
+            seen.add(boss.id);
+            if (MvpLoot.roll(seed, false, MvpItemCatalog.all()) != null) { drops++; }
+        }
+        check(drops > 420 && drops < 580 && seen.size() == 20, "normal drop rate and all 20 obtainable items");
         catalog();
         findSeeds();
         personalChoice();

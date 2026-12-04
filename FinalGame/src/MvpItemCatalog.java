@@ -37,6 +37,9 @@ final class MvpItemCatalog {
             this.id = id; this.name = name; this.description = description; this.price = price;
         }
 
+        String grade() { return price >= 30 ? "전설" : price >= 25 ? "영웅" : price >= 20 ? "희귀" : "일반"; }
+        int weight() { return price >= 30 ? 1 : price >= 25 ? 2 : price >= 20 ? 4 : 6; }
+
         boolean special() { return ordinal() >= PHOTOCOPIER.ordinal(); }
         String assetPath() { return "sprites/pixel-grid-v2/items/%02d-%s.png".formatted(ordinal() + 1, id); }
     }

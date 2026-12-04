@@ -42,7 +42,7 @@ final class RoomCodec {
     record Ready(long id, String roomId, boolean ready, String teammate) implements Request { }
     record Input(long id, String roomId, String matchId, int stageId,
             GameSnapshot.RoomVisit visit, GameInput input) implements Request { }
-    record Book(long id) implements Request { }
+    record Book(long id, boolean drops) implements Request { }
     record Achievements(long id, boolean team) implements Request { }
     enum WardrobeFormat {
         LEGACY, STYLES, SHELLS;
@@ -100,7 +100,7 @@ final class RoomCodec {
                 requireLength(f, 5);
                 yield new Whisper(id, ContractIds.room(f[2]), whisperTarget(f[3]), decodeChat(f[4]));
             }
-            case "CODEX" -> { requireLength(f, 2); yield new Book(id); }
+            case "CODEX", "CODEX_V2" -> { requireLength(f, 2); yield new Book(id, f[0].equals("CODEX_V2")); }
             case "PROFILE", "PROFILE_V2" -> { requireLength(f, 2); yield new Profile(id, f[0].equals("PROFILE_V2")); }
             case "RENAME" -> { requireLength(f, 3); yield new Rename(id, text(f[2])); }
             case "SHOP_VIEW", "BUY_CROWN" -> {
@@ -429,9 +429,18 @@ final class RoomCodec {
     }
 
     static String snapshot(VerifiedSnapshot view, boolean inventory) {
+        return snapshot(view, inventory, true);
+    }
+
+    static boolean hasDrops(VerifiedSnapshot view) {
+        return view.rulesVersion().equals(MvpGameModule.RANDOM_PLAN.rulesVersion())
+                && (!view.game().itemOffers().isEmpty() || view.game().players().stream().anyMatch(p -> !p.items().isEmpty()));
+    }
+
+    static String snapshot(VerifiedSnapshot view, boolean inventory, boolean drops) {
         GameSnapshot s = view.game();
         checkCounts(s);
-        boolean runItems = view.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion());
+        boolean runItems = view.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion()) || drops && hasDrops(view);
         String players = s.players().stream().map(p -> id(p.playerId()) + "," + p.x() + "," + p.y()
                 + "," + p.hp() + "," + p.maxHp() + (runItems ? "," + p.potions() + "," + p.gold() + "," + p.shield()
                         + "," + String.join("~", p.items()) : inventory && p.potions() >= 0 ? "," + p.potions() : ""))
@@ -461,7 +470,8 @@ final class RoomCodec {
         String[] f = fields(frame);
         if (f.length < 13 || f.length > 16) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
-        boolean runItems = f[4].equals(MvpGameModule.ITEM_PLAN.rulesVersion());
+        boolean runItems = f[4].equals(MvpGameModule.ITEM_PLAN.rulesVersion())
+                || f[4].equals(MvpGameModule.RANDOM_PLAN.rulesVersion()) && f.length == 16;
         if (runItems != (f.length == 16)) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
             String[] p = row.split(",", -1);

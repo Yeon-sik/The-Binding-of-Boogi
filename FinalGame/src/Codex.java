@@ -5,7 +5,7 @@ import java.util.stream.Collectors;
 
 /** 도감 설명과 그림은 설치 파일에만 두고, 서버는 계정별 집계만 보낸다. */
 record Codex(Map<String, Count> entries) {
-    enum Page { MONSTER, BOSS }
+    enum Page { MONSTER, BOSS, ITEM }
     record Entry(String id, Page page, String name, String detail, String pattern, String note) { }
     record Count(long total, long flawless) {
         Count {
@@ -13,7 +13,9 @@ record Codex(Map<String, Count> entries) {
         }
     }
 
-    static final List<Entry> BOOK = List.of(
+    static final List<Entry> BOOK = buildBook();
+    private static List<Entry> buildBook() {
+        var entries = new java.util.ArrayList<>(List.of(
         monster("cat", "한성냥이", "추적 · 원거리", "가까이 다가오면 멈춰 침을 뱉는다.", "공격 방향이 정해지면 옆으로 피하자."),
         monster("chicken", "흰 닭", "배회 · 접촉", "방 안을 돌아다니며 방향을 바꾼다.", "좁은 통로에서 마주치지 않도록 하자."),
         monster("sangchi", "상찌", "직선 돌진", "같은 줄의 상대를 향해 돌진한다.", "가로와 세로로 나란히 서지 말자."),
@@ -21,7 +23,13 @@ record Codex(Map<String, Count> entries) {
                 "오류탄 세 발과 근접 공격을 섞는다.", "바닥 예고를 보고 내려찍기와 휘두르기를 피하자."),
         new Entry("claude", Page.BOSS, "Claude", "체력 " + MvpClaudeBossAttack.MAX_HP + "   /   2층",
                 "탄막과 광선, 내려찍기를 사용한다.", "체력이 절반으로 줄면 두 번째 단계에 들어간다.")
-    );
+        ));
+        for (var item : MvpItemCatalog.all()) {
+            entries.add(new Entry(item.id, Page.ITEM, item.name, item.grade(), item.description, "몬스터 드롭 · 가까이에서 E로 획득"));
+        }
+        return List.copyOf(entries);
+    }
+
     private static Entry monster(String id, String name, String attack, String pattern, String note) {
         return new Entry(id, Page.MONSTER, name, "체력 " + MvpGameRules.MONSTER_HP + "   /   " + attack, pattern, note);
     }

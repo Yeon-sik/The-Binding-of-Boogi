@@ -363,7 +363,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             clearStage(state, state.tick + 1, events);
             return StepResult.accepted(state, events);
         }
-        if (!itemsMode(state.mode)) { return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE); }
+        if (!itemsMode(state.mode) && !state.itemOffers.containsKey(room)) { return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE); }
         var offers = state.itemOffers.getOrDefault(room, List.of());
         var nearest = offers.stream().filter(offer -> offer.availableTo(fighter.id))
                 .min(java.util.Comparator.comparingDouble(offer -> Math.hypot(offer.x() - centerX(fighter), offer.y() - centerY(fighter))));
@@ -378,7 +378,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         var offer = nearest.get();
         var item = MvpItemCatalog.find(offer.itemId());
         if (!fighter.items.canAcquire(item) || fighter.gold < offer.price()
-                || item == MvpItemCatalog.Item.STALE_LUNCH && fighter.hp == fighter.items.stats().maxHp()) {
+                || item == MvpItemCatalog.Item.STALE_LUNCH && fighter.hp == fighter.items.stats().maxHp() && !offer.drop()) {
             return StepResult.rejected(state, GameError.ITEM_UNAVAILABLE);
         }
         int oldMax = fighter.items.stats().maxHp();
@@ -391,6 +391,22 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 || offer.ownerPlayerId() != null && offer.ownerPlayerId().equals(candidate.ownerPlayerId()));
         return StepResult.accepted(state, List.of(new GameDomainEvent.ItemAcquired(state.stageId, fighter.id,
                 offer.entityId(), item.id, offer.price())));
+    }
+
+    private static void dropLoot(State state, Monster monster) {
+        if (state.mode != Mode.RANDOM && state.mode != Mode.ITEMS) { return; }
+        String roomId = state.dungeon.current().roomId();
+        var room = MvpDungeonMap.room(state.rooms, roomId);
+        boolean boss = room.kind() == DungeonLayout.Kind.BOSS;
+        var eligible = MvpItemCatalog.all().stream().filter(item -> state.fighters.values().stream()
+                .anyMatch(f -> f.hp > 0 && f.items.canAcquire(item))).toList();
+        long seed = state.matchSeed ^ (Long.parseLong(monster.id.substring(1)) * 0x9E3779B97F4A7C15L);
+        var item = MvpLoot.roll(seed, boss, eligible);
+        if (item == null) { return; }
+        var offers = state.itemOffers.computeIfAbsent(roomId, ignored -> new ArrayList<>());
+        if (offers.size() >= 12) { return; }
+        var tile = MvpLoot.position(room.template(), boss, monster.x, monster.y, offers);
+        offers.add(new GameSnapshot.ItemOffer("I" + ++state.itemCounter, item.id, tile.centerX(), tile.centerY(), 0, null));
     }
 
     private static void prepareItemOffers(State state, MvpDungeonMap.Room room) {
@@ -603,12 +619,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         state.dungeon = state.dungeon.clearCurrent();
         state.bullets.removeIf(Bullet::hostile);
         events.add(new GameDomainEvent.DungeonRoomCleared(state.stageId, state.dungeon.current()));
-        if (itemsMode(state.mode)) {
+        if (itemsMode(state.mode) || state.mode == Mode.RANDOM) {
             var room = MvpDungeonMap.room(state.rooms, state.dungeon.current().roomId());
             if (room.kind().combat()) {
                 for (var fighter : state.fighters.values()) {
                     if (fighter.hp == 0) { continue; }
-                    fighter.gold += room.kind() == DungeonLayout.Kind.BOSS ? 20 : 5;
+                    if (itemsMode(state.mode)) { fighter.gold += room.kind() == DungeonLayout.Kind.BOSS ? 20 : 5; }
                     if (fighter.hp < fighter.items.stats().maxHp()) {
                         fighter.hp = Math.min(fighter.items.stats().maxHp(), fighter.hp + fighter.items.roomHeal());
                     }
@@ -652,7 +668,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                 var bullet = new Bullet("B" + ++state.bulletCounter, fighter.id,
                         centerX(fighter) - attack.dy() * offset, centerY(fighter) + attack.dx() * offset,
                         attack.dx() * stats.shotSpeed(), attack.dy() * stats.shotSpeed(), null, damage, 0);
-                if (itemsMode(state.mode)) {
+                if (itemsMode(state.mode) || state.mode == Mode.RANDOM) {
                     bullet.range = stats.range();
                     bullet.maxHits = stats.piercing() ? 2 : 1;
                     bullet.remainingHits = bullet.maxHits;
@@ -664,7 +680,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     }
 
     private static void fireCompanions(State state) {
-        if (!itemsMode(state.mode) || state.monsters.isEmpty()) { return; }
+        if (state.monsters.isEmpty()) { return; }
         for (var fighter : state.fighters.values()) {
             if (!fighter.targetable() || !fighter.items.stats().companion() || state.tick < fighter.nextCompanionTick) { continue; }
             if (state.bullets.size() >= MvpGameRules.MAX_BULLETS) { continue; }
@@ -759,6 +775,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
                                 Map.of("flawless-" + hit.kind, 1L)));
                     }
                 }
+                dropLoot(state, hit);
                 state.monsters.remove(hit.id);
                 events.add(new GameDomainEvent.MonsterKilled(state.stageId, hit.id, bullet.owner));
             }

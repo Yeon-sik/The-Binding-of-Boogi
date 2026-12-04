@@ -87,7 +87,7 @@ final class CodexPanel extends JPanel {
             for (var tab : Codex.Page.values()) {
                 int x = 46 + 68 * tab.ordinal();
                 rect(g, page == tab ? PAPER : FAINT, x, 17, 64, 29);
-                label(g, switch (tab) { case MONSTER -> "몬스터"; case BOSS -> "보스"; }, x+32, 35, 13, INK);
+                label(g, switch (tab) { case MONSTER -> "몬스터"; case BOSS -> "보스"; case ITEM -> "아이템"; }, x+32, 35, 13, INK);
             }
             for (int x : new int[]{36, 282}) {
                 rect(g, FAINT, x, 45, 242, 217);
@@ -116,12 +116,12 @@ final class CodexPanel extends JPanel {
             portrait(g, entry, count != null, 403, 118, 76);
             if (count == null) {
                 label(g, "아직 발견하지 못했습니다", 403, 182, 13, INK);
-                label(g, "함께 처치하면 기록됩니다", 403, 207, 11, RUST);
+                label(g, page == Codex.Page.ITEM ? "직접 획득하면 기록됩니다" : "함께 처치하면 기록됩니다", 403, 207, 11, RUST);
             } else {
                 label(g, entry.detail(), 403, 173, 12, RUST);
                 label(g, entry.pattern(), 403, 194, 11, INK);
                 label(g, entry.note(), 403, 210, 11, INK);
-                label(g, "팀 처치  " + count.total() + "회" + (page == Codex.Page.BOSS
+                label(g, (page == Codex.Page.ITEM ? "획득  " : "팀 처치  ") + count.total() + "회" + (page == Codex.Page.BOSS
                         ? "     무피격  " + count.flawless() + "회" : ""), 403, 240, 13, RUST);
             }
             label(g, "도감   " + book.found() + " / " + Codex.BOOK.size(), 96, 290, 14, PAPER);
@@ -130,6 +130,7 @@ final class CodexPanel extends JPanel {
     }
 
     private void portrait(Graphics2D g, Codex.Entry e, boolean known, int x, int y, int size) {
+        if (!known && e.page() == Codex.Page.ITEM) { label(g, "???", x, y+4, 11, INK); return; }
         BufferedImage image = art.computeIfAbsent(e.id() + known, key -> {
             var original = screen == null ? null : screen.discoveryArt(e.id());
             if (original == null) { return null; }

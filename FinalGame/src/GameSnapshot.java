@@ -145,6 +145,7 @@ public record GameSnapshot(long tick, Phase phase, int stageId,
             ContractIds.token(itemId, "run item ID");
             if (ownerPlayerId != null) { ContractIds.player(ownerPlayerId); }
         }
+        public boolean drop() { return price == 0 && ownerPlayerId == null; }
         public boolean availableTo(String playerId) { return ownerPlayerId == null || ownerPlayerId.equals(playerId); }
     }
 
