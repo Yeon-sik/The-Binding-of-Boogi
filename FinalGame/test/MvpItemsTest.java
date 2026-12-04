@@ -182,6 +182,9 @@ public final class MvpItemsTest {
                 && game(revive).phase() == GameSnapshot.Phase.RUNNING
                 && events.stream().noneMatch(e -> e instanceof GameDomainEvent.PlayerDown down && down.playerId().equals("P1")),
                 "Room reset has fresh enemy IDs, full enemy health, no old shots and no false player-down event");
+        MvpDungeonTest.fight(revive.driver);
+        check(game(revive).monsters().isEmpty() && revive.driver.rewards().stream().noneMatch(r -> r.playerId().equals("P1")),
+                "restarting the boss room by reviving cannot restore flawless eligibility");
     }
 
     private static void carryOver() {

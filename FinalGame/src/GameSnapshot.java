@@ -136,7 +136,7 @@ public record GameSnapshot(long tick, Phase phase, int stageId,
         }
     }
 
-    /** 개인 무료 선택지 또는 품절되는 공유 상품. ownerPlayerId가 null이면 누구나 구매한다. */
+    /** 개인 선택지, 공유 상품 또는 무료 드롭. 공유 항목은 먼저 획득한 한 명에게만 지급한다. */
     public record ItemOffer(String entityId, String itemId, int x, int y, long price, String ownerPlayerId) {
         public ItemOffer {
             if (entityId == null || !entityId.matches("I[1-9][0-9]*") || price < 0 || price > 1000) {

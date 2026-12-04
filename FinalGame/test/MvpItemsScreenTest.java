@@ -25,6 +25,7 @@ public final class MvpItemsScreenTest {
             try {
                 nativeArt();
                 choiceAndInventory(output);
+                fieldDrop(output);
                 movementAndCadence();
                 returningVisual();
                 var clock = new AtomicLong();
@@ -49,6 +50,42 @@ public final class MvpItemsScreenTest {
         }
         check(sprites.hudArt().itemSlot(false) != null && sprites.hudArt().itemSlot(true) != null,
                 "The authored empty and filled inventory slots are available");
+    }
+
+    private static void fieldDrop(Path output) throws Exception {
+        var clock = new AtomicLong();
+        var screen = new MvpGameScreen(clock::get, false);
+        var sent = new java.util.ArrayList<GameInput>();
+        screen.enterRoom("P1", sent::add);
+        screen.showLobby(new LobbySnapshot("R1", LobbySnapshot.Phase.PLAYING,
+                List.of(new LobbySnapshot.Member("P1", true), new LobbySnapshot.Member("P2", true))));
+        var module = MvpGameModule.randomRooms();
+        var setup = MvpGameModule.RANDOM_PLAN.setup("R1", "1".repeat(32), List.of("P1","P2"), 0);
+        var initial = module.snapshot(module.start(setup).nextState());
+        var p = initial.players().getFirst();
+        var drop = new GameSnapshot.ItemOffer("I1", "red-pen", p.x()+74, p.y()+14, 0, null);
+        var game = new GameSnapshot(1, initial.phase(), 1, initial.players(), List.of(), List.of(), List.of(),
+                initial.dungeon(), List.of(drop));
+        screen.showGame(new VerifiedSnapshot(1, "R1", setup.matchId(), MvpGameModule.RANDOM_PLAN.rulesVersion(),
+                1, "0".repeat(64), game));
+        save(screen, output.resolve("field-drop.png"), 1120, 630);
+        key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, true);
+        check(sent.stream().filter(GameInput.Interact.class::isInstance).count() == 1, "default dungeon E takes a drop");
+        var equipped = new GameSnapshot.Player(p.playerId(), p.x(), p.y(), p.hp(), p.maxHp(), p.gold(),
+                p.potions(), List.of(drop.itemId()), 0);
+        var collected = new GameSnapshot(2, initial.phase(), 1, List.of(equipped, initial.players().getLast()),
+                List.of(), List.of(), List.of(), initial.dungeon(), List.of());
+        screen.showGame(new VerifiedSnapshot(1, "R1", setup.matchId(), MvpGameModule.RANDOM_PLAN.rulesVersion(),
+                2, "0".repeat(64), collected));
+        screen.discoveryNotice("말라붙은 빨간 펜 등록");
+        save(screen, output.resolve("discovery.png"), 1120, 630);
+        clock.set(3_000_000_000L);
+        save(screen, output.resolve("expired.png"), 1120, 630);
+        var shown = ImageIO.read(output.resolve("discovery.png").toFile());
+        var expired = ImageIO.read(output.resolve("expired.png").toFile());
+        check(java.util.stream.IntStream.range(70,90).anyMatch(y ->
+                shown.getRGB(560,y) == 0xffffda84 && expired.getRGB(560,y) != 0xffffda84), "notice expires");
+        screen.leaveRoom();
     }
 
     private static void choiceAndInventory(Path output) throws Exception {

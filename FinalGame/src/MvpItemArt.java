@@ -58,11 +58,13 @@ final class MvpItemArt {
             var item = MvpItemCatalog.find(focused.itemId());
             graphics.setColor(new Color(248, 198, 102));
             graphics.drawOval(focused.x() - 34, focused.y() + 3, 68, 25);
-            graphics.drawImage(sprites.hudArt().itemDescription(room.width() - 64), 32, room.height() - 61, null);
+            // 방 이름과 계단 안내가 차지하는 하단 한 줄을 비워 둔다.
+            int bottom = room.height() - 28;
+            graphics.drawImage(sprites.hudArt().itemDescription(room.width() - 64), 32, bottom - 61, null);
             graphics.setFont(sprites.font(12)); graphics.setColor(new Color(248, 220, 172));
-            center(graphics, item.name + " · " + (focused.drop() ? item.grade() + " · E 줍기" : focused.price() == 0 ? "E 선택" : focused.price() + " G · E 구매"), room.centerX(), room.height() - 40);
+            center(graphics, item.name + " · " + (focused.drop() ? item.grade() + " · E 줍기" : focused.price() == 0 ? "E 선택" : focused.price() + " G · E 구매"), room.centerX(), bottom - 40);
             graphics.setFont(sprites.font(11)); graphics.setColor(new Color(230, 222, 213));
-            center(graphics, item.description, room.centerX(), room.height() - 23);
+            center(graphics, item.description, room.centerX(), bottom - 23);
         }
     }
 
