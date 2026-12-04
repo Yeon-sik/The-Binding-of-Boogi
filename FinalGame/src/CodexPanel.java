@@ -20,19 +20,41 @@ final class CodexPanel extends JPanel {
     private final transient GameScreen screen;
     private final transient HashMap<String, BufferedImage> art = new HashMap<>();
     private final JButton back;
+    private final JButton rewards;
+    private final JButton[] marks = new JButton[PlayerOutfit.Mark.values().length];
+    private final JButton[] titles = new JButton[Honors.Title.values().length];
+    private final transient RoomClientSession session;
+    private boolean showingRewards;
     private transient Codex book = Codex.EMPTY;
     private Codex.Page page = Codex.Page.MONSTER;
     private int selected;
 
-    CodexPanel(GameScreen screen, JButton back) {
+    CodexPanel(GameScreen screen, JButton back, JButton rewards, RoomClientSession session,
+            java.util.function.BiFunction<String,String,JButton> button) {
         super(null);
         this.screen = screen;
         this.back = back;
+        this.rewards = rewards;
+        this.session = session;
+        add(rewards);
+        rewards.addActionListener(e -> showRewards(!showingRewards));
+        for (var mark : PlayerOutfit.Mark.values()) {
+            var action = button.apply(mark.label, "mark-" + mark.name());
+            action.addActionListener(e -> session.equipHonors(new Honors(mark, session.honors().title())));
+            add(marks[mark.ordinal()] = action);
+        }
+        for (var title : Honors.Title.values()) {
+            var action = button.apply(title.label, "title-" + title.name());
+            action.addActionListener(e -> session.equipHonors(new Honors(session.honors().mark(), title)));
+            add(titles[title.ordinal()] = action);
+        }
+        showRewards(false);
         setName("codexBook");
         setBackground(new Color(41, 31, 32));
         add(back);
         addMouseListener(new MouseAdapter() {
             @Override public void mousePressed(MouseEvent e) {
+                if (showingRewards) { return; }
                 int x = (int) ((e.getX() - left()) / scale()), y = (int) ((e.getY() - top()) / scale());
                 if (y >= 17 && y < 46 && x >= 46 && (x - 46) / 68 < Codex.Page.values().length) {
                     selectPage(Codex.Page.values()[(x - 46) / 68]);
@@ -54,6 +76,7 @@ final class CodexPanel extends JPanel {
         registerKeyboardAction(e -> action.run(), KeyStroke.getKeyStroke(key, 0), WHEN_ANCESTOR_OF_FOCUSED_COMPONENT);
     }
     private void turn(int delta) {
+        if (showingRewards) { return; }
         var pages = Codex.Page.values();
         selectPage(pages[Math.floorMod(page.ordinal() + delta, pages.length)]);
     }
@@ -65,15 +88,22 @@ final class CodexPanel extends JPanel {
     void updateBook(Codex next) {
         if (next == null) { selectPage(Codex.Page.MONSTER); next = Codex.EMPTY; }
         book = next;
-        repaint();
+        refreshRewards();
     }
     private double scale() { return Math.max(0.01, Math.min(getWidth() / 560.0, getHeight() / 315.0)); }
     private int left() { return (int) ((getWidth() - 560 * scale()) / 2); }
     private int top() { return (int) ((getHeight() - 315 * scale()) / 2); }
     @Override public void doLayout() {
         double s = scale();
-        back.setBounds(left() + (int) (458*s), top() + (int) (274*s), (int) (64*s), (int) (22*s));
-        back.setFont(RoomMenuArt.FONT.deriveFont((float) (13*s)));
+        place(back, 458, 274, 64, 22, 13, s);
+        place(rewards, 342, 274, 106, 22, 12, s);
+        for (int i = 0; i < marks.length; i++) { place(marks[i], 173, 96 + i*38, 84, 21, 11, s); }
+        for (int i = 0; i < titles.length; i++) { place(titles[i], 425, 84 + i*28, 80, 19, 10, s); }
+    }
+
+    private void place(JButton button, int x, int y, int w, int h, int font, double s) {
+        button.setBounds(left() + (int) (x*s), top() + (int) (y*s), (int) (w*s), (int) (h*s));
+        button.setFont(RoomMenuArt.FONT.deriveFont((float) (font*s)));
     }
 
     @Override protected void paintComponent(Graphics graphics) {
@@ -85,6 +115,7 @@ final class CodexPanel extends JPanel {
             g.setRenderingHint(RenderingHints.KEY_TEXT_ANTIALIASING, RenderingHints.VALUE_TEXT_ANTIALIAS_OFF);
             rect(g, new Color(101, 53, 40), 29, 39, 502, 230);
             for (var tab : Codex.Page.values()) {
+                if (showingRewards) { break; }
                 int x = 46 + 68 * tab.ordinal();
                 rect(g, page == tab ? PAPER : FAINT, x, 17, 64, 29);
                 label(g, switch (tab) { case MONSTER -> "몬스터"; case BOSS -> "보스"; case ITEM -> "아이템"; }, x+32, 35, 13, INK);
@@ -99,6 +130,7 @@ final class CodexPanel extends JPanel {
             }
             rect(g, FAINT, 273, 44, 5, 213);
             rect(g, FAINT, 282, 44, 5, 213);
+            if (showingRewards) { paintRewards(g); return; }
             var entries = entries();
             long found = entries.stream().filter(e -> book.entries().containsKey(e.id())).count();
             label(g, "발견한 기록   " + found + " / " + entries.size(), 157, 66, 14, INK);
@@ -124,9 +156,64 @@ final class CodexPanel extends JPanel {
                 label(g, (page == Codex.Page.ITEM ? "획득  " : "팀 처치  ") + count.total() + "회" + (page == Codex.Page.BOSS
                         ? "     무피격  " + count.flawless() + "회" : ""), 403, 240, 13, RUST);
             }
-            label(g, "도감   " + book.found() + " / " + Codex.BOOK.size(), 96, 290, 14, PAPER);
-            label(g, "방향키로 선택     PgUp / PgDn  책장 넘기기", 297, 290, 11, FAINT);
+            label(g, "도감   " + book.found() + " / " + Codex.BOOK.size() + "   " + percent() + "%", 99, 290, 14, PAPER);
+            label(g, "방향키 선택    PgUp / PgDn 이동", 251, 290, 10, FAINT);
         } finally { g.dispose(); }
+    }
+
+    private int percent() { return book.found() * 100 / Codex.BOOK.size(); }
+
+    void showRewards(boolean visible) {
+        showingRewards = visible;
+        rewards.setText(visible ? "도감 보기" : "보상 · 칭호");
+        for (var button : marks) { button.setVisible(visible); }
+        for (var button : titles) { button.setVisible(visible); }
+        refreshRewards();
+    }
+
+    void refreshRewards() {
+        if (showingRewards) {
+            var view = session.view();
+            for (var mark : PlayerOutfit.Mark.values()) {
+                setChoice(marks[mark.ordinal()], mark.label, mark == session.honors().mark(),
+                        book.found() >= Honors.required(mark), view.busy());
+            }
+            for (var title : Honors.Title.values()) {
+                setChoice(titles[title.ordinal()], title.label, title == session.honors().title(),
+                        title.unlocked(view.achievements()), view.busy());
+            }
+        }
+        repaint();
+    }
+
+    private static void setChoice(JButton button, String label, boolean selected, boolean unlocked, boolean busy) {
+        button.setText(label + (selected ? " 착용" : unlocked ? "" : " 잠김"));
+        button.setEnabled(unlocked && !selected && !busy);
+    }
+
+    private void paintRewards(Graphics2D g) {
+        label(g, "도감 장식", 157, 66, 16, RUST);
+        label(g, "업적 칭호", 403, 66, 16, RUST);
+        for (var mark : PlayerOutfit.Mark.values()) {
+            int y = 107 + mark.ordinal()*38;
+            if (session.honors().mark() == mark) { rect(g, RUST, 169, y-10, 3, 18); }
+            if (mark == PlayerOutfit.Mark.NONE) { label(g, "장식 해제", 111, y+4, 12, INK); continue; }
+            MvpDiscoveryMark.paint(g, mark, 73, y, 2);
+            label(g, mark.percent + "%   " + Honors.required(mark) + "종", 131, y+4, 12, INK);
+        }
+        var stats = session.view().achievements();
+        for (var title : Honors.Title.values()) {
+            int y = 97 + title.ordinal()*28;
+            if (session.honors().title() == title) { rect(g, RUST, 421, y-11, 3, 16); }
+            var goal = title.goal;
+            if (goal == null) { label(g, "칭호 해제", 359, y, 11, INK); continue; }
+            label(g, goal.label, 359, y-5, 11, INK);
+            label(g, (stats == null ? 0 : goal.count(stats)) + " / " + goal.target, 359, y+7, 10, RUST);
+        }
+        rect(g, FAINT, 50, 281, 116, 8);
+        rect(g, new Color(157, 202, 99), 50, 281, 116*percent()/100, 8);
+        label(g, percent() + "%", 192, 290, 12, PAPER);
+        label(g, "선택하면 바로 저장", 269, 290, 11, FAINT);
     }
 
     private void portrait(Graphics2D g, Codex.Entry e, boolean known, int x, int y, int size) {

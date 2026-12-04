@@ -142,7 +142,15 @@ public final class RoomClientAcceptanceTest {
                     capture(a, output.resolve("codex-bosses.png"));
                     nextBookPage(a);
                     capture(a, output.resolve("codex-items.png"));
+                    a.click("codexRewards");
+                    check(edt(() -> !button(a,"mark-MOON").isEnabled()), "half-complete mark remains locked");
+                    a.click("mark-LEAF");
+                    await("leaf saved", () -> !a.view().busy() && edt(() -> button(a,"mark-LEAF").getText().contains("착용")));
+                    a.click("title-GRADUATE");
+                    await("title saved", () -> !a.view().busy() && edt(() -> button(a,"title-GRADUATE").getText().contains("착용")));
+                    capture(a, output.resolve("codex-rewards.png"));
                     a.click("codexBack");
+                    capture(a, output.resolve("codex-equipped.png"));
                 }
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
@@ -293,7 +301,7 @@ public final class RoomClientAcceptanceTest {
             }
             var expectedOutfits = java.util.Map.of(a.view().selfPlayerId(), new PlayerOutfit(true,
                     new PlayerOutfit.Body(PlayerOutfit.Hoodie.BASIC, PlayerOutfit.Shell.BLACK),
-                    new PlayerOutfit.Rewards(true, true, true)),
+                    new PlayerOutfit.Rewards(true, true, true), PlayerOutfit.Mark.LEAF),
                     b.view().selfPlayerId(), new PlayerOutfit(false, PlayerOutfit.Hoodie.YELLOW, true));
             await("both clients prepare the two outfits before ready", () -> a.view().outfits().equals(expectedOutfits)
                     && b.view().outfits().equals(expectedOutfits) && edt(() -> button(a, "ready").isEnabled()
@@ -581,7 +589,7 @@ public final class RoomClientAcceptanceTest {
             if (i > 0) { Thread.sleep(200); }
             UiClient sender = i % 2 == 0 ? a : b;
             String text = "한글 | 채팅 " + i;
-            sent.add(sender.view().profile().nickname() + sender.view().profile().tag() + ": " + text);
+            sent.add((sender == a ? "[졸업생] " : "") + sender.view().profile().nickname() + sender.view().profile().tag() + ": " + text);
             edt(() -> {
                 gameKey(sender, KeyEvent.VK_ENTER, false);
                 JTextField input = chatInput(sender);
@@ -1262,7 +1270,18 @@ public final class RoomClientAcceptanceTest {
 
     private static final class ShopTestStore implements MatchStore {
         @Override public Codex codex(String account) {
-            return new Codex(Map.of("cat", new Codex.Count(7,0), "vscode", new Codex.Count(3,1), "stale-lunch", new Codex.Count(2,0)));
+            var entries = new java.util.HashMap<String,Codex.Count>();
+            entries.put("cat", new Codex.Count(7,0));
+            entries.put("vscode", new Codex.Count(3,1));
+            for (var item : MvpItemCatalog.all().subList(0,5)) { entries.put(item.id, new Codex.Count(2,0)); }
+            return new Codex(entries);
+        }
+        private final Map<String,Honors> honors = new java.util.HashMap<>();
+        @Override public Honors honors(String account) { return honors.getOrDefault(account, Honors.NONE); }
+        @Override public boolean equipHonors(String account, Honors value) {
+            if (!value.unlocked(codex(account), achievements(account))) { return false; }
+            honors.put(account, value);
+            return true;
         }
         private final java.util.Map<String, Wardrobe> wardrobes = new java.util.HashMap<>();
         private final AtomicReference<WardrobeGate> delayWardrobe = new AtomicReference<>();

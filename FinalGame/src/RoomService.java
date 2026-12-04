@@ -199,6 +199,7 @@ public final class RoomService<S> {
         PlayerOutfit outfit;
         try {
             session.profile = auth.profile(account);
+            session.honors = matchStore.honors(account);
             outfit = matchStore.wardrobe(account).equipped();
         }
         catch (UncheckedIOException e) {
@@ -303,11 +304,29 @@ public final class RoomService<S> {
                     session.result(rename.id(), "INTERNAL_ERROR");
                 }
             }
+            case RoomCodec.EquipHonors equip -> {
+                if (session.room != null || reservations.containsKey(session.account)) {
+                    session.result(equip.id(), "ALREADY_IN_ROOM");
+                    return;
+                }
+                try {
+                    if (!matchStore.equipHonors(session.account, equip.value())) {
+                        session.result(equip.id(), "LOCKED");
+                        return;
+                    }
+                    session.honors = equip.value();
+                    session.result(equip.id(), "OK", session.honors.encode());
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Cannot save honors", e);
+                    session.result(equip.id(), "INTERNAL_ERROR");
+                }
+            }
             case RoomCodec.Book book -> {
                 try {
+                    session.honorsAware = book.honors();
                     session.drops = book.drops();
                     session.book = matchStore.codex(session.account);
-                    session.result(book.id(), "OK", session.book.encode());
+                    session.result(book.id(), "OK", (book.honors() ? session.honors.encode() + ";" : "") + session.book.encode());
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Codex read failed", e);
                     session.result(book.id(), "INTERNAL_ERROR");
@@ -387,7 +406,7 @@ public final class RoomService<S> {
                     return;
                 }
                 RoomRuntime.Status status = room.runtime.leave(session.id, leave.id(), leave.roomId());
-                if (status == RoomRuntime.Status.OK) { session.room = null; room.sendOutfits(); }
+                if (status == RoomRuntime.Status.OK) { session.room = null; refreshBook(session); room.sendOutfits(); }
                 session.result(leave.id(), status.name());
             }
             case RoomCodec.Sync sync -> {
@@ -694,8 +713,16 @@ public final class RoomService<S> {
                     + RoomCodec.encoded(entry.getValue().nickname())).collect(Collectors.joining(","));
             String tagged = prefix + names.entrySet().stream().map(entry -> entry.getKey() + ":"
                     + RoomCodec.profile(entry.getValue())).collect(Collectors.joining(","));
-            sessions.values().stream().filter(peer -> peer.room == this && peer.profileAware)
-                    .forEach(peer -> peer.connection.send(peer.profileTags ? tagged : plain));
+            List<String> styles = new ArrayList<>();
+            sessions.values().stream().filter(peer -> peer.room == this)
+                    .forEach(peer -> styles.add(peer.participantId() + ":" + peer.honors.encode()));
+            reservations.values().stream().filter(away -> away.room == this)
+                    .forEach(away -> styles.add(away.playerId + ":" + away.honors.encode()));
+            String honors = "HONORS|" + id + "|" + String.join(",", styles);
+            sessions.values().stream().filter(peer -> peer.room == this && peer.profileAware).forEach(peer -> {
+                if (peer.honorsAware) { peer.connection.send(honors); }
+                peer.connection.send(peer.profileTags ? tagged : plain);
+            });
         }
 
         private void sendOutfits() {
@@ -752,6 +779,8 @@ public final class RoomService<S> {
     /** 끊긴 세션이 남긴 경기 자리와, 같은 클라이언트가 이어받을 때 필요한 기능 협상 결과. */
     private final class Reservation {
         private final AccountProfile profile;
+        private final Honors honors;
+        private final boolean honorsAware;
         private final boolean drops;
         private final Codex book;
         private final boolean profileAware;
@@ -770,6 +799,8 @@ public final class RoomService<S> {
 
         private Reservation(Session session, HostedRoom room, long deadline) {
             profile = session.profile;
+            honors = session.honors;
+            honorsAware = session.honorsAware;
             drops = session.drops;
             book = session.book;
             profileAware = session.profileAware;
@@ -789,6 +820,8 @@ public final class RoomService<S> {
 
         private void restoreCapabilities(Session session) {
             session.profile = profile;
+            session.honors = honors;
+            session.honorsAware = honorsAware;
             session.drops = drops;
             session.book = book;
             session.profileAware = profileAware;
@@ -809,6 +842,8 @@ public final class RoomService<S> {
         private volatile boolean disconnected;
         private long lastRequest;
         private AccountProfile profile;
+        private Honors honors = Honors.NONE;
+        private boolean honorsAware;
         private boolean drops;
         private Codex book;
         private boolean profileAware;
