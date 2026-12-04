@@ -25,6 +25,7 @@
 - 로그인 후 `PROFILE_V2|id`로 프로필과 태그 표시를 요청한다. 값은 `#태그:닉네임(base64url)`이다. 닉네임이 비어 있으면 `RENAME|id|닉네임(base64url)`으로 저장해야 방에 들어갈 수 있다. 방에 있거나 재접속 자리가 예약된 동안은 변경할 수 없다.
 - `NAMES|roomId|자리:#태그:닉네임,...`은 방 구성 변경 시 전송한다. 초기 프로필 규격인 `PROFILE`을 사용한 연결에는 태그가 생략된다. 계정 로그인 아이디를 공유하지 않는다.
 - `SUBSCRIBE_CHAT` 뒤 일반 `ROOM_CHAT`은 서버가 확인한 방과 역할이 모두 같은 연결에만 전달한다.
+- 서버가 `SUBSCRIBE_CHAT` 응답으로 `TAGGED_READY`를 알리면 새 클라이언트는 준비 요청의 팀원 확인 값으로 고유 태그를 보낸다. 자리 번호로 입력한 귓속말도 전송 시점의 태그로 변환한다. 이전 클라이언트의 자리 번호 요청은 서버 처리 시점의 사용자를 가리킨다.
 - `MEMBERS|id|roomId`의 응답은 요청자 전용 `MEMBERS|roomId|자리:#태그:닉네임:누적클리어,...`이다. SQLite는 경기 원장의 `StageCleared` 수를 경기별로 저장하고 계정별로 합산한다. 이전 기록도 같은 규칙으로 한 번 복원한다.
 - `WHISPER|id|roomId|태그또는자리|본문(base64url)`은 같은 방의 대상에게만 전달한다. 두 당사자는 `PRIVATE|roomId|IN또는OUT|상대프로필|본문`을 받는다. 명단과 귓속말은 일반 채팅과 같은 요청 빈도 제한을 적용한다.
 
@@ -39,7 +40,7 @@
 - `SUBSCRIBE_TEAM|id|roomId`: 동기화 뒤에 보낸다. 응답 값은 `SIGNAL,PRESENCE,SPECTATE`이며 서버는 곧바로 현재 `PRESENCE`를 보낸다. 동기화 전이면 `TEAM_UNAVAILABLE`이다. 팀 신호와 연결 상태는 구독한 클라이언트에 전달한다.
 - `PRESENCE|roomId|P1:45;P2:12`: 유예 중인 참가자와 남은 초. 빈 목록이면 모두 연결되어 있다. 자리가 바뀔 때마다 보낸다.
 - `SIGNAL|id|roomId|GATHER|HELP|FOCUS`: 성공하면 응답 없이 구독자 전체에 `SIGNAL|roomId|playerId|kind|x|y|targetId`를 보낸다. 위치는 서버의 최신 공개 스냅샷에서 보낸 사람의 중심, `FOCUS`는 가장 가까운 생존 몬스터의 위치와 ID다. 실패는 `NOT_PLAYING`, `NO_TARGET`, `TEAM_UNAVAILABLE`, `SPECTATOR`, `RATE_LIMITED`(초당 2회, 최대 4회 연속)다. 게임 상태와 원장에는 포함하지 않는다.
-- `SPECTATE|id|roomId`: 응답 값은 관전자 ID `S<n>`이다. 방마다 최대 4명이며 초과하면 `SPECTATORS_FULL`, 참가자가 없는 방은 `NOTHING_TO_WATCH`다. 관전자는 대기방 참가자·준비·정원·외형 보상에 포함되지 않는다. `SYNC` 뒤부터 대기방·경기 프레임을 받고, 준비·게임 입력·신호는 `SPECTATOR`로 거절한다. 일반 채팅은 같은 방의 관전자끼리 전달한다. `LEAVE_ROOM`으로 나가며, 방이 비면 서버가 `SPECTATE_END|roomId`를 보낸다.
+- `SPECTATE|id|roomId`: 응답 값은 관전자 ID `S1`~`S4`다. 방마다 가장 작은 빈 번호를 먼저 배정한다. 최대 4명이며 초과하면 `SPECTATORS_FULL`, 참가자가 없는 방은 `NOTHING_TO_WATCH`다. 관전자는 대기방 참가자·준비·정원·외형 보상에 포함되지 않는다. `SYNC` 뒤부터 대기방·경기 프레임을 받고, 준비·게임 입력·신호는 `SPECTATOR`로 거절한다. 일반 채팅은 같은 방의 관전자끼리 전달한다. `LEAVE_ROOM`으로 나가며, 방이 비면 서버가 `SPECTATE_END|roomId`를 보낸다.
 
 아래의 v6 기반 계약에 위 변경 사항을 적용한다. M0 경계와 소유권은 [M0_IMPLEMENTATION.md](M0_IMPLEMENTATION.md)에 기록되어 있다.
 
@@ -102,7 +103,7 @@ B의 게임 모듈에서 예외가 나면 A의 방 실행부가 해당 경기만
 
 사용자 신원은 A가 연결에서 확인한다. 요청에 담긴 임의의 계정·플레이어 ID를 신원 근거로 사용하지 않는다. IP나 컴퓨터 정보로 계정을 합치거나 실행창 수를 제한하지 않는다. `playerId`는 연결이 아니라 방 소속에 연결한다. MVP에서는 재접속하면 새 참가자가 되지만, 이후 재접속 유예를 추가할 때 같은 `playerId`에 새 세션을 다시 연결할 수 있도록 이 구분을 유지한다.
 
-계정·세션·경기 ID의 텍스트는 하이픈 없는 소문자 UUID 32자리로 통일한다. 방·플레이어·몬스터·총알 ID는 각각 `R<n>`, `P<n>`, `M<n>`, `B<n>`이며 n은 양의 정수다. `playerId`의 유일성 범위는 방, 몬스터·총알 ID의 범위는 경기다. `rulesVersion`의 초기값은 `mvp-1`, 원장 `schemaVersion`은 1이다. 규칙 버전과 스테이지 정의는 경기 시작 시 고정하고 진행 중 바꾸지 않는다.
+계정·세션·경기 ID의 텍스트는 하이픈 없는 소문자 UUID 32자리로 통일한다. 방·플레이어·몬스터·총알 ID는 각각 `R<n>`, `P1` 또는 `P2`, `M<n>`, `B<n>`이며 n은 양의 정수다. 참가자는 방에서 가장 작은 빈 번호를 받는다. 재접속 유예 중인 번호는 유지한다. `playerId`의 유일성 범위는 같은 시점의 방, 몬스터·총알 ID의 범위는 경기다. `rulesVersion`의 초기값은 `mvp-1`, 원장 `schemaVersion`은 1이다. 규칙 버전과 스테이지 정의는 경기 시작 시 고정하고 진행 중 바꾸지 않는다.
 
 v6는 `AuthService`와 `UserStore` 경계로 가입·로그인을 처리한다. 서버는 계정 ID, 아이디, salt, 비밀번호 해시를 SQLite에 저장한다. 같은 계정의 동시 로그인은 거부하며 서로 다른 계정은 같은 PC에서도 허용한다. 연결 종료 시 세션을 해제한다.
 
