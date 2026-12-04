@@ -23,12 +23,14 @@ final class RoomCodec {
     static final int MAX_SPECTATORS = 4;
     private static final java.util.regex.Pattern SPECTATOR = java.util.regex.Pattern.compile("S[1-9][0-9]{0,8}");
 
-    sealed interface Request permits Profile, Rename, Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
+    sealed interface Request permits Members, Whisper, Profile, Rename, Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
             SubscribeChat, Chat, Shop, SelectStyle, Achievements, Resume, Reconnect, SubscribeTeam, Signal, Spectate {
         long id();
     }
 
-    record Profile(long id) implements Request { }
+    record Members(long id, String roomId) implements Request { }
+    record Whisper(long id, String roomId, String target, String message) implements Request { }
+    record Profile(long id, boolean tags) implements Request { }
     record Rename(long id, String nickname) implements Request { }
     record Credentials(long id, boolean signup, String username, String password) implements Request { }
     record ListRooms(long id) implements Request { }
@@ -91,7 +93,12 @@ final class RoomCodec {
                 requireLength(f, 4);
                 yield new Credentials(id, f[0].equals("SIGNUP"), text(f[2]), text(f[3]));
             }
-            case "PROFILE" -> { requireLength(f, 2); yield new Profile(id); }
+            case "MEMBERS" -> { requireLength(f, 3); yield new Members(id, ContractIds.room(f[2])); }
+            case "WHISPER" -> {
+                requireLength(f, 5);
+                yield new Whisper(id, ContractIds.room(f[2]), whisperTarget(f[3]), decodeChat(f[4]));
+            }
+            case "PROFILE", "PROFILE_V2" -> { requireLength(f, 2); yield new Profile(id, f[0].equals("PROFILE_V2")); }
             case "RENAME" -> { requireLength(f, 3); yield new Rename(id, text(f[2])); }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
@@ -294,6 +301,17 @@ final class RoomCodec {
                 + "|" + base64(password.getBytes(StandardCharsets.UTF_8));
     }
 
+    static String whisperTarget(String raw) {
+        String target = raw.toUpperCase(java.util.Locale.ROOT);
+        int hash = target.indexOf('#');
+        if (hash >= 0) { target = target.substring(hash); }
+        return target.matches("#[A-Z0-9]{8}") ? target : chatSource(target, true);
+    }
+
+    static String whisper(long id, String room, String target, String message) {
+        return checkedFrame("WHISPER|" + id + "|" + room + "|" + whisperTarget(target) + "|" + encoded(chatText(message)));
+    }
+
     static String chatFrame(String sourceId, String roomId, String message) {
         return checkedFrame("ROOM_CHAT|" + sourceId + "|" + roomId + "|"
                 + base64(chatText(message).getBytes(StandardCharsets.UTF_8)));
@@ -310,7 +328,7 @@ final class RoomCodec {
 
     static boolean isSpectator(String id) { return id != null && SPECTATOR.matcher(id).matches(); }
 
-    /** 채팅 발신자. 관전자 ID는 팀 기능을 구독한 클라이언트만 받는다. */
+    /** 방 안의 참가자 또는 관전자 식별자. */
     static String chatSource(String id, boolean spectators) {
         return spectators && isSpectator(id) ? id : ContractIds.player(id);
     }

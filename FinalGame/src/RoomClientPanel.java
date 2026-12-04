@@ -78,6 +78,8 @@ public final class RoomClientPanel extends JPanel {
     private final JTextArea status = new JTextArea(2, 1);
     private final JTextField hostField = field("serverHost");
     private final JTextField portField = field("serverPort");
+    private final RoomMenuArt.MenuButton lobbyChatButton = button("대화", "lobbyChat", false, null);
+    private final LobbyChat lobbyChat = new LobbyChat();
     private final JTextField nickname = field("nickname");
     private final JLabel tag = label("", 11, RoomMenuArt.INK, SwingConstants.CENTER);
     private final RoomMenuArt.MenuButton editName = button("닉네임 변경", "changeNickname", false, null);
@@ -166,10 +168,16 @@ public final class RoomClientPanel extends JPanel {
         teamSlot = new MemberSlot("팀원", "teamSlot", gameScreen);
         costumePreview = new CostumePreview(gameScreen, "costumePreview", this::menuLamp);
         rewardPreview = new CostumePreview(gameScreen, "rewardPreview", this::menuLamp);
-        session = new RoomClientSession(version, this::render, (playerId, text) -> {
-            if (gameScreen != null) { gameScreen.showChat(playerId, text); }
-        }, signal -> {
+        session = new RoomClientSession(version, this::render, this::showRoomChat, signal -> {
             if (gameScreen != null) { gameScreen.showSignal(signal); }
+        });
+        session.onWhisper((caption, text) -> {
+            lobbyChat.append(caption + " · " + text);
+            if (gameScreen != null) { gameScreen.showWhisper(caption, text); }
+        });
+        session.onMembers(members -> {
+            if (activePage == Page.GAME && gameScreen != null) { gameScreen.showMembers(members); }
+            else { lobbyChat.showMembers(members); }
         });
         returnToLobby = new Timer(0, event -> render(session.view()));
         returnToLobby.setRepeats(false);
@@ -564,9 +572,95 @@ public final class RoomClientPanel extends JPanel {
         }
     }
 
+    private void showRoomChat(String playerId, String text) {
+        String caption = session.chatName(playerId);
+        lobbyChat.append(caption + " · " + text);
+        if (gameScreen != null) { gameScreen.showChat(playerId, caption, text); }
+    }
+
+    private final class LobbyChat extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private final JLabel channel = label("", 11, RoomMenuArt.CREAM, SwingConstants.LEFT);
+        private final javax.swing.JTextArea history = new javax.swing.JTextArea();
+        private final javax.swing.JScrollPane scroll = new javax.swing.JScrollPane(history);
+        private final JTextField input = field("lobbyChatInput");
+        private final RoomMenuArt.MenuButton list = button("명단", "lobbyMembers", false, null);
+        private final java.util.ArrayDeque<String> lines = new java.util.ArrayDeque<>();
+        private boolean showingMembers;
+
+        LobbyChat() {
+            super(null);
+            setVisible(false);
+            setBackground(new Color(30, 26, 36));
+            setBorder(javax.swing.BorderFactory.createLineBorder(RoomMenuArt.PAPER, 2));
+            history.setEditable(false);
+            history.setLineWrap(true);
+            history.setBackground(getBackground());
+            history.setForeground(RoomMenuArt.CREAM);
+            scroll.setBorder(null);
+            input.setToolTipText("Enter 전송 · /list 명단 · /w #태그 내용");
+            input.addActionListener(event -> {
+                if (session.sendChat(input.getText())) { input.setText(""); }
+            });
+            list.addActionListener(event -> {
+                if (showingMembers) { hideMembers(); }
+                else { session.sendChat("/list"); }
+            });
+            add(channel); add(scroll); add(input); add(list);
+        }
+
+        void append(String line) {
+            if (lines.size() == 7) { lines.removeFirst(); }
+            lines.addLast(line);
+            if (!showingMembers) { hideMembers(); }
+            if (!isVisible() && activePage == Page.LOBBY) { lobbyChatButton.setText("대화 •"); }
+        }
+
+        void showMembers(List<GameScreen.Member> members) {
+            setVisible(true);
+            showingMembers = true;
+            list.setText("대화");
+            history.setText(members.stream().map(row -> row.seat() + "  " + row.nickname() + row.tag()
+                    + "  ·  클리어 " + row.clears() + "회").collect(java.util.stream.Collectors.joining("\n")));
+            history.setCaretPosition(0);
+        }
+
+        void hideMembers() {
+            showingMembers = false;
+            list.setText("명단");
+            history.setText(String.join("\n", lines));
+            history.setCaretPosition(history.getDocument().getLength());
+        }
+
+        void reset() {
+            setVisible(false);
+            lobbyChatButton.setText("대화");
+            lines.clear();
+            input.setText("");
+            hideMembers();
+        }
+
+        @Override public void doLayout() {
+            int w = getWidth(), h = getHeight(), unit = Math.max(1, h / 14);
+            var font = RoomMenuArt.FONT.deriveFont((float) unit);
+            for (var component : List.of(channel, history, input, list)) { component.setFont(font); }
+            channel.setBounds(unit, unit / 2, w / 2, 2 * unit);
+            list.setBounds(w - 6 * unit, unit / 2, 5 * unit, 2 * unit);
+            scroll.setBounds(unit, 3 * unit, w - 2 * unit, h - 6 * unit);
+            input.setBounds(unit, h - 5 * unit / 2, w - 2 * unit, 2 * unit);
+        }
+    }
+
     private RoomMenuArt.PaperPage lobbyPage() {
         var page = paperPage(RoomMenuArt.Decorations.LOBBY);
         placeVersion(page, "lobbyVersion");
+        page.place(lobbyChatButton, 177, 115, 39, 17);
+        page.place(lobbyChat, 264, 109, 270, 139);
+        lobbyChatButton.addActionListener(event -> {
+            lobbyChatButton.setText("대화");
+            lobbyChat.setVisible(!lobbyChat.isVisible());
+            if (lobbyChat.isVisible()) { lobbyChat.input.requestFocusInWindow(); }
+        });
         page.place(lobbyTitle, 76, 114, 101, 22);
         page.place(lobbyName, 76, 136, 140, 12);
         page.place(selfSlot, 76, 149, 67, 66);
@@ -786,6 +880,10 @@ public final class RoomClientPanel extends JPanel {
         boolean matchGoldChanged = current == null || current.matchGold() != view.matchGold();
         boolean pingChanged = current == null || current.pingMillis() != view.pingMillis()
                 || !Objects.equals(current.roomId(), view.roomId());
+        if (current == null || !Objects.equals(current.roomId(), view.roomId())) { lobbyChat.reset(); }
+        else if (!current.names().equals(view.names())) { lobbyChat.hideMembers(); }
+        lobbyChatButton.setEnabled(view.chatEnabled() && !view.busy());
+        lobbyChat.channel.setText(view.spectator() ? "관전 대화" : "팀 대화");
         boolean saved = activePage == Page.NICKNAME && !firstNickname && current != null && current.busy()
                 && !view.busy() && !view.error() && view.stage() == RoomClientSession.Stage.ROOMS;
         current = view;

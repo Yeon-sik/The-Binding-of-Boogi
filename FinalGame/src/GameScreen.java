@@ -49,8 +49,17 @@ public interface GameScreen {
     /** 서버 왕복 지연 시간(ms). 측정값이 없으면 -1을 전달한다. */
     default void showPing(long millis) { }
 
-    /** 서버가 중계한 발신자와 메시지. 게임 상태나 원장에는 포함하지 않는다. */
+    /** 명단에만 서버의 자리 번호를 표시한다. */
+    record Member(String seat, String nickname, String tag, long clears) { }
+
+    default void showMembers(java.util.List<Member> members) { }
+
+    default void showWhisper(String caption, String text) { }
+
     default void showChat(String playerId, String text) { }
+
+    /** 말풍선 위치는 자리 번호로 찾고 채팅에는 동명이인을 구별하는 표시 이름을 쓴다. */
+    default void showChat(String playerId, String caption, String text) { showChat(playerId, text); }
 
     /** 관전 화면을 지원하면 true. false인 화면에서는 A가 관전 메뉴를 보여 주지 않는다. */
     default boolean supportsSpectating() { return false; }

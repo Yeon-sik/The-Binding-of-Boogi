@@ -72,7 +72,11 @@ public final class MvpGameScreen implements GameScreen {
     private final JLabel controls = label("controls", "");
     private final JTextField chatInput = new JTextField();
     private final Footer footer = new Footer();
-    private final ArrayDeque<String> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
+    private final MemberPanel memberPanel = new MemberPanel();
+    private record ChatLine(String sender, String text, boolean mine, boolean whisper) {
+        String full() { return sender.isEmpty() ? text : sender + ": " + text; }
+    }
+    private final ArrayDeque<ChatLine> chatHistory = new ArrayDeque<>(CHAT_HISTORY_SIZE);
     private final MvpGamePresentation presentation = new MvpGamePresentation();
     private final MvpStageDescent descent = new MvpStageDescent();
     private final MvpEndingScene ending;
@@ -183,6 +187,7 @@ public final class MvpGameScreen implements GameScreen {
         });
         footer.add(chatInput);
         footer.setVisible(false);
+        root.add(memberPanel, 0);
         root.add(footer);
         root.add(canvas); // The arena is the back layer; HUD controls retain normal Swing focus and IME input.
         bindKeys();
@@ -306,8 +311,13 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     private void log(String line) {
+        append(new ChatLine("", line, false, false));
+    }
+
+    private void append(ChatLine line) {
         if (chatHistory.size() == CHAT_HISTORY_SIZE) { chatHistory.removeFirst(); }
         chatHistory.addLast(line);
+        chatScroll = 0;
         footer.repaint();
     }
 
@@ -315,6 +325,7 @@ public final class MvpGameScreen implements GameScreen {
     public void showNames(java.util.Map<String, String> names) {
         requireEdt();
         if (!renderer.setNames(names)) { return; }
+        memberPanel.dismiss();
         if (lobby != null) { showLobby(lobby); }
         else { updateLabels(); root.repaint(); }
     }
@@ -438,13 +449,30 @@ public final class MvpGameScreen implements GameScreen {
         root.repaint();
     }
 
+    @Override public void showWhisper(String caption, String text) {
+        requireEdt();
+        // 개인 메시지는 채팅 기록에만 남긴다. 캐릭터 말풍선에는 전달하지 않는다.
+        append(new ChatLine(caption, text, false, true));
+    }
+
+    @Override public void showMembers(java.util.List<Member> members) {
+        requireEdt();
+        memberPanel.rows = java.util.List.copyOf(members);
+        memberPanel.getAccessibleContext().setAccessibleDescription(members.toString());
+        memberPanel.setVisible(true);
+        root.revalidate();
+        root.repaint();
+    }
+
     @Override
     public void showChat(String playerId, String text) {
+        showChat(playerId, renderer.name(playerId), text);
+    }
+
+    @Override public void showChat(String playerId, String caption, String text) {
         requireEdt();
         if (chatSender == null) { return; }
-        if (chatHistory.size() == CHAT_HISTORY_SIZE) { chatHistory.removeFirst(); }
-        chatHistory.addLast(renderer.name(playerId) + ": " + text);
-        chatScroll = 0;
+        append(new ChatLine(caption, text, playerId.equals(self), false));
         renderer.showChat(playerId, text, clock.getAsLong());
         root.repaint();
     }
@@ -560,6 +588,7 @@ public final class MvpGameScreen implements GameScreen {
         renderer.clearTeam();
         movementKeys.setText(CONTROL_HINT);
         chatMode = ChatMode.PREVIEW; chatScroll = 0;
+        memberPanel.dismiss();
         chatHistory.clear();
         renderer.clearChat();
         renderer.setOutfits(java.util.Map.of());
@@ -604,6 +633,7 @@ public final class MvpGameScreen implements GameScreen {
             private static final long serialVersionUID = 1L;
             @Override public void actionPerformed(ActionEvent event) {
                 if (chatOpen()) { closeChat(); }
+                else if (memberPanel.isVisible()) { memberPanel.dismiss(); }
                 else if (ending.skip(clock.getAsLong())) { resultSkipped.run(); }
             }
         });
@@ -951,6 +981,61 @@ public final class MvpGameScreen implements GameScreen {
         }
     }
 
+    /** 명단은 채팅 네 줄과 독립적으로 열고, 선택한 계정의 고유 태그로 귓속말을 시작한다. */
+    private final class MemberPanel extends JPanel {
+        private static final long serialVersionUID = 1L;
+        private transient java.util.List<Member> rows = java.util.List.of();
+
+        MemberPanel() {
+            setName("roomMembers");
+            setVisible(false);
+            setCursor(java.awt.Cursor.getPredefinedCursor(java.awt.Cursor.HAND_CURSOR));
+            addMouseListener(new java.awt.event.MouseAdapter() {
+                @Override public void mouseClicked(MouseEvent event) {
+                    double y = event.getY() / uiScale();
+                    int index = (int) ((y - 57) / 23);
+                    if (y < 57 || index >= rows.size()) { dismiss(); return; }
+                    Member selected = rows.get(index);
+                    if (selected.seat().equals(self)) { return; }
+                    dismiss();
+                    openChat();
+                    chatInput.setText("/w " + selected.tag() + " ");
+                }
+            });
+        }
+
+        void dismiss() {
+            rows = java.util.List.of();
+            getAccessibleContext().setAccessibleDescription(null);
+            setVisible(false);
+        }
+
+        @Override protected void paintComponent(Graphics graphics) {
+            Graphics2D g = pixels(graphics, uiScale());
+            try {
+                int height = 94 + 23 * rows.size();
+                g.setColor(new Color(26, 23, 33)); g.fillRect(0, 0, 414, height);
+                g.setColor(new Color(179, 142, 100)); g.drawRect(2, 2, 409, height - 5);
+                g.setFont(sprites.font(14)); g.drawString("방 명단  " + rows.size() + "명", 15, 24);
+                g.setFont(sprites.font(11)); g.drawString("Esc  닫기", 341, 23);
+                g.setColor(MUTED);
+                g.drawString("자리", 16, 47); g.drawString("닉네임", 86, 47);
+                g.drawString("고유 태그", 236, 47); g.drawString("스테이지 클리어", 313, 47);
+                for (int i = 0; i < rows.size(); i++) {
+                    Member row = rows.get(i);
+                    int y = 57 + 23 * i;
+                    g.setColor(new Color(46, 39, 47)); g.fillRect(10, y, 394, 21);
+                    g.setColor(row.seat().equals(self) ? new Color(158, 204, 178) : LIGHT);
+                    g.drawString(row.seat() + (row.seat().startsWith("S") ? " 관전" : " 참가"), 16, y + 15);
+                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), row.nickname(), 145), 86, y + 15);
+                    g.drawString(row.tag(), 236, y + 15);
+                    g.drawString(row.clears() + "회", 341, y + 15);
+                }
+                g.setColor(MUTED); g.drawString("상대를 클릭하면 귓속말을 보낼 수 있어요", 15, height - 14);
+            } finally { g.dispose(); }
+        }
+    }
+
     private final class Footer extends JPanel {
         private static final long serialVersionUID = 1L;
         private final SpriteButton toggle = new SpriteButton("toggle", "Enter  팀 대화", MvpGameScreen.this::openChat);
@@ -973,7 +1058,9 @@ public final class MvpGameScreen implements GameScreen {
         @Override public void doLayout() {
             boolean open = chatOpen();
             boolean collapsed = chatMode == ChatMode.COLLAPSED;
-            toggle.setText(collapsed ? "+ 팀 대화" : "Enter  팀 대화");
+            String channel = spectating ? "관전 대화" : "팀 대화";
+            toggle.setText((collapsed ? "+ " : "Enter  ") + channel);
+            toggle.getAccessibleContext().setAccessibleName(channel + " 펼치기");
             toggle.setVisible(!open); collapse.setVisible(!collapsed); send.setVisible(open);
             place(toggle, 0, 0, 98, 20);
             place(collapse, open ? 297 : 272, open ? 8 : 2, 16, 16);
@@ -994,8 +1081,8 @@ public final class MvpGameScreen implements GameScreen {
                 if (open) {
                     art.paint(g, "header-label", 13, 5);
                     art.paint(g, "chat-drawing-" + MvpChatArt.frame(clock.getAsLong()), 18, 6);
-                    g.setColor(new Color(61, 46, 46)); g.drawString("팀 대화", 38, 19);
-                    g.setColor(MUTED); g.drawString("Enter 전송   Esc 닫기", 14, 150);
+                    g.setColor(new Color(61, 46, 46)); g.drawString(spectating ? "관전 대화" : "팀 대화", 38, 19);
+                    g.setColor(MUTED); g.drawString("Enter 전송   Esc 닫기   /list 명단   /w #태그 내용", 14, 150);
                     art.paint(g, "input-focused", 13, 111);
                     art.paint(g, "chat-drawing-" + MvpChatArt.frame(clock.getAsLong()), 20, 115);
                     if (chatHistory.size() > CHAT_VISIBLE_LINES) {
@@ -1005,16 +1092,17 @@ public final class MvpGameScreen implements GameScreen {
                         art.paint(g, "scroll-thumb", 309, scrollY);
                     }
                 }
-                String[] lines = chatHistory.toArray(String[]::new);
+                ChatLine[] lines = chatHistory.toArray(ChatLine[]::new);
                 int end = lines.length - (open ? chatScroll : 0);
                 int start = Math.max(0, end - CHAT_VISIBLE_LINES);
                 int y = open ? 45 : 42;
-                if (end == 0) { g.setColor(MUTED); g.drawString("동료와 대화해 보세요", 14, y); }
+                if (end == 0) { g.setColor(MUTED); g.drawString(spectating ? "관전자끼리 대화해 보세요" : "동료와 대화해 보세요", 14, y); }
                 for (int i = start; i < end; i++, y += open ? 18 : 20) {
-                    int split = lines[i].indexOf(": ");
-                    String sender = split < 0 ? "알림" : lines[i].substring(0, split);
-                    String message = split < 0 ? lines[i] : lines[i].substring(split + 2);
-                    g.setColor(sender.equals(renderer.name(self)) ? new Color(158, 204, 178) : new Color(225, 181, 121));
+                    ChatLine line = lines[i];
+                    String sender = line.sender().isEmpty() ? "알림" : line.sender();
+                    String message = line.text();
+                    g.setColor(line.whisper() ? new Color(216, 169, 255)
+                            : line.mine() ? new Color(158, 204, 178) : new Color(225, 181, 121));
                     String caption = MvpArenaRenderer.fitChatLine(g.getFontMetrics(), sender, 120);
                     g.drawString(caption, 14, y);
                     int left = 21 + g.getFontMetrics().stringWidth(caption);
@@ -1028,6 +1116,7 @@ public final class MvpGameScreen implements GameScreen {
             if (chatMode == ChatMode.COLLAPSED || chatHistory.isEmpty()) { return null; }
             int end = chatHistory.size() - (chatOpen() ? chatScroll : 0);
             return chatHistory.stream().skip(Math.max(0, end - CHAT_VISIBLE_LINES)).limit(Math.min(end, CHAT_VISIBLE_LINES))
+                    .map(ChatLine::full)
                     .map(line -> line.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;"))
                     .collect(Collectors.joining("<br>", "<html>", "</html>"));
         }
@@ -1064,6 +1153,7 @@ public final class MvpGameScreen implements GameScreen {
             if (getWidth() <= 0 || getHeight() <= 0) { return; }
             double scale = uiScale(), width = getWidth() / scale, height = getHeight() / scale;
             canvas.setBounds(0, 0, getWidth(), getHeight());
+            place(memberPanel, (width - 414) / 2, 45, 414, 94 + 23 * memberPanel.rows.size());
             for (JLabel item : new JLabel[] {selfLabel, partnerLabel, matchGoldLabel, stageLabel,
                     phaseLabel, lobbyLabel, controls, movementKeys, potionLabel, inputLabel, pingLabel}) {
                 item.setFont(sprites.font((float) ((item == movementKeys || item == controls ? 9 : 11) * scale)));
