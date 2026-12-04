@@ -224,7 +224,7 @@ public final class MvpGameScreen implements GameScreen {
         leaveRoom();
         self = selfPlayerId;
         input = sink;
-        selfLabel.setText(self + " 나");
+        selfLabel.setText("나");
         lastMove = lastAttack = clock.getAsLong();
         if (animate && root.isShowing()) { timer.start(); }
     }
@@ -241,7 +241,7 @@ public final class MvpGameScreen implements GameScreen {
         leaveRoom();
         self = spectatorId;
         spectating = true;
-        selfLabel.setText("관전 중 " + self);
+        selfLabel.setText("관전 중");
         movementKeys.setText(SPECTATOR_HINT);
         updateControls();
         if (animate && root.isShowing()) { timer.start(); }
@@ -260,7 +260,7 @@ public final class MvpGameScreen implements GameScreen {
         Objects.requireNonNull(signal);
         if (self == null) { return; }
         renderer.showSignal(signal, clock.getAsLong());
-        log(signal.playerId() + " 신호 · " + signal.kind().label);
+        log(renderer.name(signal.playerId()) + " 신호 · " + signal.kind().label);
         if (!signal.playerId().equals(self)) { sound.accept(MvpSound.MENU); }
         root.repaint();
     }
@@ -271,13 +271,13 @@ public final class MvpGameScreen implements GameScreen {
         if (self == null) { return; }
         for (var entry : awaySeconds.entrySet()) {
             if (!awayPlayers.containsKey(entry.getKey())) {
-                log(entry.getKey() + " 연결 끊김 · " + entry.getValue() + "초 안에 돌아오면 이어서 진행");
+                log(renderer.name(entry.getKey()) + " 연결 끊김 · " + entry.getValue() + "초 안에 돌아오면 이어서 진행");
             }
         }
         for (String playerId : awayPlayers.keySet()) {
             if (awaySeconds.containsKey(playerId)) { continue; }
             boolean seated = lobby != null && lobby.members().stream().anyMatch(member -> member.playerId().equals(playerId));
-            log(playerId + (seated ? " 다시 연결됨" : " 재접속 시간 초과"));
+            log(renderer.name(playerId) + (seated ? " 다시 연결됨" : " 재접속 시간 초과"));
         }
         awayPlayers = java.util.Map.copyOf(awaySeconds);
         renderer.showPresence(awayPlayers, clock.getAsLong());
@@ -312,6 +312,14 @@ public final class MvpGameScreen implements GameScreen {
     }
 
     @Override
+    public void showNames(java.util.Map<String, String> names) {
+        requireEdt();
+        if (!renderer.setNames(names)) { return; }
+        if (lobby != null) { showLobby(lobby); }
+        else { updateLabels(); root.repaint(); }
+    }
+
+    @Override
     public void showLobby(LobbySnapshot next) {
         requireEdt();
         Objects.requireNonNull(next);
@@ -321,7 +329,7 @@ public final class MvpGameScreen implements GameScreen {
         lobby = next;
         if (lobby.phase() == LobbySnapshot.Phase.WAITING) { clearInput(true); collapseMap(); }
         lobbyLabel.setText(lobby.phase() == LobbySnapshot.Phase.PLAYING ? "" : lobby.members().stream()
-                .map(member -> member.playerId() + (member.ready() ? " 준비" : " 대기")).collect(Collectors.joining("  /  ")));
+                .map(member -> renderer.name(member.playerId()) + (member.ready() ? " 준비" : " 대기")).collect(Collectors.joining("  /  ")));
         updateLabels();
         root.repaint();
     }
@@ -435,7 +443,7 @@ public final class MvpGameScreen implements GameScreen {
         requireEdt();
         if (chatSender == null) { return; }
         if (chatHistory.size() == CHAT_HISTORY_SIZE) { chatHistory.removeFirst(); }
-        chatHistory.addLast(playerId + ": " + text);
+        chatHistory.addLast(renderer.name(playerId) + ": " + text);
         chatScroll = 0;
         renderer.showChat(playerId, text, clock.getAsLong());
         root.repaint();
@@ -540,6 +548,7 @@ public final class MvpGameScreen implements GameScreen {
         timer.stop();
         showMatchGold(0);
         pingLabel.setVisible(false);
+        renderer.setNames(java.util.Map.of());
         self = null; roomId = null; input = null; lobby = null;
         chatSender = null;
         spectating = false;
@@ -850,14 +859,15 @@ public final class MvpGameScreen implements GameScreen {
                 + (room.cleared() ? (room.kind().combat() ? " · 정리 완료" : " · 문 열림") : " · 문 잠김");
         canvas.getAccessibleContext().setAccessibleDescription(roomCaption);
         var player = spectating && game != null ? game.players().stream().findFirst().orElse(null) : localPlayer();
-        if (spectating) { selfLabel.setText(player == null ? "관전 중 " + self : player.playerId()); }
+        if (spectating) { selfLabel.setText(player == null ? "관전 중" : renderer.name(player.playerId())); }
+        else if (self != null) { selfLabel.setText(renderer.name(self) + " 나"); }
         healthLabel.setText(player == null ? "체력 —" : "체력 " + player.hp() + " / " + player.maxHp());
         healthLabel.setIcon(player == null ? null : sprites.hudArt().shells(player.hp(), player.maxHp()));
         healthLabel.setToolTipText(healthLabel.getText());
         String firstHudPlayer = player == null ? self : player.playerId();
         var partner = game == null ? null
                 : game.players().stream().filter(p -> !p.playerId().equals(firstHudPlayer)).findFirst().orElse(null);
-        partnerLabel.setText(partner == null ? "동료 대기 중" : spectating ? partner.playerId() : partner.playerId() + " 동료");
+        partnerLabel.setText(partner == null ? "동료 대기 중" : renderer.name(partner.playerId()) + (spectating ? "" : " 동료"));
         partnerHealth.setIcon(partner == null ? null : sprites.hudArt().shells(partner.hp(), partner.maxHp()));
         partnerHealth.setText(partner == null ? "동료 대기 중" : "체력 " + partner.hp() + " / " + partner.maxHp());
         partnerHealth.setToolTipText(partnerHealth.getText());
@@ -1004,10 +1014,12 @@ public final class MvpGameScreen implements GameScreen {
                     int split = lines[i].indexOf(": ");
                     String sender = split < 0 ? "알림" : lines[i].substring(0, split);
                     String message = split < 0 ? lines[i] : lines[i].substring(split + 2);
-                    g.setColor(sender.equals(self) ? new Color(158, 204, 178) : new Color(225, 181, 121));
-                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), sender, 32), 14, y);
+                    g.setColor(sender.equals(renderer.name(self)) ? new Color(158, 204, 178) : new Color(225, 181, 121));
+                    String caption = MvpArenaRenderer.fitChatLine(g.getFontMetrics(), sender, 120);
+                    g.drawString(caption, 14, y);
+                    int left = 21 + g.getFontMetrics().stringWidth(caption);
                     g.setColor(LIGHT);
-                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), message, open ? 251 : 228), 51, y);
+                    g.drawString(MvpArenaRenderer.fitChatLine(g.getFontMetrics(), message, (open ? 302 : 279) - left), left, y);
                 }
             } finally { g.dispose(); }
         }

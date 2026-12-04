@@ -119,9 +119,10 @@ public final class RoomClientAcceptanceTest {
                         check(edt(() -> !button(b, "shop").getParent().isVisible()),
                                 "the main menu stays hidden until it can render with the wardrobe button");
                     } finally { gate.release().countDown(); }
+                    b.firstName();
                     await("wardrobe and main menu appear together", () -> edt(() ->
                             button(b, "shop").getParent().isVisible() && button(b, "shop").isVisible() && button(b, "shop").isEnabled()));
-                } else { client.authenticate(false, account, "test-password-123"); }
+                } else { client.authenticate(false, account, "test-password-123"); client.firstName(); }
                 await("v8 login", () -> browser(client));
                 if (client == b) {
                     check(edt(() -> button(b, "shop").getText().equals("치장")), "lobby opens the wardrobe with the 치장 button");
@@ -506,7 +507,7 @@ public final class RoomClientAcceptanceTest {
         for (int i = 0; i < 9; i++) {
             UiClient sender = i % 2 == 0 ? a : b;
             String text = "한글 | 채팅 " + i;
-            sent.add(sender.view().selfPlayerId() + ": " + text);
+            sent.add(sender.view().profile().nickname() + ": " + text);
             edt(() -> {
                 gameKey(sender, KeyEvent.VK_ENTER, false);
                 JTextField input = chatInput(sender);
@@ -571,8 +572,19 @@ public final class RoomClientAcceptanceTest {
         a.checkAuthError("로그인 실패", "비밀번호");
         capture(a, output.resolve("login-error.png"));
         a.authenticate(false, "first_user", "test-password-123");
+        await("first profile", () -> a.view().stage() == RoomClientSession.Stage.NICKNAME);
+        capture(a, output.resolve("nickname.png"));
+        a.firstName();
         await("first login", () -> browser(a));
         await("the lamp is on after login", () -> lampPixel(a, "startCreate") == 0xfffff2d6);
+        String tag = a.view().profile().tag();
+        a.click("settings"); capture(a, output.resolve("nickname-settings.png")); a.click("changeNickname");
+        a.set("nickname", "  "); a.click("saveNickname");
+        await("invalid nickname stays editable", () -> a.view().error());
+        a.set("nickname", "새부기"); a.click("saveNickname");
+        await("renamed", () -> !a.view().busy() && "새부기".equals(a.view().profile().nickname()));
+        check(tag.equals(a.view().profile().tag()), "rename preserves tag");
+        a.click("settingsBack");
         checkTopLeftVersion(a, "mainVersion");
         capture(a, output.resolve("main.png"));
         b.authenticate(false, "first_user", "test-password-123");
@@ -584,6 +596,7 @@ public final class RoomClientAcceptanceTest {
         c.authenticate(true, "third_user", "test-password-123");
         await("third signup", () -> !c.view().busy() && c.view().message().contains("가입했습니다"));
         c.authenticate(false, "third_user", "test-password-123");
+        b.firstName(); c.firstName();
         await("room browsers", () -> browser(b) && browser(c));
         check(a.view().rooms().size() == 2, "initial rooms");
         check(edt(() -> ((JTextField) find(a.panel, "password")).getText().isEmpty()), "password cleared after login");
@@ -1099,6 +1112,12 @@ public final class RoomClientAcceptanceTest {
         private void authenticate(boolean signup, String username, String password) throws Exception {
             set("username", username); set("password", password); click(signup ? "signup" : "login");
         }
+        private void firstName() throws Exception {
+            await("nickname required", () -> view().stage() == RoomClientSession.Stage.NICKNAME && !view().busy());
+            check(view().profile().nickname() == null, "no initial nickname");
+            set("nickname", "상상부기");
+            click("saveNickname");
+        }
         private void checkAuthError(String title, String detail) throws Exception {
             edt(() -> {
                 JLabel notice = (JLabel) find(panel, "authNotice");
@@ -1127,6 +1146,7 @@ public final class RoomClientAcceptanceTest {
         @Override public void showLobby(LobbySnapshot lobby) { screen.showLobby(lobby); }
         @Override public void showGame(VerifiedSnapshot game) { screen.showGame(game); }
         @Override public void enableChat(java.util.function.Predicate<String> send) { screen.enableChat(send); }
+        @Override public void showNames(java.util.Map<String, String> names) { screen.showNames(names); }
         @Override public void showChat(String id, String message) { screen.showChat(id, message); }
         @Override public void showOutfits(Map<String, PlayerOutfit> outfits) { screen.showOutfits(outfits); }
         @Override public void showMatchGold(long gold) { screen.showMatchGold(gold); }

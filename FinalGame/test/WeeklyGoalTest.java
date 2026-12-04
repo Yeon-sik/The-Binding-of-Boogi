@@ -950,7 +950,11 @@ public final class WeeklyGoalTest {
 
         private String credentials(String command, String username, String status) throws IOException {
             sendCredentials(command, username);
-            return result(status);
+            String value = result(status);
+            if (command.equals("LOGIN") && status.equals("OK")) {
+                request("RENAME", "|" + RoomCodec.encoded("부기"), "OK");
+            }
+            return value;
         }
 
         private void sendCredentials(String command, String username) throws IOException {

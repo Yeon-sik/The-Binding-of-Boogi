@@ -19,6 +19,9 @@ public final class AuthService {
         this.users = Objects.requireNonNull(users);
     }
 
+    AccountProfile profile(String account) { return users.profile(account); }
+    AccountProfile rename(String account, String nickname) { return users.rename(account, nickname); }
+
     public boolean signup(String username, String password) {
         checkCredentials(username, password);
         byte[] salt = new byte[SALT_BYTES];

@@ -54,7 +54,7 @@ public final class RoomClientPanel extends JPanel {
     private static final long BLACKOUT_HOLD_NANOS = 330_000_000L;
     private static final long FADE_IN_NANOS = 850_000_000L;
 
-    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, AUDIO, SHOP, ACHIEVEMENTS, GAME }
+    private enum Page { HOME, CONNECTION, AUTH, CREATE, ROOMS, LOBBY, SETTINGS, NICKNAME, AUDIO, SHOP, ACHIEVEMENTS, GAME }
     private enum AuthAction { LOGIN, SIGNUP }
     private enum GameEntry { NONE, DARKENING, REVEALING }
     private enum CostumePart { HOODIE, SHELL }
@@ -78,6 +78,11 @@ public final class RoomClientPanel extends JPanel {
     private final JTextArea status = new JTextArea(2, 1);
     private final JTextField hostField = field("serverHost");
     private final JTextField portField = field("serverPort");
+    private final JTextField nickname = field("nickname");
+    private final JLabel tag = label("", 11, RoomMenuArt.INK, SwingConstants.CENTER);
+    private final RoomMenuArt.MenuButton editName = button("닉네임 변경", "changeNickname", false, null);
+    private final RoomMenuArt.MenuButton saveName = button("저장", "saveNickname", true, null);
+    private final RoomMenuArt.MenuButton cancelName = button("뒤로", "cancelNickname", false, null);
     private final JTextField usernameField = field("username");
     private final JPasswordField passwordField = new JPasswordField();
     private final JTextField searchField = field("roomSearch");
@@ -129,6 +134,7 @@ public final class RoomClientPanel extends JPanel {
     private GameEntry gameEntry = GameEntry.NONE;
     private long entryPhaseStartedAt;
     private float blackout;
+    private boolean firstNickname;
     private Page activePage;
     private AuthAction recentAuth;
     private AuthAction authAfterConnect;
@@ -196,6 +202,7 @@ public final class RoomClientPanel extends JPanel {
         content.add(lobbyPage(), Page.LOBBY.name());
         content.add(shopPage(), Page.SHOP.name());
         content.add(achievementsPage(), Page.ACHIEVEMENTS.name());
+        content.add(nicknamePage(), Page.NICKNAME.name());
         content.add(settingsPage(), Page.SETTINGS.name());
         content.add(audioPage(), Page.AUDIO.name());
         if (gameScreen != null) { content.add(gamePage(gameScreen), Page.GAME.name()); }
@@ -384,11 +391,41 @@ public final class RoomClientPanel extends JPanel {
         return page;
     }
 
+    private void openNickname() {
+        AccountProfile profile = current.profile();
+        firstNickname = profile.nickname() == null;
+        nickname.setText(profile.nickname());
+        tag.setText("고유 태그  " + profile.tag());
+        cancelName.setText(profile.nickname() == null ? "로그아웃" : "뒤로");
+        showPage(Page.NICKNAME);
+    }
+
+    private RoomMenuArt.PaperPage nicknamePage() {
+        var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
+        page.place(label("닉네임 설정", 13, RoomMenuArt.INK, SwingConstants.CENTER), 70, 119, 152, 18);
+        tag.setName("accountTag");
+        page.place(tag, 64, 141, 164, 15);
+        page.place(nickname, 79, 161, 134, 18);
+        page.place(label("한글·영문·숫자·밑줄 1~12자", 9, RoomMenuArt.MUTED, SwingConstants.CENTER), 64, 181, 164, 14);
+        page.place(label("같은 닉네임도 사용할 수 있어요", 9, RoomMenuArt.MUTED, SwingConstants.CENTER), 64, 195, 164, 14);
+        page.place(cancelName, 79, 215, 63, 20);
+        page.place(saveName, 150, 215, 63, 20);
+        nickname.addActionListener(event -> saveName.doClick(0));
+        saveName.addActionListener(event -> session.rename(nickname.getText()));
+        cancelName.addActionListener(event -> {
+            if (current.profile().nickname() == null) { disconnect(); }
+            else { showPage(Page.SETTINGS); }
+        });
+        return page;
+    }
+
     private RoomMenuArt.PaperPage settingsPage() {
         var page = paperPage(RoomMenuArt.Decorations.SETTINGS);
         placeVersion(page, "settingsVersion");
         page.place(label("설정", 12, RoomMenuArt.INK, SwingConstants.CENTER), 76, 110, 140, 16);
-        page.place(settingsSound, 79, 130, 134, 19);
+        page.place(settingsSound, 79, 128, 134, 17);
+        editName.addActionListener(event -> openNickname());
+        page.place(editName, 79, 185, 134, 17);
         var hitboxButton = button("", "toggleHitboxes", false, null);
         hitboxButton.setToolTipText("플레이어와 몬스터의 피격 반경을 둘러싼 사각형을 표시합니다.");
         hitboxButton.addActionListener(event -> {
@@ -396,12 +433,12 @@ public final class RoomClientPanel extends JPanel {
             applyHitboxOption(hitboxButton);
         });
         applyHitboxOption(hitboxButton);
-        page.place(hitboxButton, 79, 152, 134, 19);
-        page.place(achievementsTab, 79, 174, 134, 19);
-        page.place(settingsDisconnect, 79, 196, 134, 19);
+        page.place(hitboxButton, 79, 147, 134, 17);
+        page.place(achievementsTab, 79, 166, 134, 17);
+        page.place(settingsDisconnect, 79, 204, 134, 17);
         var back = button("뒤로", "settingsBack", false, RoomMenuArt.Button.SETTINGS_BACK);
         back.addActionListener(event -> showPage(Page.HOME));
-        page.place(back, 79, 220, 96, 19);
+        page.place(back, 79, 223, 96, 17);
         return page;
     }
 
@@ -610,6 +647,7 @@ public final class RoomClientPanel extends JPanel {
                     if (hostField.isEnabled()) { hostField.requestFocusInWindow(); }
                     else { disconnectButton.requestFocusInWindow(); }
                 }
+                case NICKNAME -> nickname.requestFocusInWindow();
                 case AUTH -> usernameField.requestFocusInWindow();
                 case CREATE -> roomNameField.requestFocusInWindow();
                 case ROOMS -> searchField.requestFocusInWindow();
@@ -748,7 +786,13 @@ public final class RoomClientPanel extends JPanel {
         boolean matchGoldChanged = current == null || current.matchGold() != view.matchGold();
         boolean pingChanged = current == null || current.pingMillis() != view.pingMillis()
                 || !Objects.equals(current.roomId(), view.roomId());
+        boolean saved = activePage == Page.NICKNAME && !firstNickname && current != null && current.busy()
+                && !view.busy() && !view.error() && view.stage() == RoomClientSession.Stage.ROOMS;
         current = view;
+        editName.setEnabled(view.profile() != null && !view.busy());
+        saveName.setEnabled(!view.busy());
+        nickname.setEnabled(!view.busy());
+        cancelName.setEnabled(!view.busy());
         boolean idle = !view.busy();
         MatchStore.Wardrobe costumes = view.costumes();
         shopButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && costumes != null);
@@ -805,6 +849,13 @@ public final class RoomClientPanel extends JPanel {
             }
             if (!playing || activePage != Page.GAME) { renderLobby(view); }
             updateMatchPage(playing);
+        } else if (view.stage() == RoomClientSession.Stage.NICKNAME) {
+            if (activePage != Page.NICKNAME) { openNickname(); }
+        } else if (view.stage() == RoomClientSession.Stage.ROOMS && activePage == Page.NICKNAME
+                && firstNickname) {
+            if (costumes != null || idle) { showPage(Page.HOME); }
+        } else if (saved) {
+            showPage(Page.SETTINGS);
         } else if (view.stage() == RoomClientSession.Stage.ROOMS && activePage == Page.AUTH) {
             // Login has already requested the account's wardrobe. Publish the home card and its button together.
             if (costumes != null || idle) { showPage(Page.HOME); }
@@ -841,6 +892,7 @@ public final class RoomClientPanel extends JPanel {
         };
         if (showAccount && !view.username().isEmpty()) {
             String account = view.username() + " · 로그인됨";
+            if (view.profile() != null) { account += "   " + view.profile().nickname() + view.profile().tag(); }
             message = message.isEmpty() ? account : account + "\n" + message;
         }
         status.setForeground(view.error() ? ERROR : RoomMenuArt.CREAM);
@@ -869,8 +921,6 @@ public final class RoomClientPanel extends JPanel {
 
     private void renderLobby(RoomClientSession.View view) {
         if (view.spectator()) { renderSpectatorLobby(view); return; }
-        selfSlot.setTitle("나");
-        teamSlot.setTitle("팀원");
         readyButton.setVisible(true);
         lobbyTitle.setText(view.roomId() + " 대기실");
         lobbyName.setText(view.roomName());
@@ -886,6 +936,8 @@ public final class RoomClientPanel extends JPanel {
         }
         var prepared = roomFrames.isDone() ? view.outfits() : java.util.Map.<String, PlayerOutfit>of();
         PlayerOutfit equipped = view.costumes() == null ? null : view.costumes().equipped();
+        selfSlot.setTitle(self == null ? "나" : view.names().getOrDefault(self.playerId(), "나") + " (나)");
+        teamSlot.setTitle(teammate == null ? "팀원" : view.names().getOrDefault(teammate.playerId(), "팀원"));
         selfSlot.setMember(self, self == null ? null : prepared.getOrDefault(self.playerId(), equipped), view.wardrobe());
         teamSlot.setMember(teammate, teammate == null ? null : prepared.get(teammate.playerId()), view.wardrobe());
         boolean ready = self != null && self.ready();
@@ -919,7 +971,7 @@ public final class RoomClientPanel extends JPanel {
         MemberSlot[] slots = {selfSlot, teamSlot};
         for (int i = 0; i < slots.length; i++) {
             LobbySnapshot.Member member = i < members.size() ? members.get(i) : null;
-            slots[i].setTitle("참가자 " + (i + 1));
+            slots[i].setTitle(member == null ? "빈 자리" : view.names().getOrDefault(member.playerId(), "참가자"));
             slots[i].setMember(member, member == null ? null : prepared.get(member.playerId()), view.wardrobe());
         }
         readyButton.setVisible(false);
@@ -1058,6 +1110,7 @@ public final class RoomClientPanel extends JPanel {
             if (view.spectator()) { gameScreen.spectateRoom(view.spectatorId()); }
             else { gameScreen.enterRoom(view.selfPlayerId(), input -> acceptsGameInput() && session.sendInput(input)); }
         }
+        if (screenRoom != null) { gameScreen.showNames(view.names()); }
         if (view.lobby() != null && !view.lobby().equals(screenLobby)) {
             screenLobby = view.lobby(); gameScreen.showLobby(screenLobby);
         }
@@ -1321,7 +1374,9 @@ public final class RoomClientPanel extends JPanel {
             add(readyLabel);
         }
 
-        void setTitle(String title) { memberLabel.setText(title); }
+        void setTitle(String title) {
+            if (!title.equals(memberLabel.getText())) { memberLabel.setText(title); revalidate(); }
+        }
 
         void setMember(LobbySnapshot.Member member, PlayerOutfit preparedOutfit, boolean supportsOutfits) {
             state = member == null ? 2 : member.ready() ? 1 : 0;
@@ -1333,13 +1388,17 @@ public final class RoomClientPanel extends JPanel {
             playerId = nextPlayer;
             readyLabel.setText(switch (state) { case 0 -> "준비 전"; case 1 -> "준비 완료"; default -> "빈 자리"; });
             readyLabel.setForeground(state == 1 ? RoomMenuArt.GREEN : RoomMenuArt.MUTED);
-            setToolTipText(playerId);
+            setToolTipText(memberLabel.getText());
             repaint();
         }
 
         @Override public void doLayout() {
             float scale = getHeight() / 66f;
             memberLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(13 * scale))));
+            int width = memberLabel.getFontMetrics(memberLabel.getFont()).stringWidth(memberLabel.getText());
+            if (width > getWidth() && getWidth() > 0) {
+                memberLabel.setFont(memberLabel.getFont().deriveFont(memberLabel.getFont().getSize2D() * getWidth() / width));
+            }
             readyLabel.setFont(RoomMenuArt.FONT.deriveFont((float) Math.max(1, Math.round(11 * scale))));
             memberLabel.setBounds(0, Math.round(2 * scale), getWidth(), Math.round(15 * scale));
             readyLabel.setBounds(0, Math.round(51 * scale), getWidth(), Math.round(13 * scale));

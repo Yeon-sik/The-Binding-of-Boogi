@@ -19,8 +19,8 @@ final class RoomClientSession {
     private static final long RECONNECT_WINDOW_NANOS = 40_000_000_000L;
     private static final long RECONNECT_RETRY_NANOS = 2_000_000_000L;
 
-    enum Stage { DISCONNECTED, CONNECTING, AUTH, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
+    enum Stage { DISCONNECTED, CONNECTING, AUTH, NICKNAME, ROOMS, LOBBY }
+    private enum Action { SIGNUP, LOGIN, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2,
         RESUME, RECONNECT, SPECTATE, SUBSCRIBE_TEAM }
     private record Pending(long id, Action action, String argument, long started) { }
@@ -30,7 +30,7 @@ final class RoomClientSession {
             boolean wardrobe, RoomCodec.WardrobeFormat wardrobeFormat, Map<String, PlayerOutfit> outfits,
             MatchStore.Achievements achievements, boolean teamStats, long matchGold, long pingMillis,
             boolean spectator, String spectatorId, boolean teamSupported, boolean teamEvents,
-            int reconnectSeconds, Presence presence) {
+            int reconnectSeconds, Presence presence, AccountProfile profile, Map<String, String> names) {
         boolean styles() { return wardrobeFormat != RoomCodec.WardrobeFormat.LEGACY; }
         boolean reconnecting() { return reconnectSeconds > 0; }
     }
@@ -57,6 +57,8 @@ final class RoomClientSession {
     private Pending pending;
     private boolean error;
     private String message = "서버 주소와 포트를 확인한 뒤 연결하세요.";
+    private AccountProfile profile;
+    private Map<String, String> names = Map.of();
     private String username = "";
     private List<RoomCodec.RoomInfo> rooms = List.of();
     private String roomId;
@@ -112,7 +114,7 @@ final class RoomClientSession {
         return new View(stage, stage == Stage.CONNECTING || pending != null || reconnecting, error, message, username,
                 rooms, roomId, roomName, selfPlayerId, lobby, game, chatEnabled, costumes, wardrobe, wardrobeFormat,
                 outfits, achievements, teamStats, matchGold, pingMillis, spectator, spectatorId, teamSupported,
-                teamEvents, reconnectSeconds, presence);
+                teamEvents, reconnectSeconds, presence, profile, names);
     }
 
     void connect(String host, int port, String fingerprint) {
@@ -171,6 +173,7 @@ final class RoomClientSession {
     /** 계정에 묶인 상태를 비운다. 연결은 유지할 수도 있다. */
     private void signOut() {
         username = "";
+        profile = null;
         costumes = null;
         achievements = null;
         teamStats = false;
@@ -291,6 +294,14 @@ final class RoomClientSession {
         return true;
     }
 
+    void rename(String value) {
+        requireEdt();
+        if (profile == null || pending != null || stage != Stage.NICKNAME && stage != Stage.ROOMS) { return; }
+        try {
+            begin(Action.RENAME, "", "|" + RoomCodec.encoded(AccountProfile.checkedName(value)));
+        } catch (IllegalArgumentException e) { fail(reason("INVALID_NICKNAME")); }
+    }
+
     boolean sendChat(String text) {
         requireEdt();
         if (client == null || reconnecting || !chatEnabled || pending != null) { return false; }
@@ -319,6 +330,8 @@ final class RoomClientSession {
         error = false;
         message = switch (action) {
             case SIGNUP -> "회원가입 처리 중입니다…";
+            case PROFILE -> "닉네임 확인 중…";
+            case RENAME -> "닉네임 저장 중…";
             case LOGIN -> "로그인 중입니다…";
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> "계정 업적을 불러오는 중입니다…";
             case WARDROBE_V3, WARDROBE_V2, WARDROBE, SHOP_VIEW -> "코스튬 착용 정보를 확인하는 중입니다…";
@@ -356,6 +369,8 @@ final class RoomClientSession {
             case "RESULT" -> result(fields);
             case "ROOMS" -> {
                 RoomCodec.requireLength(fields, 2);
+                // 첫 닉네임을 입력하는 동안 다른 방이 바뀔 수 있다. 입장 전 최신 목록을 다시 요청한다.
+                if (stage == Stage.NICKNAME || pending != null && pending.action() == Action.PROFILE) { return; }
                 if (stage != Stage.ROOMS) { throw invalid(); }
                 rooms = RoomCodec.roomList(fields[1]);
                 changed();
@@ -409,6 +424,19 @@ final class RoomClientSession {
                 outfits = Map.copyOf(roster);
                 changed();
             }
+            case "NAMES" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!fields[1].equals(roomId)) { throw invalid(); }
+                Map<String, String> roster = new HashMap<>();
+                for (String entry : fields[2].split(",", -1)) {
+                    String[] pair = entry.split(":", -1);
+                    RoomCodec.requireLength(pair, 2);
+                    String name = AccountProfile.checkedName(RoomCodec.text(pair[1]));
+                    if (roster.put(RoomCodec.chatSource(pair[0], true), name) != null) { throw invalid(); }
+                }
+                names = Map.copyOf(roster);
+                changed();
+            }
             case "ROOM_CHAT" -> {
                 RoomCodec.requireLength(fields, 4);
                 if (!chatEnabled || !fields[2].equals(roomId)) { throw invalid(); }
@@ -455,6 +483,12 @@ final class RoomClientSession {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
         if (abandoned.remove(id)) { return; }
+        if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.PROFILE) {
+            // 프로필을 지원하지 않는 이전 서버도 기존 기능은 이용할 수 있다.
+            stage = Stage.ROOMS;
+            begin(Action.ACHIEVEMENTS_V2, "login", "");
+            return;
+        }
         // 팀 기능 이전 서버는 RESUME·RECONNECT를 모르므로 요청 ID 0의 BAD_FORMAT으로 답한다.
         if (id == 0 && fields[2].equals("BAD_FORMAT") && pending != null && pending.action() == Action.RESUME) {
             pending = null;
@@ -509,6 +543,7 @@ final class RoomClientSession {
         pending = null;
         if (!fields[2].equals("OK")) {
             switch (completed.action()) {
+                case PROFILE -> { disconnect("계정 정보를 읽지 못했습니다. 다시 로그인하세요."); return; }
                 case RESUME -> { teamSupported = false; refreshRooms(); return; }
                 case RECONNECT -> { reconnectRejected(fields[2]); return; }
                 case SUBSCRIBE_TEAM -> { message = roomMessage(); changed(); return; }
@@ -524,8 +559,19 @@ final class RoomClientSession {
             case LOGIN -> {
                 ContractIds.uuid(fields[3], "account ID");
                 username = completed.argument();
-                stage = Stage.ROOMS;
-                begin(Action.ACHIEVEMENTS_V2, "login", "");
+                begin(Action.PROFILE, "", "");
+            }
+            case PROFILE, RENAME -> {
+                profile = RoomCodec.profile(fields[3]);
+                if (profile.nickname() == null) {
+                    stage = Stage.NICKNAME;
+                    message = "";
+                } else if (stage == Stage.ROOMS) {
+                    message = "닉네임을 변경했습니다.";
+                } else {
+                    stage = Stage.ROOMS;
+                    begin(Action.ACHIEVEMENTS_V2, "login", "");
+                }
             }
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> {
                 teamStats = completed.action() == Action.ACHIEVEMENTS_V2;
@@ -678,6 +724,7 @@ final class RoomClientSession {
     }
 
     private void clearRoom() {
+        names = Map.of();
         roomId = null; roomName = null; selfPlayerId = null;
         lobby = null; joiningLobby = null; game = null; replica = null;
         chatEnabled = false;
@@ -798,6 +845,7 @@ final class RoomClientSession {
 
     private static String reason(String code) {
         return switch (code) {
+            case "INVALID_NICKNAME" -> "한글, 영문, 숫자, 밑줄로 1~12자를 입력하세요.";
             case "ROSTER_CHANGED" -> "팀원이 바뀌었습니다. 외형을 확인한 뒤 다시 준비하세요.";
             case "ACCOUNT_EXISTS" -> "이미 사용 중인 아이디입니다. 다른 아이디를 사용하거나 로그인하세요.";
             case "INVALID_CREDENTIALS" -> "아이디 또는 비밀번호가 올바르지 않습니다.";

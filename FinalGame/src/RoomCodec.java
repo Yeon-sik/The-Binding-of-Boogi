@@ -23,11 +23,13 @@ final class RoomCodec {
     static final int MAX_SPECTATORS = 4;
     private static final java.util.regex.Pattern SPECTATOR = java.util.regex.Pattern.compile("S[1-9][0-9]{0,8}");
 
-    sealed interface Request permits Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
+    sealed interface Request permits Profile, Rename, Credentials, ListRooms, Create, Join, Leave, Sync, Ready, Input,
             SubscribeChat, Chat, Shop, SelectStyle, Achievements, Resume, Reconnect, SubscribeTeam, Signal, Spectate {
         long id();
     }
 
+    record Profile(long id) implements Request { }
+    record Rename(long id, String nickname) implements Request { }
     record Credentials(long id, boolean signup, String username, String password) implements Request { }
     record ListRooms(long id) implements Request { }
     record Create(long id, String name) implements Request { }
@@ -89,6 +91,8 @@ final class RoomCodec {
                 requireLength(f, 4);
                 yield new Credentials(id, f[0].equals("SIGNUP"), text(f[2]), text(f[3]));
             }
+            case "PROFILE" -> { requireLength(f, 2); yield new Profile(id); }
+            case "RENAME" -> { requireLength(f, 3); yield new Rename(id, text(f[2])); }
             case "SHOP_VIEW", "BUY_CROWN" -> {
                 requireLength(f, 2);
                 yield new Shop(id, false, WardrobeFormat.LEGACY, MatchStore.Item.CROWN,
@@ -271,6 +275,18 @@ final class RoomCodec {
         String context = visit == null ? "" : "|" + visit.roomId() + "|" + visit.number();
         return checkedFrame(command + "|" + requestId + "|" + view.roomId() + "|" + view.matchId()
                 + "|" + view.game().stageId() + "|" + dx + "|" + dy + context);
+    }
+
+    static String encoded(String value) { return base64(value.getBytes(StandardCharsets.UTF_8)); }
+
+    static String profile(AccountProfile value) {
+        return value.tag() + ":" + (value.nickname() == null ? "" : encoded(value.nickname()));
+    }
+
+    static AccountProfile profile(String field) {
+        String[] pair = field.split(":", -1);
+        requireLength(pair, 2);
+        return new AccountProfile(pair[1].isEmpty() ? null : text(pair[1]), pair[0]);
     }
 
     static String credentials(String command, long id, String username, String password) {
@@ -504,7 +520,7 @@ final class RoomCodec {
     static String base64(byte[] bytes) { return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes); }
     static byte[] bytes(String text) { return Base64.getUrlDecoder().decode(text); }
 
-    private static String text(String field) {
+    static String text(String field) {
         try {
             return StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT)
                     .onUnmappableCharacter(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes(field))).toString();

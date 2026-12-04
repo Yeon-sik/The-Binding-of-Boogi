@@ -116,8 +116,8 @@ public final class MvpViewportScreenTest {
         JTextField input = (JTextField) find(root, "gameChatInput");
         JComponent footer = (JComponent) input.getParent();
         MouseEvent hover = new MouseEvent(footer, MouseEvent.MOUSE_MOVED, 0, 0, 5, 0, 0, false);
-        check(("<html>P1: message 4<br>"
-                + "P1: message 5<br>P1: message 6<br>P1: message 7</html>").equals(footer.getToolTipText(hover)),
+        check(("<html>부기: message 4<br>"
+                + "부기: message 5<br>부기: message 6<br>부기: message 7</html>").equals(footer.getToolTipText(hover)),
                 "Hover shows only the four visible messages");
         MvpGameScreen reference = screen();
         reference.component().setSize(1120, 630); layout(reference.component());
@@ -171,6 +171,7 @@ public final class MvpViewportScreenTest {
         var screen = new MvpGameScreen(new AtomicLong()::get, false);
         screen.prepareOutfit(PlayerOutfit.DEFAULT).join();
         screen.enterRoom("P1", input -> true);
+        screen.showNames(java.util.Map.of("P1", "부기", "P2", "친구"));
         screen.enableChat(message -> true);
         screen.showLobby(new LobbySnapshot("R1", LobbySnapshot.Phase.PLAYING,
                 List.of(new LobbySnapshot.Member("P1", true), new LobbySnapshot.Member("P2", true))));
