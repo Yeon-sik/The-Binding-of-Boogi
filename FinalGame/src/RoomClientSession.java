@@ -369,6 +369,8 @@ final class RoomClientSession {
             case "RESULT" -> result(fields);
             case "ROOMS" -> {
                 RoomCodec.requireLength(fields, 2);
+                // 첫 닉네임을 입력하는 동안 다른 방이 바뀔 수 있다. 입장 전 최신 목록을 다시 요청한다.
+                if (stage == Stage.NICKNAME || pending != null && pending.action() == Action.PROFILE) { return; }
                 if (stage != Stage.ROOMS) { throw invalid(); }
                 rooms = RoomCodec.roomList(fields[1]);
                 changed();
