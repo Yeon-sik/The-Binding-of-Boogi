@@ -369,6 +369,8 @@ public final class WeeklyGoalTest {
                     "match pickups never create persistent rewards");
             check(sqlNumber(database, "SELECT COUNT(*) FROM account_achievements") == 0,
                     "achievements settle after the match");
+            check(sqlNumber(database, "SELECT stage_clears FROM matches WHERE match_id='" + match + "'") == 1,
+                    "first clear is visible during the run");
             long firstStageKills = one.count(GameDomainEvent.MonsterKilled.class);
             long firstStageRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
             one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 2));
@@ -379,6 +381,8 @@ public final class WeeklyGoalTest {
             playStage(two, one, other, false, database.getParent().getParent());
             one.await(() -> one.hasPhase(GameSnapshot.Phase.CLEARED, 2));
             two.await(() -> two.hasPhase(GameSnapshot.Phase.CLEARED, 2));
+            check(sqlNumber(database, "SELECT stage_clears FROM matches WHERE match_id='" + match + "'") == 2,
+                    "both stages count once, including the final stage");
             long clearedRooms = one.count(GameDomainEvent.DungeonRoomCleared.class);
             check(match.equals(two.view.matchId()) && one.count(GameDomainEvent.MonsterKilled.class) == firstStageKills + 4
                     && one.count(GameDomainEvent.DungeonRoomDiscovered.class) == clearedRooms
