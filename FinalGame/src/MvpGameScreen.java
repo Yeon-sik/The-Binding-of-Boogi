@@ -84,6 +84,42 @@ public final class MvpGameScreen implements GameScreen {
     private final java.util.function.Consumer<MvpSound> sound;
     private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
     private boolean paintedVignette;
+    private final java.util.ArrayDeque<String> discoveries = new java.util.ArrayDeque<>();
+    private long noticeUntil;
+
+    @Override public java.awt.image.BufferedImage discoveryArt(String id) {
+        return switch (id) {
+            case "cat" -> sprites.nyangIdle("down");
+            case "chicken", "sangchi" -> sprites.monster(id, "down", 0);
+            case "vscode" -> sprites.boss(false, 0) == null ? null : sprites.boss(false, 0).image();
+            case "claude" -> sprites.claudeArt() == null ? null : sprites.claudeArt().portrait();
+            default -> sprites.item(id);
+        };
+    }
+
+    @Override public void discoveryNotice(String name) {
+        if (discoveries.isEmpty()) { noticeUntil = clock.getAsLong() + 2_400_000_000L; }
+        discoveries.add(name);
+        root.repaint();
+    }
+
+    private void paintDiscovery(Graphics2D g, int width, long now) {
+        while (!discoveries.isEmpty() && now >= noticeUntil) {
+            discoveries.remove();
+            noticeUntil += 2_400_000_000L;
+        }
+        if (discoveries.isEmpty()) { return; }
+        String text = "도감 등록   ·   " + discoveries.peek();
+        g.setFont(sprites.font((float) (14 * uiScale())));
+        var metrics = g.getFontMetrics();
+        int w = metrics.stringWidth(text) + 36, x = (width - w) / 2, y = (int) (64 * uiScale());
+        g.setColor(new java.awt.Color(38, 27, 24, 240));
+        g.fillRect(x, y, w, metrics.getHeight() + 14);
+        g.setColor(new java.awt.Color(255, 218, 132));
+        g.drawRect(x + 2, y + 2, w - 5, metrics.getHeight() + 9);
+        g.drawString(text, x + 18, y + 7 + metrics.getAscent());
+    }
+
     private final MvpSprites sprites;
     private final java.awt.Font damageFont;
     private final java.awt.Font descentFont;
@@ -609,6 +645,7 @@ public final class MvpGameScreen implements GameScreen {
         clearInput(false);
         mapKeysHeld.clear();
         mapMode = MapMode.COMPACT;
+        discoveries.clear();
         latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); descent.reset();
         ending.reset();
     }
@@ -1196,6 +1233,7 @@ public final class MvpGameScreen implements GameScreen {
                 super.paintChildren(pixel);
                 long now = clock.getAsLong();
                 damage.paintCorners(pixel, getWidth(), getHeight(), now);
+                paintDiscovery(pixel, getWidth(), now);
                 if (descent.active(now) && latest != null) {
                     var view = arenaView(MvpRoomGrid.sizeOf(latest.game()), getWidth(), getHeight());
                     if (view.scale() > 0) {

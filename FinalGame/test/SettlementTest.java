@@ -32,6 +32,7 @@ public final class SettlementTest {
         }
         if (args.length == 2) { crash(work, args[1]); return; }
         profiles(work.resolve("profiles.db"));
+        discoveries(work.resolve("codex.db"));
         persistence(work.resolve("store.db"));
         legacyRecovery(work.resolve("legacy.db"));
         achievementMigration(work.resolve("achievement-migration.db"));
@@ -127,6 +128,39 @@ public final class SettlementTest {
             users.add(new UserStore.User(ACCOUNT_A, "first_user", "legacy-salt", "legacy-hash"));
             users.add(new UserStore.User(ACCOUNT_B, "second_user", "legacy-salt", "legacy-hash"));
         }
+    }
+
+    private static void discoveries(Path database) throws Exception {
+        seed(database);
+        var match = new Fixture();
+        var clean = new RewardGrant("clean-M1-P2", "P2", 0, Map.of("flawless-vscode", 1L));
+        try (var store = new SqliteMatchStore(database)) {
+            match.save(store, List.of());
+            match.advance(1, GameSnapshot.Phase.RUNNING);
+            match.ledger.append(1, List.of(new GameDomainEvent.MonsterSpawned(1, "M1", "vscode", 30, 30, 400)));
+            match.save(store, List.of());
+            check(store.codex(ACCOUNT_A).equals(Codex.EMPTY), "spawn does not unlock a page");
+            match.advance(2, GameSnapshot.Phase.RUNNING);
+            match.ledger.append(2, List.of(new GameDomainEvent.MonsterKilled(1, "M1", "P1"),
+                    new GameDomainEvent.ItemAcquired(1, "P1", "I1", "red-pen", 0)));
+            match.save(store, List.of(clean));
+            match.save(store, List.of(clean));
+            check(store.codex(ACCOUNT_A).entries().get("red-pen").total() == 1
+                    && !store.codex(ACCOUNT_B).entries().containsKey("red-pen"), "only the collector registers an item");
+            match.advance(3, GameSnapshot.Phase.ABORTED);
+            match.save(store, List.of());
+        }
+        for (int pass = 0; pass < 3; pass++) {
+            if (pass == 1) { sql(database, "DROP TABLE discoveries"); }
+            try (var store = new SqliteMatchStore(database)) {
+                var a = store.codex(ACCOUNT_A);
+                var b = store.codex(ACCOUNT_B);
+                check(a.entries().get("vscode").equals(new Codex.Count(1,0))
+                        && b.entries().get("vscode").equals(new Codex.Count(1,1)), "team kill and individual flawless survive migration");
+                check(Codex.decode(a.encode()).equals(a) && Codex.decode(b.encode()).equals(b), "codex wire round trip");
+            }
+        }
+        System.out.println("[PASS] account discoveries, replay, recovery and individual flawless credit");
     }
 
     private static void persistence(Path database) throws Exception {

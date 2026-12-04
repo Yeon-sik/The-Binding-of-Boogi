@@ -365,7 +365,8 @@ public final class WeeklyGoalTest {
             check(one.hasPhase(GameSnapshot.Phase.TRANSITION, 1), "stage one stairs start the transition");
             one.await(() -> one.matchGold == 10);
             check(two.matchGold == 0, "only the collector receives spendable match gold");
-            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match + "'") == 0,
+            check(sqlNumber(database, "SELECT COUNT(*) FROM match_rewards WHERE match_id='" + match
+                    + "' AND (gold<>0 OR items NOT IN ('flawless-vscode=1;','flawless-claude=1;'))") == 0,
                     "match pickups never create persistent rewards");
             check(sqlNumber(database, "SELECT COUNT(*) FROM account_achievements") == 0,
                     "achievements settle after the match");

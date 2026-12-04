@@ -237,6 +237,7 @@ public final class RoomService<S> {
         HostedRoom room = resume(session, reservation);
         session.result(request.id(), "OK", reservation.account + "," + session.ticket + "," + room.id + ","
                 + reservation.playerId + "," + RoomCodec.base64(room.name.getBytes(java.nio.charset.StandardCharsets.UTF_8)));
+        refreshBook(session);
         room.sendPresence();
         room.sendOutfits();
     }
@@ -260,6 +261,19 @@ public final class RoomService<S> {
         if (!commands.offer(() -> {
             if (!session.disconnected && !session.connection.isClosed()) { command.run(); }
         })) { session.connection.requestClose(); }
+    }
+
+    private void refreshBook(Session peer) {
+        if (peer.book == null) { return; }
+        try {
+            Codex latest = matchStore.codex(peer.account);
+            if (!latest.equals(peer.book)) {
+                peer.book = latest;
+                peer.connection.send("CODEX|" + latest.encode());
+            }
+        } catch (UncheckedIOException e) {
+            LOG.log(System.Logger.Level.ERROR, "Codex refresh failed", e);
+        }
     }
 
     private void dispatch(Session session, RoomCodec.Request request) {
@@ -287,6 +301,15 @@ public final class RoomService<S> {
                 } catch (UncheckedIOException e) {
                     LOG.log(System.Logger.Level.ERROR, "Cannot save nickname", e);
                     session.result(rename.id(), "INTERNAL_ERROR");
+                }
+            }
+            case RoomCodec.Book book -> {
+                try {
+                    session.book = matchStore.codex(session.account);
+                    session.result(book.id(), "OK", session.book.encode());
+                } catch (UncheckedIOException e) {
+                    LOG.log(System.Logger.Level.ERROR, "Codex read failed", e);
+                    session.result(book.id(), "INTERNAL_ERROR");
                 }
             }
             case RoomCodec.Achievements requestStats -> {
@@ -619,6 +642,10 @@ public final class RoomService<S> {
                     for (String event : events) { send(update, event, event, true); }
                     send(update, classic, withItems, true);
                     publishMatchGold(match.snapshot());
+                    if (match.snapshot().phase().terminal() || match.events().stream().anyMatch(e ->
+                            e instanceof GameDomainEvent.MonsterKilled || e instanceof GameDomainEvent.ItemAcquired)) {
+                        players().forEach(RoomService.this::refreshBook);
+                    }
                 }
                 if (lobbyChanged) {
                     String frame = RoomCodec.lobby(lobby);
@@ -723,6 +750,7 @@ public final class RoomService<S> {
     /** 끊긴 세션이 남긴 경기 자리와, 같은 클라이언트가 이어받을 때 필요한 기능 협상 결과. */
     private final class Reservation {
         private final AccountProfile profile;
+        private final Codex book;
         private final boolean profileAware;
         private final boolean profileTags;
         private final String account;
@@ -739,6 +767,7 @@ public final class RoomService<S> {
 
         private Reservation(Session session, HostedRoom room, long deadline) {
             profile = session.profile;
+            book = session.book;
             profileAware = session.profileAware;
             profileTags = session.profileTags;
             account = session.account;
@@ -756,6 +785,7 @@ public final class RoomService<S> {
 
         private void restoreCapabilities(Session session) {
             session.profile = profile;
+            session.book = book;
             session.profileAware = profileAware;
             session.profileTags = profileTags;
             session.shopAware = shopAware;
@@ -774,6 +804,7 @@ public final class RoomService<S> {
         private volatile boolean disconnected;
         private long lastRequest;
         private AccountProfile profile;
+        private Codex book;
         private boolean profileAware;
         private boolean profileTags;
         private String account;

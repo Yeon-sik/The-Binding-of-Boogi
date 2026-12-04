@@ -19,6 +19,8 @@ public final class GameModuleDriver<S> {
     private final Set<String> ready = new HashSet<>();
     private final ArrayDeque<Pending> inputs = new ArrayDeque<>();
     private List<GameModule.GameError> lastRejections = List.of();
+    private final List<RewardGrant> rewards = new ArrayList<>();
+    List<RewardGrant> rewards() { return List.copyOf(rewards); }
     private S state;
     private long tick;
 
@@ -77,6 +79,7 @@ public final class GameModuleDriver<S> {
             if (result.error() != null) { rejections.add(result.error()); }
         }
         StepResult<S> result = module.advance(state, ++tick);
+        rewards.addAll(result.rewards());
         checker.afterAdvance(tick, result, module.snapshot(result.nextState()));
         state = result.nextState();
         events.addAll(result.events());
