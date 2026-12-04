@@ -20,7 +20,7 @@ final class RoomClientSession {
     private static final long RECONNECT_RETRY_NANOS = 2_000_000_000L;
 
     enum Stage { DISCONNECTED, CONNECTING, AUTH, NICKNAME, ROOMS, LOBBY }
-    private enum Action { SIGNUP, LOGIN, CODEX_V2, PROFILE_V2, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
+    private enum Action { SIGNUP, LOGIN, SET_HONORS, CODEX_V3, PROFILE_V2, PROFILE, RENAME, LIST_ROOMS, CREATE_ROOM, JOIN_ROOM, LEAVE_ROOM, SET_READY, SYNC_REQUEST, SYNC_ITEMS,
         SUBSCRIBE_CHAT, SHOP_VIEW, WARDROBE, WARDROBE_V2, WARDROBE_V3, SET_COSTUME, SET_STYLE, ACHIEVEMENTS, ACHIEVEMENTS_V2,
         RESUME, RECONNECT, SPECTATE, SUBSCRIBE_TEAM }
     private record Pending(long id, Action action, String argument, long started) { }
@@ -78,6 +78,14 @@ final class RoomClientSession {
     private RoomMatchReplica replica;
     private boolean chatEnabled;
     private MatchStore.Wardrobe costumes;
+    private Honors honors = Honors.NONE;
+    private Map<String,Honors> roomHonors = Map.of();
+    Honors honors() { return honors; }
+    void equipHonors(Honors value) {
+        if (stage != Stage.ROOMS || pending != null || book == null || !value.unlocked(book, achievements)) { return; }
+        begin(Action.SET_HONORS, "", "|" + value.encode());
+    }
+
     private Codex book;
     Codex book() { return book; }
     private MatchStore.Achievements achievements;
@@ -188,6 +196,7 @@ final class RoomClientSession {
     /** 계정에 묶인 상태를 비운다. 연결은 유지할 수도 있다. */
     private void signOut() {
         username = "";
+        honors = Honors.NONE;
         profile = null;
         channels = false;
         costumes = null;
@@ -371,7 +380,8 @@ final class RoomClientSession {
         pending = new Pending(++requestId, action, argument, System.nanoTime());
         error = false;
         message = switch (action) {
-            case CODEX_V2 -> "도감을 불러오는 중…";
+            case SET_HONORS -> "장식을 저장하는 중…";
+            case CODEX_V3 -> "도감을 불러오는 중…";
             case SIGNUP -> "회원가입 처리 중입니다…";
             case PROFILE_V2, PROFILE -> "닉네임 확인 중…";
             case RENAME -> "닉네임 저장 중…";
@@ -451,6 +461,7 @@ final class RoomClientSession {
                         roster.put(ContractIds.player(player), new PlayerOutfit(true, false));
                     }
                 }
+                roster.replaceAll((seat, outfit) -> outfit.withMark(roomHonors.getOrDefault(seat, Honors.NONE).mark()));
                 outfits = Map.copyOf(roster);
                 changed();
             }
@@ -464,6 +475,7 @@ final class RoomClientSession {
                       if (roster.put(ContractIds.player(pair[0]), RoomCodec.outfit(pair[1], wardrobeFormat)) != null) { throw invalid(); }
                 }
                 if (!spectator && !roster.containsKey(selfPlayerId) || roster.size() > 2) { throw invalid(); }
+                roster.replaceAll((seat, outfit) -> outfit.withMark(roomHonors.getOrDefault(seat, Honors.NONE).mark()));
                 outfits = Map.copyOf(roster);
                 changed();
             }
@@ -471,6 +483,18 @@ final class RoomClientSession {
                 RoomCodec.requireLength(fields, 2);
                 book = Codex.decode(fields[1]);
                 changed();
+            }
+            case "HONORS" -> {
+                RoomCodec.requireLength(fields, 3);
+                if (!fields[1].equals(roomId)) { throw invalid(); }
+                Map<String,Honors> styles = new HashMap<>();
+                for (String row : fields[2].split(",")) {
+                    String[] pair = row.split(":", -1);
+                    RoomCodec.requireLength(pair, 2);
+                    String seat = RoomCodec.chatSource(pair[0], true);
+                    if (styles.put(seat, Honors.decode(pair[1])) != null) { throw invalid(); }
+                }
+                roomHonors = Map.copyOf(styles);
             }
             case "NAMES" -> {
                 RoomCodec.requireLength(fields, 3);
@@ -492,6 +516,8 @@ final class RoomClientSession {
                 Map<String, String> labels = new HashMap<>(roster);
                 labels.replaceAll((seat, name) -> java.util.Collections.frequency(roster.values(), name) > 1
                         ? name + tags.getOrDefault(seat, "") : name);
+                labels.replaceAll((seat, label) -> roomHonors.getOrDefault(seat, Honors.NONE).display(label));
+                roster.replaceAll((seat, label) -> roomHonors.getOrDefault(seat, Honors.NONE).display(label));
                 seatTags = Map.copyOf(tags);
                 chatNames = Map.copyOf(labels);
                 names = Map.copyOf(roster);
@@ -569,7 +595,7 @@ final class RoomClientSession {
         RoomCodec.requireLength(fields, 4);
         long id = Long.parseLong(fields[1]);
         if (abandoned.remove(id)) { return; }
-        if (pending != null && pending.action() == Action.CODEX_V2 && (id == 0 || id == pending.id()) && !fields[2].equals("OK")) {
+        if (pending != null && pending.action() == Action.CODEX_V3 && (id == 0 || id == pending.id()) && !fields[2].equals("OK")) {
             book = null;
             begin(Action.ACHIEVEMENTS_V2, "login", "");
             return;
@@ -666,11 +692,18 @@ final class RoomClientSession {
                     message = "닉네임을 변경했습니다.";
                 } else {
                     stage = Stage.ROOMS;
-                    begin(channels ? Action.CODEX_V2 : Action.ACHIEVEMENTS_V2, "login", "");
+                    begin(channels ? Action.CODEX_V3 : Action.ACHIEVEMENTS_V2, "login", "");
                 }
             }
-            case CODEX_V2 -> {
-                book = Codex.decode(fields[3]);
+            case SET_HONORS -> {
+                honors = Honors.decode(fields[3]);
+                message = "장식을 저장했습니다.";
+            }
+            case CODEX_V3 -> {
+                String[] parts = fields[3].split(";", -1);
+                RoomCodec.requireLength(parts, 2);
+                honors = Honors.decode(parts[0]);
+                book = Codex.decode(parts[1]);
                 begin(Action.ACHIEVEMENTS_V2, "login", "");
             }
             case ACHIEVEMENTS, ACHIEVEMENTS_V2 -> {
@@ -828,6 +861,7 @@ final class RoomClientSession {
     }
 
     private void clearRoom() {
+        roomHonors = Map.of();
         names = Map.of();
         chatNames = Map.of();
         seatTags = Map.of();
@@ -952,6 +986,7 @@ final class RoomClientSession {
 
     private static String reason(String code) {
         return switch (code) {
+            case "LOCKED" -> "아직 해금되지 않은 장식입니다.";
             case "INVALID_NICKNAME" -> "한글, 영문, 숫자, 밑줄로 1~12자를 입력하세요.";
             case "ROSTER_CHANGED" -> "팀원이 바뀌었습니다. 외형을 확인한 뒤 다시 준비하세요.";
             case "ACCOUNT_EXISTS" -> "이미 사용 중인 아이디입니다. 다른 아이디를 사용하거나 로그인하세요.";

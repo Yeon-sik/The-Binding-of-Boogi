@@ -106,7 +106,10 @@ public final class RoomClientPanel extends JPanel {
     private final RoomMenuArt.MenuButton leaveButton = button("나가기", "leaveRoom", false, RoomMenuArt.Button.LEAVE);
     private final RoomMenuArt.MenuButton leaveGameButton = button("방 나가기", "leaveGame", false, null);
     private final RoomMenuArt.MenuButton bookButton = button("도감", "codex", false, null);
-    private final RoomMenuArt.MenuButton bookBack = backButton("codexBack", Page.HOME);
+    private Page bookOrigin = Page.HOME;
+    private final RoomMenuArt.MenuButton bookBack = button("뒤로", "codexBack", false, RoomMenuArt.Button.BACK);
+    private final RoomMenuArt.MenuButton wardrobeMarks = button("도감 장식", "wardrobeMarks", false, null);
+    private final RoomMenuArt.MenuButton achievementTitles = button("칭호", "achievementTitles", false, null);
     private final CodexPanel bookPanel;
     private transient Codex displayedBook;
     private final RoomMenuArt.MenuButton shopButton = button("치장", "shop", false, null);
@@ -205,9 +208,13 @@ public final class RoomClientPanel extends JPanel {
         lobbyTitle.setName("lobbyTitle");
         gameStatus.setName("gameStatus");
 
-        bookPanel = new CodexPanel(gameScreen, bookBack);
+        bookPanel = new CodexPanel(gameScreen, bookBack, button("보상 · 칭호", "codexRewards", false, null),
+                session, (text, name) -> button(text, name, false, null));
+        bookBack.addActionListener(event -> showPage(bookOrigin));
+        wardrobeMarks.addActionListener(event -> openBook(true));
+        achievementTitles.addActionListener(event -> openBook(true));
         content.add(bookPanel, Page.CODEX.name());
-        bookButton.addActionListener(event -> showPage(Page.CODEX));
+        bookButton.addActionListener(event -> openBook(false));
         content.add(mainPage(), Page.HOME.name());
         content.add(connectionPage(), Page.CONNECTION.name());
         loginScene = authPage();
@@ -309,7 +316,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(startJoin, 79, 153, 134, 23);
         page.place(settings, 79, 185, 96, 20);
         page.place(exit, 79, 213, 96, 20);
-        page.place(bookButton, 351, 265, 85, 23);
+        page.place(bookButton, 178, 185, 48, 20);
         page.place(shopButton, 446, 265, 85, 23);
         return page;
     }
@@ -325,6 +332,7 @@ public final class RoomClientPanel extends JPanel {
         page.place(title("치장"), 73, 112, 148, 18);
         placeCostumeRow(page, hoodieRow, CostumePart.HOODIE, 150);
         placeCostumeRow(page, shellRow, CostumePart.SHELL, 177);
+        page.place(wardrobeMarks, 110, 198, 80, 16);
         page.place(shopBack, 73, 219, 55, 19);
         page.place(applyStyle, 163, 219, 58, 19);
         costumePreview.placeOn(page);
@@ -388,6 +396,7 @@ public final class RoomClientPanel extends JPanel {
             goalPreviews[goal.ordinal()] = preview;
             page.place(preview, 181, row + 8, 40, 10);
         }
+        page.place(achievementTitles, 166, 221, 55, 18);
         page.place(achievementsBack, 73, 221, 55, 18);
         rewardPreview.placeOn(page);
         return page;
@@ -721,6 +730,12 @@ public final class RoomClientPanel extends JPanel {
         else { disconnect(); }
     }
 
+    private void openBook(boolean rewards) {
+        bookOrigin = activePage;
+        bookPanel.showRewards(rewards);
+        showPage(Page.CODEX);
+    }
+
     private void showPage(Page page) {
         Page previousPage = activePage;
         if (activePage == page) { return; }
@@ -903,12 +918,23 @@ public final class RoomClientPanel extends JPanel {
         boolean idle = !view.busy();
         MatchStore.Wardrobe costumes = view.costumes();
         Codex nextBook = session.book();
+        wardrobeMarks.setVisible(nextBook != null);
+        achievementTitles.setVisible(nextBook != null);
+        if (activePage == Page.CODEX) { bookPanel.refreshRewards(); }
         bookButton.setVisible(view.stage() == RoomClientSession.Stage.ROOMS && nextBook != null);
         if (nextBook != displayedBook) {
             if (displayedBook != null && nextBook != null && gameScreen != null && view.roomId() != null) {
                 for (var entry : Codex.BOOK) {
                     if (!displayedBook.entries().containsKey(entry.id()) && nextBook.entries().containsKey(entry.id())) {
-                        gameScreen.discoveryNotice(entry.name());
+                        gameScreen.discoveryNotice(entry.name() + " 등록");
+                    }
+                }
+                if (displayedBook.found() != nextBook.found()) {
+                    for (var mark : PlayerOutfit.Mark.values()) {
+                        int needed = Honors.required(mark);
+                        if (displayedBook.found() < needed && nextBook.found() >= needed) {
+                            gameScreen.discoveryNotice(mark.label + " 장식 해금");
+                        }
                     }
                 }
             }
@@ -1012,7 +1038,7 @@ public final class RoomClientPanel extends JPanel {
         };
         if (showAccount && !view.username().isEmpty()) {
             String account = view.username() + " · 로그인됨";
-            if (view.profile() != null) { account += "   " + view.profile().nickname() + view.profile().tag(); }
+            if (view.profile() != null) { account += "   " + session.honors().display(view.profile().nickname()) + view.profile().tag(); }
             message = message.isEmpty() ? account : account + "\n" + message;
         }
         status.setForeground(view.error() ? ERROR : RoomMenuArt.CREAM);
@@ -1055,7 +1081,7 @@ public final class RoomClientPanel extends JPanel {
             }
         }
         var prepared = roomFrames.isDone() ? view.outfits() : java.util.Map.<String, PlayerOutfit>of();
-        PlayerOutfit equipped = view.costumes() == null ? null : view.costumes().equipped();
+        PlayerOutfit equipped = view.costumes() == null ? null : view.costumes().equipped().withMark(session.honors().mark());
         selfSlot.setTitle(self == null ? "나" : view.names().getOrDefault(self.playerId(), "나") + " (나)");
         teamSlot.setTitle(teammate == null ? "팀원" : view.names().getOrDefault(teammate.playerId(), "팀원"));
         selfSlot.setMember(self, self == null ? null : prepared.getOrDefault(self.playerId(), equipped), view.wardrobe());
@@ -1104,7 +1130,7 @@ public final class RoomClientPanel extends JPanel {
 
     private boolean paintMenuOutfit(Graphics2D graphics) {
         if (gameScreen == null || current == null || current.costumes() == null) { return false; }
-        PlayerOutfit outfit = current.costumes().equipped();
+        PlayerOutfit outfit = current.costumes().equipped().withMark(session.honors().mark());
         if (outfit.equals(PlayerOutfit.DEFAULT)) { return false; }
         BoogiMenuArt.paintOutfit(graphics, gameScreen, outfit);
         return true;
@@ -1160,7 +1186,7 @@ public final class RoomClientPanel extends JPanel {
         if (costumes == null) { return; }
         PlayerOutfit equipped = costumes.equipped();
         var style = selectedStyle(equipped);
-        costumePreview.showOutfit(new PlayerOutfit(equipped.crown(), style, equipped.rewards()));
+        costumePreview.showOutfit(new PlayerOutfit(equipped.crown(), style, equipped.rewards(), session.honors().mark()));
         boolean editable = view.wardrobe() && view.stage() == RoomClientSession.Stage.ROOMS;
         hoodieRow.render(style.hoodie() == PlayerOutfit.Hoodie.BASIC ? "기본" : style.hoodie().label,
                 costumePart == CostumePart.HOODIE, editable && canCycleHoodie(view, costumes));

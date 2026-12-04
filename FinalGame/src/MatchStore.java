@@ -103,6 +103,8 @@ interface MatchStore {
     }
 
     /** 실제 StageCleared 이벤트 수. 진행 중인 경기도 마지막 저장 시점까지 포함한다. */
+    default Honors honors(String account) { return Honors.NONE; }
+    default boolean equipHonors(String account, Honors value) { return false; }
     default Codex codex(String account) { return Codex.EMPTY; }
 
     default long stageClears(String account) { return 0; }

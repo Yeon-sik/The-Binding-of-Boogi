@@ -112,6 +112,12 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 """);
         execute("CREATE INDEX IF NOT EXISTS match_players_account ON match_players(account_id,match_id)");
         migrateStageClears();
+        execute("""
+                CREATE TABLE IF NOT EXISTS account_honors (
+                    account_id TEXT PRIMARY KEY REFERENCES accounts(account_id) ON DELETE CASCADE,
+                    equipped TEXT NOT NULL
+                ) STRICT
+                """);
         transaction(this::migrateCodex);
         execute("CREATE VIEW IF NOT EXISTS cleared_matches AS SELECT * FROM matches WHERE outcome = 'CLEARED' AND settled = 1");
         execute("""
@@ -177,6 +183,22 @@ final class SqliteMatchStore implements MatchStore, AutoCloseable {
                 INSERT INTO discoveries(account_id,entry_id,total,first_seen) VALUES (?,?,1,?)
                 ON CONFLICT(account_id,entry_id) DO UPDATE SET total=total+1
                 """, account, id, time);
+    }
+
+    @Override public synchronized Honors honors(String account) {
+        try (var q = statement("SELECT equipped FROM account_honors WHERE account_id=?", account);
+                var rows = q.executeQuery()) {
+            return rows.next() ? Honors.decode(rows.getString(1)) : Honors.NONE;
+        } catch (SQLException e) { throw storageFailure(e); }
+    }
+
+    @Override public synchronized boolean equipHonors(String account, Honors value) {
+        if (!value.unlocked(codex(account), achievements(account))) { return false; }
+        transaction(() -> update("""
+                INSERT INTO account_honors(account_id,equipped) VALUES (?,?)
+                ON CONFLICT(account_id) DO UPDATE SET equipped=excluded.equipped
+                """, account, value.encode()));
+        return true;
     }
 
     @Override public synchronized Codex codex(String account) {

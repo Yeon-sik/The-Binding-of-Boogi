@@ -109,7 +109,7 @@ public final class MvpGameScreen implements GameScreen {
             noticeUntil += 2_400_000_000L;
         }
         if (discoveries.isEmpty()) { return; }
-        String text = "도감 등록   ·   " + discoveries.peek();
+        String text = "도감   ·   " + discoveries.peek();
         g.setFont(sprites.font((float) (14 * uiScale())));
         var metrics = g.getFontMetrics();
         int w = metrics.stringWidth(text) + 36, x = (width - w) / 2, y = (int) (64 * uiScale());
@@ -851,7 +851,7 @@ public final class MvpGameScreen implements GameScreen {
             }
         }
         boolean vignette = damage.vignetteMillis(clock.getAsLong()) > 0;
-        if (vignette || paintedVignette) { root.repaint(); } else { canvas.repaint(); }
+        if (vignette || paintedVignette || !discoveries.isEmpty()) { root.repaint(); } else { canvas.repaint(); }
         if (chatSender != null) { footer.repaint(); }
         paintedVignette = vignette;
     }

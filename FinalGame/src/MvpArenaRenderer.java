@@ -670,6 +670,8 @@ final class MvpArenaRenderer {
 
     private static void paintRewardEffects(Graphics2D g, PlayerOutfit outfit, int x, int feet, double scale, long now) {
         int beat = (int) Math.floorMod(now / 180_000_000L, 4L);
+        MvpDiscoveryMark.paint(g, outfit.mark(), x - scaled(26, scale),
+                feet - scaled(45 + Math.min(beat, 4-beat), scale), scale);
         if (outfit.rewards().violetAura()) {
             g.setColor(AURA_HALO);
             g.fillOval(x - scaled(29, scale), feet - scaled(51, scale), scaled(58, scale), scaled(54, scale));

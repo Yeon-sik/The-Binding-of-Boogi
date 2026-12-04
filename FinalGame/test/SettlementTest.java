@@ -32,6 +32,7 @@ public final class SettlementTest {
         }
         if (args.length == 2) { crash(work, args[1]); return; }
         profiles(work.resolve("profiles.db"));
+        honors(work.resolve("honors.db"));
         discoveries(work.resolve("codex.db"));
         persistence(work.resolve("store.db"));
         legacyRecovery(work.resolve("legacy.db"));
@@ -128,6 +129,34 @@ public final class SettlementTest {
             users.add(new UserStore.User(ACCOUNT_A, "first_user", "legacy-salt", "legacy-hash"));
             users.add(new UserStore.User(ACCOUNT_B, "second_user", "legacy-salt", "legacy-hash"));
         }
+    }
+
+    private static void honors(Path database) throws Exception {
+        seed(database);
+        var graduate = new Honors(PlayerOutfit.Mark.NONE, Honors.Title.GRADUATE);
+        var full = new Honors(PlayerOutfit.Mark.SUN, Honors.Title.GRADUATE);
+        try (var store = new SqliteMatchStore(database)) {
+            check(!store.equipHonors(ACCOUNT_A, graduate), "locked title refused");
+            sql(database, "INSERT INTO account_achievements(account_id,stage_entries,monster_kills,final_clears) VALUES ('"
+                    + ACCOUNT_A + "',2,1,1)");
+            check(store.equipHonors(ACCOUNT_A, graduate), "existing achievements unlock titles");
+            for (int n = 0; n <= Codex.BOOK.size(); n++) {
+                if (n > 0) {
+                    sql(database, "INSERT INTO discoveries VALUES ('" + ACCOUNT_A + "','"
+                            + Codex.BOOK.get(n-1).id() + "',1,1)");
+                }
+                for (var mark : PlayerOutfit.Mark.values()) {
+                    boolean allowed = n >= switch (mark) { case NONE -> 0; case LEAF -> 7; case MOON -> 13; case SUN -> 25; };
+                    check(store.equipHonors(ACCOUNT_A, new Honors(mark, Honors.Title.GRADUATE)) == allowed,
+                            "server threshold " + mark + " at " + n);
+                }
+            }
+        }
+        try (var store = new SqliteMatchStore(database)) {
+            check(store.honors(ACCOUNT_A).equals(full) && store.honors(ACCOUNT_B).equals(Honors.NONE), "account isolation and reopen");
+            check(store.equipHonors(ACCOUNT_A, Honors.NONE) && store.honors(ACCOUNT_A).equals(Honors.NONE), "remove both decorations");
+        }
+        System.out.println("[PASS] all codex thresholds, title eligibility and persistent equipment");
     }
 
     private static void discoveries(Path database) throws Exception {
