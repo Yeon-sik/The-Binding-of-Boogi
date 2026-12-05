@@ -29,8 +29,9 @@ final class MvpDamageFeedback {
         if (before == null || before.phase() != GameSnapshot.Phase.RUNNING || after.phase() == GameSnapshot.Phase.ABORTED) { return; }
         for (var player : after.players()) {
             var prior = before.players().stream().filter(p -> p.playerId().equals(player.playerId())).findFirst().orElse(null);
-            if (prior == null || prior.hp() <= player.hp()) { continue; }
-            hit(player.playerId(), prior.hp() - player.hp(), playerAnchor(player), 0, 34, now);
+            int lost = prior == null ? 0 : Math.min(prior.hp(), player.maxHp()) - player.hp();
+            if (lost <= 0) { continue; }
+            hit(player.playerId(), lost, playerAnchor(player), 0, 34, now);
             if (player.playerId().equals(self)) {
                 vignetteEnd = now + VIGNETTE_NS;
                 sound.accept(MvpSound.HURT);

@@ -14,7 +14,7 @@
 - 팔 분리 공격: `pixel-grid-v2/attack-v1/` (공통 후드 윤곽·걷기 하체에 공격 팔 합성, 독립된 걷기/공격 주기와 클라이언트 연결, `move-attack-preview.gif`)
 - [상상부기 피격](pixel-grid-v2/hit-v1/README.md)은 네 방향에서 움찔했다 돌아오는 64×64 프레임 3장씩을 제공합니다. 한 번에 220ms이며 투명 PNG 시트와 GIF가 있습니다.
 - [상상부기 걷기 피격](pixel-grid-v2/hit-v1/README.md#걸으면서-맞는-모션)은 4방향의 보행 4단계에 맞춘 움찔 자세 2장씩을 제공합니다. 발의 주기는 계속 진행하며 붉은 점멸은 재생할 때 입힐 수 있습니다.
-- [상상부기 짧은 피격](pixel-grid-v2/hit-v1/README.md#짧게-움찔하는-모션)은 4방향의 정지·보행에서 후드를 깊게 숙였다가 130ms 만에 자세를 회복합니다.
+- [상상부기 짧은 피격](pixel-grid-v2/hit-v1/README.md#짧게-움찔하는-모션)은 게임의 실제 피격에 연결되어 있습니다. 4방향의 정지·보행에서 후드를 깊게 숙였다가 130ms 만에 자세를 회복하고, 장착 외형을 유지합니다.
 - 좀비화 프렌즈 정면 적 3종: `pixel-grid-v2/friends-monsters-v1/` (좀비 한성냥이·시든 상찌·뒤틀린 흰 닭, 각각 64×64 투명 PNG)
 - 좀비 한성냥이 4방향 걷기 `pixel-grid-v2/friends-monsters-v1/hansung-nyang-walk-v1/` (64×64, 방향별 4프레임, 좌우 이동 시 정면을 보며 머리와 어깨가 함께 움직임)
 - 좀비 한성냥이 입 공격 `pixel-grid-v2/friends-monsters-v1/hansung-nyang-spit-v1/` (방향별 4프레임, 좌우 이동 시 옆몸통 자세에서 정면 발사, 위로 이동 시 위쪽 발사)
@@ -37,7 +37,7 @@
 - VS Code 보스 정면 사망은 `pixel-grid-v2/bosses/vscode-v1/death/`에 있습니다. 화면이 꺼지고 몸통이 쓰러지는 144×144 투명 프레임 7장, 770ms 재생, 별도 스파크 시트와 GIF를 제공합니다.
 - VS Code의 오류탄·내려찍기·휘두르기는 서버 공격 판정과 B 화면에 연결했습니다. 게임에서는 플레이어 위치로 패턴을 고릅니다. 내려찍기 예고는 0.9초, 휘두르기는 0.7초, 오류탄은 0.5초입니다. 보스는 1.5배, 오류탄은 36px·3발로 표시합니다. [구현과 보스 연습](../../../docs/VSCODE_BOSS.md)
 - 메인 화면 버튼 시안: [메뉴 버튼 미리보기](../ui/concepts/buttons-v1/main-buttons-v1.png), [제작 스크립트](../ui/concepts/buttons-v1/render-buttons.ps1)
-- [던전 바닥·벽·연결 벽돌·구멍](pixel-grid-v2/dungeon-room-v1/README.md)은 42×42 타일입니다. 바닥·벽은 게임 렌더러와 실행 리소스에 연결되어 있습니다.
+- [던전 바닥·벽·연결 벽돌·구멍](pixel-grid-v2/dungeon-room-v1/README.md)은 42×42 타일입니다. 바닥·벽·구멍은 게임 렌더러와 실행 리소스에 연결되어 있습니다. 구멍은 지상 이동을 막고 탄환은 통과시킵니다.
 - [게임 HUD 시안](../ui/concepts/game-hud-v1/README.md)은 세로 등껍질의 가득 참·반 칸·빈 칸 체력 표시, 플레이어 패널·미니맵·아이템 슬롯·보스 체력바를 제공합니다.
 - [바닥 금화와 드롭](pixel-grid-v2/pickups/gold-coin/README.md)은 42×42 금화와 착지·반동·정지로 이어지는 7프레임을 제공합니다.
 - 팀 에셋 모음: [게임에셋 Notion](https://app.notion.com/p/40fc00a303dd8042b8f0d4d64e642cbe) (게시된 이미지·모션과 간단 설명)

@@ -143,9 +143,16 @@ final class MvpArenaRenderer {
         for (var player : next.players()) {
             Pose pose = poses.computeIfAbsent(player.playerId(), ignored -> new Pose(now));
             boolean local = player.playerId().equals(self);
-            if (previous != null && (!local || trackLocalMotion)) {
-                previous.players().stream().filter(p -> p.playerId().equals(player.playerId())).findFirst().ifPresent(old ->
-                        pose.movePlayer(player.x() - old.x(), player.y() - old.y(), local, now));
+            if (previous != null) {
+                previous.players().stream().filter(p -> p.playerId().equals(player.playerId())).findFirst().ifPresent(old -> {
+                    if (!local || trackLocalMotion) { pose.movePlayer(player.x() - old.x(), player.y() - old.y(), local, now); }
+                    boolean revived = old.items().contains(MvpItemCatalog.Item.UNDO_KEY.id)
+                            && !player.items().contains(MvpItemCatalog.Item.UNDO_KEY.id);
+                    if (Math.min(old.hp(), player.maxHp()) > player.hp() || old.shield() > player.shield() || revived) {
+                        pose.hitAt = now;
+                        pose.hitUntil = now + (revived ? 40 : MvpGameRules.HURT_COOLDOWN) * MvpGameRules.TICK_NANOS;
+                    }
+                });
             }
         }
         for (var monster : next.monsters()) {
@@ -230,6 +237,7 @@ final class MvpArenaRenderer {
         if (roomArt == null) { paintFloor(g, room); }
         else if (sprites.doorArt() != null) { roomArt.paintFloor(g, template); }
         else { roomArt.paintBackground(g, template); }
+        sprites.pitArt().paint(g, template);
         if (dungeon != null) {
             if (sprites.doorArt() != null) { sprites.doorArt().paintWalls(g, room); }
             paintBlocks(g, dungeon.currentRoom().template(), roomArt);
@@ -295,15 +303,24 @@ final class MvpArenaRenderer {
             if (player.shield() > 0 && player.hp() > 0) {
                 g.setColor(new Color(244, 207, 121, 180)); g.drawOval(cx - 35, feet - 75, 70, 84);
             }
-            if (player.hp() == 0 || awayDeadline != null) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
+            Pose damagePose = poses.get(player.playerId());
+            long hitAge = damagePose == null || damagePose.hitAt == Long.MIN_VALUE ? -1 : now - damagePose.hitAt;
+            var reaction = sprites.playerHit(pose, outfit, hitAge);
+            boolean blinking = damagePose != null && damagePose.hitAt != Long.MIN_VALUE && now >= damagePose.hitAt && now < damagePose.hitUntil
+                    && reaction == null
+                    && (Math.max(0, now - damagePose.hitAt) / 90_000_000L) % 2 == 0;
+            if (player.hp() == 0 || awayDeadline != null || blinking) { g.setComposite(AlphaComposite.SrcOver.derive(0.35f)); }
             paintRewardEffects(g, outfit, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE, now);
-            if (!paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)) {
+            boolean painted = reaction == null ? paintOutfit(g, outfit, pose, cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE)
+                    : paintOutfit(g, outfit, pose, reaction.image(), cx, feet, MvpGameRules.ACTOR_SPRITE_SCALE, reaction.hoodX(), reaction.hoodY());
+            if (!painted) {
                 int size = scaled(MvpGameRules.PLAYER_SIZE, MvpGameRules.ACTOR_SPRITE_SCALE);
                 g.setColor(color);
                 g.fillRoundRect(cx - size / 2, feet - size, size, size, 12, 12);
             }
             g.setComposite(AlphaComposite.SrcOver);
         }
+        MvpRoomArt.paintFences(g, template.fences());
         // 두 캐릭터가 붙어도 이름이 그림이나 상대 이름 뒤에 가려지지 않게 마지막에 표시한다.
         java.awt.Rectangle previousName = null;
         for (var player : world.players()) {
@@ -773,6 +790,12 @@ final class MvpArenaRenderer {
     // 몸체 스프라이트와 장착한 왕관을 그린다.
     private boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, BufferedImage image,
             int x, int feet, double scale) {
+        return paintOutfit(g, outfit, pose, image, x, feet, scale, 0, 0);
+    }
+
+    // 피격 중 왕관도 후드의 이동량을 따라가며 발 기준점은 유지한다.
+    private boolean paintOutfit(Graphics2D g, PlayerOutfit outfit, MvpPlayerAnimation.Pose pose, BufferedImage image,
+            int x, int feet, double scale, int hoodX, int hoodY) {
         if (image == null) { return false; }
         paintActor(g, image, x, feet, PLAYER_SPRITE_FOOT_Y, scale);
         if (outfit.crown()) {
@@ -780,7 +803,7 @@ final class MvpArenaRenderer {
             if (crown != null) {
                 int anchor = switch (pose.facing()) { case LEFT -> 34; case UP -> 33; default -> 32; };
                 int bob = pose.walkFrame() < 0 ? 0 : pose.walkFrame() % 2;
-                paintActor(g, crown, x + scaled(anchor - 32, scale), feet, PLAYER_SPRITE_FOOT_Y - (5 + bob) + 6, scale);
+                paintActor(g, crown, x + scaled(anchor - 32 + hoodX, scale), feet + scaled(hoodY, scale), PLAYER_SPRITE_FOOT_Y - (5 + bob) + 6, scale);
             }
         }
         return true;
@@ -815,10 +838,10 @@ final class MvpArenaRenderer {
     // 방 템플릿의 장애물을 그린다.
     private static void paintBlocks(Graphics2D g, MvpRoomTemplate template, MvpRoomArt roomArt) {
         if (roomArt != null) {
-            roomArt.paintBlocks(g, template.blocks());
+            roomArt.paintBlocks(g, template.walls());
             return;
         }
-        for (var block : template.blocks()) {
+        for (var block : template.walls()) {
             g.setColor(new Color(65, 54, 45, 65));
             g.fillRect(block.x() + 4, block.y() + 5, block.width(), block.height());
             g.setColor(new Color(103, 88, 74));
@@ -961,6 +984,7 @@ final class MvpArenaRenderer {
         private long walkUntil;
         private long walkStartedAt;
         private long hitAt = Long.MIN_VALUE;
+        private long hitUntil;
         private int dx;
         private int dy;
         private double walkDx;

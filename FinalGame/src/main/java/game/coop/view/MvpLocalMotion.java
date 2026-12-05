@@ -87,23 +87,18 @@ final class MvpLocalMotion {
         velocity = velocity.next(dx, dy, room.equals(MvpRoomGrid.DUNGEON), moveSpeed);
         int size = MvpGameRules.PLAYER_SIZE;
         int vx = (int) velocity.x(), vy = (int) velocity.y();
-        double nextX = Math.clamp(x + vx, 0, room.width() - size);
-        double nextY = Math.clamp(y + vy, 0, room.height() - size);
-        if (template.blocksMovement(nextX, y, size)) { nextX = x; }
-        if (template.blocksMovement(nextX, nextY, size)) { nextY = y; }
-        stepX = nextX - x;
-        stepY = nextY - y;
-        velocity = velocity.hitWall(Math.abs(stepX - vx) > 0.001, Math.abs(stepY - vy) > 0.001);
+        var moved = MvpRoomCollision.slide(template, room, x, y, vx, vy, size);
+        stepX = moved.x() - x;
+        stepY = moved.y() - y;
+        velocity = velocity.hitWall(moved.blockedX(), moved.blockedY());
         remaining = TICK;
     }
 
     // 전장 경계와 장애물 충돌을 확인해 예측 위치를 이동한다.
     private void move(double deltaX, double deltaY) {
-        int size = MvpGameRules.PLAYER_SIZE;
-        double nextX = Math.clamp(x + deltaX, 0, room.width() - size);
-        double nextY = Math.clamp(y + deltaY, 0, room.height() - size);
-        if (!template.blocksMovement(nextX, y, size)) { x = nextX; }
-        if (!template.blocksMovement(x, nextY, size)) { y = nextY; }
+        var moved = MvpRoomCollision.slide(template, room, x, y, deltaX, deltaY, MvpGameRules.PLAYER_SIZE);
+        x = moved.x();
+        y = moved.y();
     }
 
     // 예측된 가로 좌표를 화면에서 그릴 정수로 반환한다.

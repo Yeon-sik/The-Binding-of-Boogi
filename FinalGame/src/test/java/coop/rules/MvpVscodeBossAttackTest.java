@@ -146,8 +146,8 @@ public final class MvpVscodeBossAttackTest {
         check(boss(driver).attack() == null && boss(driver).x() < stopped.x(), "Walking resumes after attack recovery");
         long until = releasedTick + flightTicks;
         while (game(driver).tick() < until) { driver.step(); }
-        check(player(driver).hp() == 100 - MvpVscodeBossAttack.SHOT_DAMAGE
-                && game(driver).players().getLast().hp() == 100, "The server applies one error shot to its locked target");
+        check(player(driver).hp() == 5
+                && game(driver).players().getLast().hp() == 6, "The server applies one half-shell of damage to its locked target");
 
         var dodging = startedBoss();
         waitFor(dodging, MvpVscodeBossAttack.Pattern.ERROR_SHOT);
@@ -156,7 +156,7 @@ public final class MvpVscodeBossAttackTest {
         move(dodging, 0, 0);
         check(boss(dodging).attack().facing() == pose.facing(), "Target movement does not retarget the prepared shot");
         for (int i = 0; i < flightTicks + 6; i++) { dodging.step(); }
-        check(game(dodging).players().stream().allMatch(p -> p.hp() == 100), "Moving between the locked three shot lanes dodges the volley");
+        check(game(dodging).players().stream().allMatch(p -> p.hp() == 6), "Moving between the locked three shot lanes dodges the volley");
     }
 
     private static void groundDamage(MvpVscodeBossAttack.Pattern wanted) {

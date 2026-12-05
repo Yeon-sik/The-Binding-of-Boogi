@@ -3,19 +3,19 @@ import java.util.List;
 
 /** 팀 아이템 기획안의 20종. 서버 효과와 화면 설명이 같은 정의를 사용한다. */
 final class MvpItemCatalog {
-    static final int HEALTH_CELL = 20;
+    static final int HEALTH_CELL = MvpGameRules.HEALTH_PER_SHELL;
     static final int BASE_RANGE = 520;
 
     enum Item {
-        STALE_LUNCH("stale-lunch", "식어버린 도시락", "체력 40 회복", 10),
-        ATTENDANCE_SLIP("attendance-slip", "구겨진 출석 인정서", "최대 체력 +20", 20),
-        WORN_JACKET("worn-jacket", "해진 과잠", "최대 체력 +40, 이동 속도 -5%", 20),
-        LAST_BANDAGE("last-bandage", "마지막 반창고", "체력 20 회복, 다음 피해 1회 방어", 15),
-        PRESCRIPTION("prescription", "보건실 처방전", "전투방 클리어 시 체력 20 회복 · 층마다 3회", 20),
+        STALE_LUNCH("stale-lunch", "식어버린 도시락", "체력 2칸 회복", 10),
+        ATTENDANCE_SLIP("attendance-slip", "구겨진 출석 인정서", "최대 체력 +1칸", 20),
+        WORN_JACKET("worn-jacket", "해진 과잠", "최대 체력 +1칸, 이동 속도 -5%", 20),
+        LAST_BANDAGE("last-bandage", "마지막 반창고", "체력 1칸 회복, 다음 피해 1회 방어", 15),
+        PRESCRIPTION("prescription", "보건실 처방전", "전투방 클리어 시 체력 1칸 회복 · 층마다 3회", 20),
         RED_PEN("red-pen", "말라붙은 빨간 펜", "공격력 +20%", 20),
         TORN_TEXTBOOK("torn-textbook", "찢어진 전공서", "공격력 +30%, 공격 속도 -10%", 20),
         LATE_COFFEE("late-coffee", "새벽 세 시의 커피", "공격 속도 +20%", 20),
-        BROKEN_CLOCK("broken-clock", "깨진 알람시계", "공격 속도 +30%, 최대 체력 -20", 20),
+        BROKEN_CLOCK("broken-clock", "깨진 알람시계", "공격 속도 +30%, 최대 체력 -1칸", 20),
         WORN_SNEAKERS("worn-sneakers", "닳아버린 운동화", "이동 속도 +15%", 15),
         STAIRWELL_KEY("stairwell-key", "비상계단 열쇠", "이동 속도 +10%, 사거리 +15%", 20),
         SYLLABUS("syllabus", "끝없는 강의계획서", "사거리 +30%", 15),
@@ -26,7 +26,7 @@ final class MvpItemCatalog {
         STAPLER("stapler", "녹슨 스테이플러", "적 1명 추가 관통", 25),
         PAPER_PLANE("paper-plane", "반송된 종이비행기", "되돌아오는 종이 · 귀환 피해 50%", 25),
         NAMELESS_TEAMMATE("nameless-teammate", "이름 없는 팀원", "그림자 동료가 2초마다 공격 · 공격력의 40%", 25),
-        UNDO_KEY("undo-key", "제출 취소 버튼", "사망 시 1회 체력 40으로 부활 · 현재 전투방 초기화", 30);
+        UNDO_KEY("undo-key", "제출 취소 버튼", "사망 시 1회 체력 2칸으로 부활 · 현재 전투방 초기화", 30);
 
         final String id;
         final String name;
@@ -67,7 +67,7 @@ final class MvpItemCatalog {
         for (String id : ids) {
             switch (find(id)) {
                 case ATTENDANCE_SLIP -> health += HEALTH_CELL;
-                case WORN_JACKET -> { health += 2 * HEALTH_CELL; move -= 5; }
+                case WORN_JACKET -> { health += HEALTH_CELL; move -= 5; }
                 case RED_PEN -> damage += 20;
                 case TORN_TEXTBOOK -> { damage += 30; rate -= 10; }
                 case LATE_COFFEE -> rate += 20;

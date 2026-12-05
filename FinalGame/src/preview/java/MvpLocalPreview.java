@@ -39,13 +39,31 @@ public final class MvpLocalPreview {
         frame.setLayout(new BorderLayout());
         JPanel toolbar = new JPanel(new FlowLayout(FlowLayout.LEFT, 12, 9));
         toolbar.setBackground(new Color(234, 235, 220));
-        toolbar.add(new JLabel(items ? "아이템 연습 · 황금방에서 시작 · E 획득" : claude ? "클로드 보스 연습 · 서버 연결 없음" : boss ? "VS Code 보스 연습 · 서버 연결 없음" : template == null ? "랜덤 맵 · 서버 연결 없음" : "방 배치 연습 · " + template.name()));
+        toolbar.add(new JLabel(items ? "아이템 연습 · 황금방에서 시작 · E 획득" : claude ? "클로드 보스 연습 · 서버 연결 없음" : boss ? "VS Code 보스 연습 · 서버 연결 없음" : template == null ? "랜덤 맵 · 서버 연결 없음" : "방 배치 연습"));
         JComboBox<String> player = new JComboBox<>(new String[] {"P1", "P2"});
         toolbar.add(new JLabel("조작 플레이어")); toolbar.add(player);
         JButton restart = new JButton("다시 시작");
         toolbar.add(restart);
         JButton pause = new JButton("일시정지");
         toolbar.add(pause);
+        if (template != null) {
+            JComboBox<MvpRoomTemplate> rooms = new JComboBox<>(MvpRoomTemplate.values());
+            rooms.setSelectedItem(template);
+            rooms.setRenderer(new javax.swing.DefaultListCellRenderer() {
+                private static final long serialVersionUID = 1L;
+                @Override public java.awt.Component getListCellRendererComponent(javax.swing.JList<?> list, Object value,
+                        int index, boolean selected, boolean focused) {
+                    var component = super.getListCellRendererComponent(list, value, index, selected, focused);
+                    if (value instanceof MvpRoomTemplate room) { setText(room.label() == null ? room.name() : room.label()); }
+                    return component;
+                }
+            });
+            toolbar.add(new JLabel("방 선택")); toolbar.add(rooms);
+            rooms.addActionListener(event -> {
+                simulation.stop(); session.selectTemplate((MvpRoomTemplate) rooms.getSelectedItem());
+                pause.setText("계속하기"); screen.component().requestFocusInWindow();
+            });
+        }
         frame.add(toolbar, BorderLayout.NORTH);
         frame.add(screen.component(), BorderLayout.CENTER);
         restart.addActionListener(event -> {
@@ -76,9 +94,9 @@ public final class MvpLocalPreview {
     /** 순수 게임 드라이버와 실제 B 화면을 연결한다. 화면 검사도 같은 연결을 사용한다. */
     static final class Session {
         private final MvpGameScreen screen;
-        private final MvpGameModule module;
+        private MvpGameModule module;
         private final MatchPlan plan;
-        private final MvpRoomTemplate previewTemplate;
+        private MvpRoomTemplate previewTemplate;
         private final String practiceRoom;
         private GameModuleDriver<MvpGameModule.State> driver;
         private String self = "P1";
@@ -89,7 +107,7 @@ public final class MvpLocalPreview {
         Session(MvpGameScreen screen) { this(screen, MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN); }
 
         Session(MvpGameScreen screen, MvpRoomTemplate template) {
-            this(screen, MvpGameModule.randomRooms(), MvpGameModule.RANDOM_PLAN, template);
+            this(screen, MvpGameModule.roomPractice(template), MvpGameModule.RANDOM_PLAN, template);
         }
 
         static Session bossPractice(MvpGameScreen screen) {
@@ -139,12 +157,14 @@ public final class MvpLocalPreview {
 
         private static long previewSeed(MvpRoomTemplate template) {
             MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 0, -1, template.name()));
-            for (long seed = 1; seed <= 4096; seed++) {
-                List<MvpDungeonMap.Room> rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, seed));
-                if ("FIGHT_1".equals(rooms.getFirst().exits().get(MvpDungeonMap.Direction.RIGHT))
-                        && MvpDungeonMap.room(rooms, "FIGHT_1").template() == template) { return seed; }
-            }
-            throw new IllegalStateException("No practice map found for " + template);
+            return template.ordinal() + 1;
+        }
+
+        void selectTemplate(MvpRoomTemplate template) {
+            if (previewTemplate == null) { throw new IllegalStateException("Not a room practice session"); }
+            previewTemplate = template;
+            module = MvpGameModule.roomPractice(template);
+            restart(); setPaused(true);
         }
 
         // 실제 시작방에서 문을 통과한다. 상태나 몬스터 좌표를 덮어쓰지 않는다.

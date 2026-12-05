@@ -89,7 +89,7 @@ public final class MvpDungeonMap {
                 x = nextX;
             }
             // 지도의 위치와 문을 모두 정한 뒤 방마다 내부 구조를 한 번 뽑는다.
-            String templateId = MvpRoomTemplate.choose(cell.kind(), random).name();
+            String templateId = MvpRoomTemplate.choose(cell.kind(), random, normalMonsterKind(cell.id())).name();
             rotated.add(new DungeonLayout.Cell(cell.id(), cell.kind(), x, y, cell.parent(), templateId));
         }
         return new DungeonLayout(rotated);
@@ -138,7 +138,9 @@ public final class MvpDungeonMap {
                 case GOLD -> "황금방";
                 case BOSS -> "보스방";
             };
-            rooms.add(new Room(cell.id(), label, cell.kind(), cell.x(), cell.y(), exits.get(i), MvpRoomTemplate.forCell(cell)));
+            var template = MvpRoomTemplate.forCell(cell);
+            if (template.label() != null) { label = template.label(); }
+            rooms.add(new Room(cell.id(), label, cell.kind(), cell.x(), cell.y(), exits.get(i), template));
         }
         return List.copyOf(rooms);
     }

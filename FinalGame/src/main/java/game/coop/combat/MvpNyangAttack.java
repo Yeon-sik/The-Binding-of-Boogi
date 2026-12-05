@@ -3,7 +3,7 @@ final class MvpNyangAttack {
     static final String KIND_ID = "cat";
     static final double WALK_SPEED = 1.4;
     static final double STOP_DISTANCE = 36;
-    static final int DAMAGE = 10;
+    static final int DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
 
     private static final double RANGE = 208;
     private static final double SHOT_SPEED = 10;

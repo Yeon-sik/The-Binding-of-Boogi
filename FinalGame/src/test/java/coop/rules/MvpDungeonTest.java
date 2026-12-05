@@ -349,7 +349,7 @@ public final class MvpDungeonTest {
             driver.step();
             check(game(driver).monsters().getFirst().attack() == null, "The cat walks during its cooldown");
         }
-        check(player(game(driver), "P1").hp() == 100 - MvpNyangAttack.DAMAGE && player(game(driver), "P2").hp() == 100
+        check(player(game(driver), "P1").hp() == 6 - MvpNyangAttack.DAMAGE && player(game(driver), "P2").hp() == 6
                 && game(driver).monsters().getFirst().hp() == 40, "The projectile hits one player and leaves the cat unharmed");
 
         driver.step();
@@ -359,7 +359,7 @@ public final class MvpDungeonTest {
         move(driver, "P1", 0, 0);
         check(game(driver).bullets().getFirst().entityId().equals("B2"), "The second attack fires one new projectile");
         for (int i = 0; i < 25; i++) { driver.step(); }
-        check(player(game(driver), "P1").hp() == 100 - MvpNyangAttack.DAMAGE && player(game(driver), "P2").hp() == 100,
+        check(player(game(driver), "P1").hp() == 6 - MvpNyangAttack.DAMAGE && player(game(driver), "P2").hp() == 6,
                 "Moving out of the locked trajectory during the windup dodges the shot");
         var wallCat = new MvpNyangAttack();
         check(wallCat.tryStart(0, MvpRoomTemplate.OPEN, 180, 15, 250, 14) && wallCat.releasedAt(6).y() == 15,
@@ -597,8 +597,14 @@ public final class MvpDungeonTest {
 
     static List<GameDomainEvent> fight(GameModuleDriver<MvpGameModule.State> driver, Runnable partnerInput) {
         List<GameDomainEvent> events = new ArrayList<>();
-        for (int i = 0; i < 300 && !game(driver).monsters().isEmpty() && game(driver).phase() == GameSnapshot.Phase.RUNNING; i++) {
+        var template = MvpTestNavigation.template(game(driver));
+        int budget = template.label() == null ? 300 : 2500;
+        for (int i = 0; i < budget && !game(driver).monsters().isEmpty() && game(driver).phase() == GameSnapshot.Phase.RUNNING; i++) {
             GameSnapshot.Player p = player(game(driver), "P1");
+            if (template.label() != null) {
+                for (var input : MvpTestNavigation.combat(template,p,game(driver).monsters())) { driver.submit("P1",input); }
+                partnerInput.run(); events.addAll(driver.step()); continue;
+            }
             GameSnapshot.Monster m = game(driver).monsters().getFirst();
             int dx = m.x() - p.x() - 14;
             int dy = m.y() - p.y() - 14;
@@ -621,10 +627,17 @@ public final class MvpDungeonTest {
         check(view(module, driver).doors().stream().anyMatch(door -> door.direction() == direction && door.open()), "Requested exit is open");
         List<GameDomainEvent> events = new ArrayList<>();
         long before = view(module, driver).roomVisit();
-        for (int i = 0; i < 100 && view(module, driver).roomVisit() == before; i++) {
+        var template = MvpTestNavigation.template(game(driver));
+        for (int i = 0; i < (template.label() == null ? 100 : 600) && view(module, driver).roomVisit() == before; i++) {
             GameSnapshot state = game(driver);
             GameSnapshot.Player p = player(state, "P1");
             var size = MvpRoomGrid.sizeOf(state);
+            if (template.label() != null) {
+                driver.submit("P1",MvpTestNavigation.moveTo(template,p,
+                        direction.dx==0?size.centerX():direction.dx<0?-30:size.width()+30,
+                        direction.dy==0?size.centerY():direction.dy<0?-30:size.height()+30));
+                events.addAll(driver.step()); continue;
+            }
             int offset = (direction.dx != 0 ? size.centerY() - p.y() : size.centerX() - p.x()) - MvpGameRules.PLAYER_SIZE / 2;
             GameInput.Move move = Math.abs(offset) > 8
                     ? (direction.dx != 0 ? new GameInput.Move(0, Integer.signum(offset)) : new GameInput.Move(Integer.signum(offset), 0))

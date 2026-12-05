@@ -19,6 +19,7 @@ public final class MvpBoogiSprites {
     private final BufferedImage[][] motion = new BufferedImage[4][5];
     private final BufferedImage[][][] attack = new BufferedImage[4][5][4];
     private final BufferedImage[] paper = new BufferedImage[4];
+    private final MvpFlinchSprites flinch;
 
     private int composedFrames;
 
@@ -76,12 +77,24 @@ public final class MvpBoogiSprites {
         }
         BufferedImage paperSheet = read("attack-v1/paper-ball-sheet.png", 64, 16);
         for (int phase = 0; phase < 4; phase++) { paper[phase] = paperSheet.getSubimage(phase * 16, 0, 16, 16); }
+        MvpFlinchSprites prepared;
+        try { prepared = new MvpFlinchSprites(style, hoodieMask, shellMask); }
+        catch (IOException error) {
+            prepared = null;
+            System.getLogger(MvpBoogiSprites.class.getName()).log(System.Logger.Level.WARNING, "Hit sprite unavailable", error);
+        }
+        flinch = prepared;
     }
 
     // 방향과 걷기 및 공격 자세에 맞는 프레임을 반환한다.
     public BufferedImage frame(MvpPlayerAnimation.Pose pose) {
         int d = pose.facing().ordinal(), w = pose.walkFrame() + 1;
         return pose.attackFrame() < 0 ? motion[d][w] : attack[d][w][pose.attackFrame()];
+    }
+
+    // 피격 에셋이 없거나 재생 시간이 끝나면 기본 자세를 사용한다.
+    MvpFlinchSprites.Frame hitFrame(MvpPlayerAnimation.Pose pose, long ageNanos) {
+        return flinch == null ? null : flinch.frame(pose, ageNanos);
     }
 
     // 발사체가 나타난 뒤 경과 시간에 맞는 종이 뭉치 프레임을 반환한다.
@@ -117,7 +130,7 @@ public final class MvpBoogiSprites {
     }
 
     // 마스크가 가리키는 후드와 등껍질 픽셀의 색을 바꾼다.
-    private static BufferedImage tint(BufferedImage source, BufferedImage hoodieMask, BufferedImage shellMask,
+    static BufferedImage tint(BufferedImage source, BufferedImage hoodieMask, BufferedImage shellMask,
             PlayerOutfit.Body style, int direction, int column) {
         if (style.hoodie() == PlayerOutfit.Hoodie.BASIC) { hoodieMask = null; }
         if (style.shell() == PlayerOutfit.Shell.BASIC) { shellMask = null; }

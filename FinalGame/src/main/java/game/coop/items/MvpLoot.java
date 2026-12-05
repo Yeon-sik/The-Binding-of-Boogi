@@ -26,6 +26,7 @@ final class MvpLoot {
         for (int row = 1; row < MvpRoomGrid.ROWS - 1; row++) {
             for (int col = 1; col < MvpRoomGrid.COLUMNS - 1; col++) {
                 var tile = new MvpRoomGrid.Tile(col, row);
+                if (!template.playerAccessible(tile)) { continue; }
                 int half = MvpGameRules.PLAYER_SIZE / 2;
                 if (template.blocksMovement(tile.centerX()-half, tile.centerY()-half, 2*half)) { continue; }
                 if (boss && Math.hypot(tile.centerX()-MvpStageExit.centerX(room), tile.centerY()-MvpStageExit.centerY(room)) < 132) { continue; }

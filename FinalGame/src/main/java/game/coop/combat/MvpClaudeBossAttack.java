@@ -10,9 +10,9 @@ final class MvpClaudeBossAttack {
     static final double HIT_RADIUS = 40;
     static final double FEET_OFFSET = (132 - 78) * SPRITE_SCALE;
     static final double STOP_DISTANCE = 150;
-    static final int PAPER_DAMAGE = 10;
-    static final int BEAM_DAMAGE = 14;
-    static final int SLAM_DAMAGE = 15;
+    static final int PAPER_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
+    static final int BEAM_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
+    static final int SLAM_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
     static final int DEATH_DURATION_MS = 880;
     static final int PAPER_RELEASE_TICK = 18;
     static final int BEAM_HIT_FRAME = 5;

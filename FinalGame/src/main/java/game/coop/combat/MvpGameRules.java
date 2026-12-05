@@ -20,11 +20,14 @@ public final class MvpGameRules {
     static final double MOVE_BRAKING_FACTOR = 0.6;
     static final double MOVE_MAX_TURN_DELTA = 10;
     public static final int INPUT_TTL = 6;
-    public static final int PLAYER_HP = 100;
+    // 반 칸이 1 HP다. 시작 체력은 온전한 등껍질 세 칸이다.
+    public static final int HEALTH_PER_SHELL = 2;
+    public static final int PLAYER_HP = 6;
+    public static final int PLAYER_HIT_DAMAGE = 1;
     public static final int MONSTER_HP = 40;
     public static final int SHOT_DAMAGE = 20;
     public static final int SHOT_COOLDOWN = 6;
-    public static final int CONTACT_DAMAGE = 10;
+    public static final int CONTACT_DAMAGE = PLAYER_HIT_DAMAGE;
     public static final int HURT_COOLDOWN = 20;
     public static final int TRANSITION_TICKS = 40;
     public static final int MAX_BULLETS = GameSnapshot.MAX_BULLETS;

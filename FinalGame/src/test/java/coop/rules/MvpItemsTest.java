@@ -36,7 +36,7 @@ public final class MvpItemsTest {
         var inventory = new MvpRunItems();
         for (var item : MvpItemCatalog.Item.values()) { inventory.acquire(item); }
         var stats = inventory.stats();
-        check(stats.maxHp() == 140 && stats.damage() == 32 && Math.abs(stats.attackRate() - 1.48) < 0.001,
+        check(stats.maxHp() == 8 && stats.damage() == 32 && Math.abs(stats.attackRate() - 1.48) < 0.001,
                 "Health, damage and attack-rate bonuses match the design sheet");
         check(Math.abs(stats.moveSpeed() - 20.48) < 0.001 && stats.range() == 832 && stats.shotSpeed() == 27.5,
                 "Movement, range and projectile speed combine additively");
@@ -49,7 +49,7 @@ public final class MvpItemsTest {
                 "The undo item is consumed once per run");
         for (int stage = 0; stage < 2; stage++) {
             inventory.beginStage();
-            check(inventory.roomHeal() == 20 && inventory.roomHeal() == 20 && inventory.roomHeal() == 20
+            check(inventory.roomHeal() == 2 && inventory.roomHeal() == 2 && inventory.roomHeal() == 2
                     && inventory.roomHeal() == 0, "Prescription healing is capped at three uses per stage");
         }
     }
@@ -93,7 +93,7 @@ public final class MvpItemsTest {
         for (var item : MvpItemCatalog.Item.values()) {
             if (item == MvpItemCatalog.Item.STALE_LUNCH) { continue; }
             var rig = acquired(item);
-            int maximum = switch (item) { case ATTENDANCE_SLIP -> 120; case WORN_JACKET -> 140; case BROKEN_CLOCK -> 80; default -> 100; };
+            int maximum = switch (item) { case ATTENDANCE_SLIP, WORN_JACKET -> 8; case BROKEN_CLOCK -> 4; default -> 6; };
             check(player(rig, "P1").maxHp() == maximum && player(rig, "P1").hp() == maximum,
                     "Actual acquisition applies health gain or reduction for " + item.id);
             check(player(rig, "P1").items().contains(item.id) && player(rig, "P2").items().isEmpty(),
@@ -116,8 +116,8 @@ public final class MvpItemsTest {
         check(player(rig, "P1").gold() == 10 && rig.driver.lastRejections().contains(GameModule.GameError.ITEM_UNAVAILABLE),
                 "A full-health lunch purchase does not spend gold or consume stock");
         travel(rig, MvpDungeonMap.Direction.UP); travel(rig, MvpDungeonMap.Direction.LEFT);
-        for (int i = 0; i < 100 && player(rig, "P1").hp() == 100; i++) { approachMonster(rig); }
-        check(player(rig, "P1").hp() < 100, "The player can take real enemy damage before using a heal");
+        for (int i = 0; i < 100 && player(rig, "P1").hp() == 6; i++) { approachMonster(rig); }
+        check(player(rig, "P1").hp() < 6, "The player can take real enemy damage before using a heal");
         MvpDungeonTest.fight(rig.driver);
         check(player(rig, "P1").gold() == 15 && player(rig, "P2").gold() == 5,
                 "Clearing a combat room rewards both survivors");
@@ -125,7 +125,7 @@ public final class MvpItemsTest {
         moveTo(rig, "P1", lunch.x(), lunch.y());
         int hp = player(rig, "P1").hp();
         var receipt = pick(rig, "P1", lunch);
-        check(player(rig, "P1").hp() == Math.min(100, hp + 40) && player(rig, "P1").gold() == 5
+        check(player(rig, "P1").hp() == Math.min(6, hp + 4) && player(rig, "P1").gold() == 5
                 && receipt.paidGold() == 10, "Lunch heals and charges gold atomically");
         check(game(rig).itemOffers().stream().noneMatch(o -> o.entityId().equals(receipt.sourceId())), "Purchased stock is sold out");
     }
@@ -176,8 +176,8 @@ public final class MvpItemsTest {
             events.addAll(revive.driver.step());
         }
         check(events.stream().filter(GameDomainEvent.DungeonRoomReset.class::isInstance).count() == 1
-                && player(revive, "P1").hp() == 40 && !player(revive, "P1").items().contains("undo-key"),
-                "A real lethal hit consumes undo once and restores forty health");
+                && player(revive, "P1").hp() == 4 && !player(revive, "P1").items().contains("undo-key"),
+                "A real lethal hit consumes undo once and restores two full shells");
         check(!boss(revive).entityId().equals(originalId) && boss(revive).hp() == 400 && game(revive).bullets().isEmpty()
                 && game(revive).phase() == GameSnapshot.Phase.RUNNING
                 && events.stream().noneMatch(e -> e instanceof GameDomainEvent.PlayerDown down && down.playerId().equals("P1")),
