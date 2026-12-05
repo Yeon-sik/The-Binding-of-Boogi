@@ -103,7 +103,13 @@ public final class MvpVscodeBossScreenTest {
         var body = sprites.vscodeArt().body(pose);
         var scaled = new BufferedImage(216, 216, BufferedImage.TYPE_INT_ARGB);
         g = scaled.createGraphics();
-        try { nearest(g); g.drawImage(body.image(), 0, 0, 216, 216, null); }
+        try {
+            nearest(g); g.drawImage(body.image(), 0, 0, 216, 216, null);
+            // 공격 본체는 유지하고, 그 위에 새 명중 효과가 합성된다.
+            var hit = damaged.monsters().getFirst();
+            sprites.paperArt().paint(g, List.of(new MvpPaperEffects.Mark(MvpPaperEffects.Kind.HIT,
+                    hit.x() - 192, hit.y() - 57, 0, 50_000_000L)), 50_000_000L, false);
+        }
         finally { g.dispose(); }
         opaquePixels(board, scaled, 192, 57);
         var projectile = new BufferedImage(36, 36, BufferedImage.TYPE_INT_ARGB);

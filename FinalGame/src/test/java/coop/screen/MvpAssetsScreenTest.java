@@ -418,12 +418,12 @@ public final class MvpAssetsScreenTest {
         MvpArenaRenderer renderer = new MvpArenaRenderer(sprites);
         GameSnapshot standing = world(0, List.of());
         renderer.accept(standing, "P1", 0);
-        checkBossRender(renderer, standing, idle, 0, artifacts.resolve("BOSS-idle.png"));
+        checkBossRender(sprites, renderer, standing, idle, 0, artifacts.resolve("BOSS-idle.png"));
         GameSnapshot moving = new GameSnapshot(1, GameSnapshot.Phase.RUNNING, 1, standing.players(),
                 List.of(new GameSnapshot.Monster("M1", "chaser", 500, 260, 40, 40)), List.of());
         renderer.accept(moving, "P1", ms(50));
-        checkBossRender(renderer, moving, sprites.boss(true, 0), ms(50), artifacts.resolve("BOSS-walking.png"));
-        checkBossRender(renderer, moving, idle, ms(160), artifacts.resolve("BOSS-stopped.png"));
+        checkBossRender(sprites, renderer, moving, sprites.boss(true, 0), ms(50), artifacts.resolve("BOSS-walking.png"));
+        checkBossRender(sprites, renderer, moving, idle, ms(160), artifacts.resolve("BOSS-stopped.png"));
 
         BufferedImage hits = ImageIO.read(boss.resolve("hit/hit-front-sheet.png").toFile());
         for (int i = 0; i < 3; i++) {
@@ -435,9 +435,10 @@ public final class MvpAssetsScreenTest {
         GameSnapshot struck = new GameSnapshot(2, GameSnapshot.Phase.RUNNING, 1, standing.players(),
                 List.of(new GameSnapshot.Monster("M1", "chaser", 500, 260, 30, 40)), List.of());
         renderer.accept(struck, "P1", ms(170));
-        checkBossRender(renderer, struck, sprites.bossHit(ms(60)), ms(230), artifacts.resolve("BOSS-hit.png"));
+        var impact = new MvpPaperEffects.Mark(MvpPaperEffects.Kind.HIT, 500, 260, 0, ms(170));
+        checkBossRender(sprites, renderer, struck, sprites.bossHit(ms(60)), ms(230), artifacts.resolve("BOSS-hit.png"), impact);
         renderer.accept(struck, "P1", ms(300));
-        checkBossRender(renderer, struck, idle, ms(350), artifacts.resolve("BOSS-hit-ended.png"));
+        checkBossRender(sprites, renderer, struck, idle, ms(350), artifacts.resolve("BOSS-hit-ended.png"), impact);
 
         BufferedImage death = ImageIO.read(boss.resolve("death/death-front-sheet.png").toFile());
         BufferedImage sparks = ImageIO.read(boss.resolve("death/death-sparks-sheet.png").toFile());
@@ -460,25 +461,41 @@ public final class MvpAssetsScreenTest {
                 && renderer.bossDefeatMillisRemaining(ms(1170)) == 0, "The result waits for the defeat animation");
         var cleared = new GameSnapshot(3, GameSnapshot.Phase.CLEARED, 1, standing.players(), List.of(), List.of());
         renderer.accept(cleared, "P1", ms(400));
-        checkBossRender(renderer, cleared, struck.monsters().getFirst(), sprites.bossDeath(ms(510)),
+        checkBossRender(sprites, renderer, cleared, struck.monsters().getFirst(), sprites.bossDeath(ms(510)),
                 ms(910), artifacts.resolve("BOSS-defeat.png"));
         renderer.reset();
         check(renderer.bossDefeatMillisRemaining(ms(911)) == 0, "A room reset discards the previous boss defeat animation");
         pass("boss room renders idle, walking, hit and defeat sprites at the same foot anchor");
     }
 
-    private static void checkBossRender(MvpArenaRenderer renderer, GameSnapshot world, MvpSprites.BossFrame frame,
-            long now, Path path) throws java.io.IOException {
-        checkBossRender(renderer, world, world.monsters().getFirst(), frame, now, path);
+    private static void checkBossRender(MvpSprites sprites, MvpArenaRenderer renderer, GameSnapshot world, MvpSprites.BossFrame frame,
+            long now, Path path, MvpPaperEffects.Mark... impacts) throws java.io.IOException {
+        checkBossRender(sprites, renderer, world, world.monsters().getFirst(), frame, now, path, impacts);
     }
 
-    private static void checkBossRender(MvpArenaRenderer renderer, GameSnapshot world, GameSnapshot.Monster monster,
-            MvpSprites.BossFrame frame, long now, Path path) throws java.io.IOException {
+    private static void checkBossRender(MvpSprites sprites, MvpArenaRenderer renderer, GameSnapshot world, GameSnapshot.Monster monster,
+            MvpSprites.BossFrame frame, long now, Path path, MvpPaperEffects.Mark... impacts) throws java.io.IOException {
         BufferedImage board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = board.createGraphics();
         try { renderer.paint(graphics, world, "P1", now, metadata("BOSS")); }
         finally { graphics.dispose(); }
-        opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), MvpVscodeBossAttack.SPRITE_SCALE);
+        if (impacts.length == 0) {
+            opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), MvpVscodeBossAttack.SPRITE_SCALE);
+        } else {
+            double scale = MvpVscodeBossAttack.SPRITE_SCALE;
+            int width = (int) Math.round(frame.image().getWidth() * scale);
+            int height = (int) Math.round(frame.image().getHeight() * scale);
+            int left = monster.x() - width / 2, top = monster.y() + 14 - (int) Math.round(frame.footY() * scale);
+            var expected = new BufferedImage(width, height, BufferedImage.TYPE_INT_ARGB);
+            var g = expected.createGraphics();
+            try {
+                g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+                g.drawImage(frame.image(), 0, 0, width, height, null);
+                g.translate(-left, -top);
+                sprites.paperArt().paint(g, List.of(impacts), now, false);
+            } finally { g.dispose(); }
+            opaquePixels(board, expected, left, top);
+        }
         ImageIO.write(board, "png", path.toFile());
     }
 

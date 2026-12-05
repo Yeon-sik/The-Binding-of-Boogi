@@ -54,6 +54,7 @@ final class MvpArenaRenderer {
     private final MvpSprites sprites;
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
+    private final MvpPaperEffects paperEffects = new MvpPaperEffects();
     private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
     private final List<SignalMark> signals = new ArrayList<>();
     /** 재접속을 기다리는 참가자와 유예가 끝나는 표시 시각. */
@@ -102,6 +103,11 @@ final class MvpArenaRenderer {
 
     // 전장 개체와 연출의 화면 추적 상태를 초기화한다.
     void reset() {
+        resetActors();
+        paperEffects.reset();
+    }
+
+    private void resetActors() {
         poses.clear(); bullets.clear(); doorMotions.clear(); signals.clear();
         previous = null; bossDefeat = null; localDx = 0; localDy = 0; localAim = null;
     }
@@ -110,7 +116,7 @@ final class MvpArenaRenderer {
     void resetForBossClear(long now) {
         GameSnapshot before = previous;
         var doors = Map.copyOf(doorMotions);
-        reset();
+        resetActors();
         doorMotions.putAll(doors);
         if (before == null || before.phase() != GameSnapshot.Phase.RUNNING) { return; }
         before.monsters().stream().filter(monster -> monster.kindId().equals(MvpGameRules.CHASER)
@@ -139,6 +145,11 @@ final class MvpArenaRenderer {
 
     // 스냅샷을 받아 개체 움직임과 공격, 문 및 보스 연출을 갱신한다.
     void accept(GameSnapshot next, String self, long now) {
+        accept(next, self, now, MvpRoomTemplate.OPEN);
+    }
+
+    void accept(GameSnapshot next, String self, long now, MvpRoomTemplate template) {
+        paperEffects.accept(next, template, now);
         boolean trackLocalMotion = next.dungeon() != null && next.dungeon().layout() != null;
         for (var player : next.players()) {
             Pose pose = poses.computeIfAbsent(player.playerId(), ignored -> new Pose(now));
@@ -238,6 +249,7 @@ final class MvpArenaRenderer {
         else if (sprites.doorArt() != null) { roomArt.paintFloor(g, template); }
         else { roomArt.paintBackground(g, template); }
         sprites.pitArt().paint(g, template);
+        sprites.paperArt().paint(g, paperEffects.active(now), now, true);
         if (dungeon != null) {
             if (sprites.doorArt() != null) { sprites.doorArt().paintWalls(g, room); }
             paintBlocks(g, dungeon.currentRoom().template(), roomArt);
@@ -320,6 +332,7 @@ final class MvpArenaRenderer {
             }
             g.setComposite(AlphaComposite.SrcOver);
         }
+        sprites.paperArt().paint(g, paperEffects.active(now), now, false);
         MvpRoomArt.paintFences(g, template.fences());
         // 두 캐릭터가 붙어도 이름이 그림이나 상대 이름 뒤에 가려지지 않게 마지막에 표시한다.
         java.awt.Rectangle previousName = null;

@@ -6,6 +6,7 @@
 - [VS Code 보스](VSCODE_BOSS.md): 오류탄·내려찍기·휘두르기의 공격 규칙, 이미지 연결과 보스 단독 연습.
 - [클로드 보스](CLAUDE_BOSS.md): 쪽지·외눈 광선·내려찍기, 체력 절반 변신과 2페이즈 연습.
 - [최신 에셋의 B 화면 연결](ASSET_INTEGRATION.md): 이동 중 공격 합성, 종이 탄환 회전, 흰 닭·상찌 이미지와 검사.
+- [전투 이펙트](../FinalGame/artwork/sprites/pixel-grid-v2/paper-effects-v1/README.md): 발사·명중·벽 충돌·낙하와 일반 몬스터 처치 시트, 게임 연결.
 - [상상부기 코스튬 확장](COSTUME_EXPANSION.md)에서 계정 상점의 현재 동작과 이미지 분리 순서를 확인합니다.
 - [여러 방 스테이지 개발 계획](DUNGEON_PLAN.md): 1스테이지 6~7개·2스테이지 8~9개 방, 문 이동·재방문·미니맵·특수 방과 A/B 작업.
 - [고정 일반방과 보스방](FIXED_ROOMS_IMPLEMENTATION.md): 고정 지도 모드의 일반방 3개·보스방 1개, 문·재방문·미니맵과 검사.
