@@ -15,9 +15,10 @@ def main():
     distribution = Path(sys.argv[1]).resolve()
     project = Path(__file__).resolve().parents[1]
     metadata = json.loads((distribution / "build-info.json").read_text(encoding="utf-8-sig"))
-    assert {source["name"] for source in metadata["sources"]} == {p.name for p in (project / "src").glob("*.java")}
+    sources = {path.name: path for path in (project / "src/main/java").rglob("*.java")}
+    assert {source["name"] for source in metadata["sources"]} == set(sources)
     for source in metadata["sources"]:
-        assert digest(project / "src" / source["name"]).upper() == source["sha256"].upper(), source["name"]
+        assert digest(sources[source["name"]]).upper() == source["sha256"].upper(), source["name"]
     archives = []
     names = ("GameServer", "GameClient") if metadata["jarSha256"] else ("GameClient",)
     for name in names:

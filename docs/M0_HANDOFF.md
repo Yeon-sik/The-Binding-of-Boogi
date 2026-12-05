@@ -53,10 +53,10 @@ A는 경기 시작 후에도 입력을 B 모듈에 전달하고 이벤트·스�
 
 먼저 읽을 기존 파일:
 
-- [GameModule](../FinalGame/src/GameModule.java), [MatchPlan](../FinalGame/src/MatchPlan.java), [StubGameModule](../FinalGame/src/StubGameModule.java): 게임 호출과 경기 구성.
-- [LobbySnapshot](../FinalGame/src/LobbySnapshot.java), [VerifiedSnapshot](../FinalGame/src/VerifiedSnapshot.java): A가 생성·전달할 상태.
-- [GameScreen](../FinalGame/src/GameScreen.java), [GameInputSink](../FinalGame/src/GameInputSink.java): 클라이언트 A/B 연결.
-- [GameServer](../FinalGame/src/GameServer.java), [ServerReceiver](../FinalGame/src/ServerReceiver.java), [GameLoop](../FinalGame/src/GameLoop.java), [GameClientPanel](../FinalGame/src/GameClientPanel.java): 실제 연결 지점. 공통 계약 검사가 준비된 뒤 연결한다.
+- [GameModule](../FinalGame/src/main/java/game/api/GameModule.java), [MatchPlan](../FinalGame/src/main/java/game/api/MatchPlan.java), [StubGameModule](../FinalGame/src/test/java/support/StubGameModule.java): 게임 호출과 경기 구성.
+- [LobbySnapshot](../FinalGame/src/main/java/game/api/LobbySnapshot.java), [VerifiedSnapshot](../FinalGame/src/main/java/game/api/VerifiedSnapshot.java): A가 생성·전달할 상태.
+- [GameScreen](../FinalGame/src/main/java/game/api/GameScreen.java), [GameInputSink](../FinalGame/src/main/java/game/api/GameInputSink.java): 클라이언트 A/B 연결.
+- [GameServer](../FinalGame/src/main/java/server/runtime/GameServer.java), [ServerReceiver](../FinalGame/src/main/java/server/runtime/ServerReceiver.java), [GameLoop](../FinalGame/src/main/java/server/runtime/GameLoop.java), [GameClientPanel](../FinalGame/src/main/java/game/legacy/GameClientPanel.java): 실제 연결 지점. 공통 계약 검사가 준비된 뒤 연결한다.
 
 다음 이름은 **A가 새로 만들 파일의 제안이며 M0에는 아직 없다.**
 
@@ -76,9 +76,9 @@ A는 경기 시작 후에도 입력을 B 모듈에 전달하고 이벤트·스�
 
 먼저 읽을 기존 파일:
 
-- [GameModule](../FinalGame/src/GameModule.java), [MatchPlan](../FinalGame/src/MatchPlan.java), [GameInput](../FinalGame/src/GameInput.java), [GameDomainEvent](../FinalGame/src/GameDomainEvent.java), [GameSnapshot](../FinalGame/src/GameSnapshot.java): 구현·반환 계약.
-- [GameModuleDriver](../FinalGame/test/GameModuleDriver.java), [M0AcceptanceTest](../FinalGame/test/M0AcceptanceTest.java): 준비·입력·틱·취소 실행 예제와 계약 검사.
-- [GameWorld](../FinalGame/src/GameWorld.java), [MovementInput](../FinalGame/src/MovementInput.java), [ArenaRenderer](../FinalGame/src/ArenaRenderer.java): v5 참고 코드. 원본은 동결하고 필요한 부분을 B의 새 파일로 옮긴다.
+- [GameModule](../FinalGame/src/main/java/game/api/GameModule.java), [MatchPlan](../FinalGame/src/main/java/game/api/MatchPlan.java), [GameInput](../FinalGame/src/main/java/game/api/GameInput.java), [GameDomainEvent](../FinalGame/src/main/java/game/api/GameDomainEvent.java), [GameSnapshot](../FinalGame/src/main/java/game/api/GameSnapshot.java): 구현·반환 계약.
+- [GameModuleDriver](../FinalGame/src/test/java/support/GameModuleDriver.java), [M0AcceptanceTest](../FinalGame/src/test/java/contract/M0AcceptanceTest.java): 준비·입력·틱·취소 실행 예제와 계약 검사.
+- [GameWorld](../FinalGame/src/main/java/game/legacy/GameWorld.java), [MovementInput](../FinalGame/src/main/java/game/legacy/MovementInput.java), [ArenaRenderer](../FinalGame/src/main/java/game/legacy/ArenaRenderer.java): v5 참고 코드. 원본은 동결하고 필요한 부분을 B의 새 파일로 옮긴다.
 
 다음 이름은 **B가 새로 만들 파일의 제안이며 M0에는 아직 없다.**
 
@@ -113,7 +113,7 @@ M0 스텁은 공격 한 번으로 처치한다. B의 검사는 실제 피해량�
 .\FinalGame\test\run-mvp-game.ps1
 ```
 
-두 번째 명령은 `src/Mvp*.java`·`test/Mvp*.java`와 공통 코드만 컴파일하고 `Mvp*Test`의 `main`을 모두 실행한다. M0에는 B 구현 파일이 없어 공통 코드 컴파일만 통과한다. 이를 실제 게임 검사 통과로 기록하지 않는다.
+두 번째 명령은 공통 계약, 협동 게임 소스·테스트, 로컬 연습 코드를 컴파일하고 `Mvp*Test`의 `main`을 모두 실행한다. 최초 M0 시점에는 공통 코드만 컴파일했다.
 
 현재 B 실행기에는 단일 검사 선택 옵션이 없다. 한 검사만 반복할 때는 Eclipse에서 해당 클래스의 `main`을 실행할 수 있다. 다만 IDE 실행에는 `jdeps` 검사가 포함되지 않으므로 공유 전에는 B 실행기를 다시 실행한다.
 

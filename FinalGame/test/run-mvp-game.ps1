@@ -8,10 +8,15 @@ $classes = Join-Path $testBuild 'classes'
 New-Item -ItemType Directory -Path $classes -ErrorAction Stop | Out-Null
 # B 전용 검사. 공통 계약·검사 도구와 B의 Mvp* 파일만 컴파일한다.
 # B 코드가 v5 클래스(GameRules, GameWorld 등)나 A의 파일을 참조하면 여기서 컴파일 오류가 난다.
-$bSources = @(Get-ChildItem -LiteralPath (Join-Path $projectRoot 'src') -Filter 'Mvp*.java' | ForEach-Object FullName) # B의 게임·화면 소스다.
-$bSources += @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Mvp*.java' | ForEach-Object FullName) # B의 검사·보조 소스다.
-$bTests = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'Mvp*Test.java' | ForEach-Object BaseName) # main을 실행할 검사 클래스다.
-$sources = @(Get-ContractSources -ProjectRoot $projectRoot) + $bSources
+$coopRoot = Join-Path $projectRoot 'src/main/java/game/coop'
+$coopTests = Join-Path $projectRoot 'src/test/java/coop'
+$bSources = @(Get-ChildItem -LiteralPath $coopRoot -Filter '*.java' -File -Recurse)
+$testFiles = @(Get-ChildItem -LiteralPath $coopTests -Filter '*.java' -File -Recurse)
+$bTests = @($testFiles | Where-Object Name -like 'Mvp*Test.java' | Sort-Object Name | ForEach-Object BaseName)
+$sources = @(Get-ContractSources -ProjectRoot $projectRoot) + @(
+    $bSources + $testFiles | ForEach-Object FullName
+    Get-GameJavaSources -ProjectRoot $projectRoot -SourceSet preview | ForEach-Object FullName
+)
 & (Join-Path $testJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'B game compilation failed. B files may use only shared contract types and Mvp* files.' }
 # java.net·javax.net은 java.base에 포함되므로 모듈 제한과 별도로 B의 모든 클래스(내부 클래스 포함)를 검사한다.
@@ -25,7 +30,7 @@ if ($bClasses.Count -gt 0) {
     }
 }
 if ($bTests.Count -eq 0) {
-    Write-Output 'No B tests yet (FinalGame/test/Mvp*Test.java). Compiled the shared contract and any src/Mvp*.java only.'
+    Write-Output 'No B tests yet (FinalGame/src/test/java/coop). Compiled the shared contract and cooperative game sources only.'
 }
 foreach ($test in $bTests) {
     # 서버 게임 모듈 검사는 java.base만으로 실행해 Swing·SQL 의존을 막는다. 화면 검사(*ScreenTest)만 headless Swing을 허용한다.

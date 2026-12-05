@@ -4,6 +4,8 @@
 FinalGame/*
 !FinalGame/sqlite-jdbc.properties
 !FinalGame/src/
-!FinalGame/src/*.java
+!FinalGame/src/main/
+!FinalGame/src/main/java/
+!FinalGame/src/main/java/**
 !deploy/
 !deploy/start-server.sh

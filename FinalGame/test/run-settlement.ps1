@@ -5,7 +5,11 @@ $projectRoot = Split-Path $PSScriptRoot
 $testJdk = Resolve-GameJdk -JdkHome $JdkHome
 $testBuild = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'settlement-test'
 $classes = Join-Path $testBuild 'classes'
-$checks = @('SettlementTest.java', 'ProtocolTestSupport.java' | ForEach-Object { Join-Path $PSScriptRoot $_ })
+$checks = @(
+    (Join-Path $projectRoot 'src/test/java/accounts/SettlementTest.java'),
+    (Join-Path $projectRoot 'src/test/java/support/ProtocolTestSupport.java'),
+    (Join-Path $projectRoot 'src/test/java/support/StubGameModule.java')
+)
 Invoke-GameCompile -JdkHome $testJdk -ProjectRoot $projectRoot -OutputPath $classes -ExtraSources $checks
 $serverClassPath = Get-GameServerClassPath -ProjectRoot $projectRoot -ClassesPath $classes
 & (Join-Path $testJdk 'bin/java.exe') '-Djava.awt.headless=true' '-cp' $serverClassPath 'SettlementTest' $testBuild

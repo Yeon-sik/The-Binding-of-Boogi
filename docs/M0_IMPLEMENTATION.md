@@ -1,6 +1,6 @@
 # M0 공통 기준점
 
-M0는 A와 B가 상대의 실제 구현 없이 실행·검사할 수 있는 최소 계약이다. Java 21의 인터페이스·record·sealed 타입만 사용하며 현재 `FinalGame/src`의 단일 소스 폴더와 빌드 경로를 유지한다.
+M0는 A와 B가 상대의 실제 구현 없이 실행·검사할 수 있는 최소 계약이다. Java 21의 인터페이스·record·sealed 타입만 사용하며 공통 타입은 `FinalGame/src/main/java/game/api`에 모여 있다.
 
 공통 기준 커밋 확인과 담당별 첫 작업, 인증·방·게임의 독립 검사 방법은 [M0_HANDOFF.md](M0_HANDOFF.md)에 정리한다.
 
@@ -10,25 +10,25 @@ M0는 A와 B가 상대의 실제 구현 없이 실행·검사할 수 있는 최�
 
 | 파일 (`FinalGame/` 기준) | 소유자 | 책임 |
 |---|---|---|
-| `src/GameModule.java` | A/B 공동 | 다섯 호출, 행위자·거절·취소 타입, 모듈 인스턴스 규칙 |
-| `src/MatchPlan.java` | A/B 공동 타입, 값은 B가 제공 | 규칙 버전·스테이지 정의 ID 순서. A가 `setup(...)`으로 `MatchSetup` 생성 |
-| `src/MatchSetup.java`, `GameInput.java`, `StepResult.java` | A/B 공동 | 시작 설정·게임 입력·결과 |
-| `src/GameSnapshot.java`, `GameDomainEvent.java` | A/B 공동 | 화면 사본·타입별 확정 이벤트 |
-| `src/ContractIds.java` | A/B 공동 | 공통 record가 생성 시 쓰는 ID·사유 형식 검사 |
-| `src/VerifiedSnapshot.java`, `LobbySnapshot.java` | A/B 공동, A가 생성 | 검증 후 전달할 봉투·대기방 사본 |
-| `src/GameScreen.java` | A/B 공동, B가 구현·A가 호출 | 클라이언트 A → B: 자기 playerId·대기방·검증된 스냅샷 전달 |
-| `src/GameInputSink.java` | A/B 공동, A가 구현·B가 호출 | 클라이언트 B → A: 이동·공격 입력 송신 |
-| `src/StubGameModule.java` | A의 검사 대역 | 게임 완료를 기다리지 않고 방 흐름 검사. `StubGameModule.PLAN` 제공 |
-| `test/GameModuleDriver.java` | A/B 공동 검사 도구 | 준비·입력 순서·틱·취소를 직접 제어. 거절 사유는 `lastRejections()` |
-| `test/GameModuleChecker.java` | A/B 공동 검사 도구 | 드라이버가 모듈 결과마다 호출하는 계약 검사(3절) |
-| `test/M0AcceptanceTest.java`, `run-m0.ps1` | A/B 공동 | M0 계약 회귀 검사·실행 예제 |
+| `src/main/java/game/api/GameModule.java` | A/B 공동 | 다섯 호출, 행위자·거절·취소 타입, 모듈 인스턴스 규칙 |
+| `src/main/java/game/api/MatchPlan.java` | A/B 공동 타입, 값은 B가 제공 | 규칙 버전·스테이지 정의 ID 순서. A가 `setup(...)`으로 `MatchSetup` 생성 |
+| `src/main/java/game/api/MatchSetup.java`, `GameInput.java`, `StepResult.java` | A/B 공동 | 시작 설정·게임 입력·결과 |
+| `src/main/java/game/api/GameSnapshot.java`, `GameDomainEvent.java` | A/B 공동 | 화면 사본·타입별 확정 이벤트 |
+| `src/main/java/game/api/ContractIds.java` | A/B 공동 | 공통 record가 생성 시 쓰는 ID·사유 형식 검사 |
+| `src/main/java/game/api/VerifiedSnapshot.java`, `LobbySnapshot.java` | A/B 공동, A가 생성 | 검증 후 전달할 봉투·대기방 사본 |
+| `src/main/java/game/api/GameScreen.java` | A/B 공동, B가 구현·A가 호출 | 클라이언트 A → B: 자기 playerId·대기방·검증된 스냅샷 전달 |
+| `src/main/java/game/api/GameInputSink.java` | A/B 공동, A가 구현·B가 호출 | 클라이언트 B → A: 이동·공격 입력 송신 |
+| `src/test/java/support/StubGameModule.java` | A의 검사 대역 | 게임 완료를 기다리지 않고 방 흐름 검사. `StubGameModule.PLAN` 제공 |
+| `src/test/java/support/GameModuleDriver.java` | A/B 공동 검사 도구 | 준비·입력 순서·틱·취소를 직접 제어. 거절 사유는 `lastRejections()` |
+| `src/test/java/support/GameModuleChecker.java` | A/B 공동 검사 도구 | 드라이버가 모듈 결과마다 호출하는 계약 검사(3절) |
+| `src/test/java/contract/M0AcceptanceTest.java`, `run-m0.ps1` | A/B 공동 | M0 계약 회귀 검사·실행 예제 |
 | `test/run-mvp-game.ps1`, `test-mvp-game-script.ps1`, `build-common.ps1`의 `Get-ContractSources` | A/B 공동 | B 검사 진입점·네트워크 의존 회귀 검사·공통 소스 목록 |
 | 후속 A 방 실행부 | A | 인증·정원·방·요청 검증·큐·스레드·전송·예외 격리 |
 | 후속 B 게임 구현 | B | 자기 상태 타입·규칙·스테이지·`MatchPlan` 값·`GameScreen` 구현 |
 
 ### M1 동안의 기존 v5 파일
 
-모든 클래스가 `FinalGame/src`의 기본 패키지 하나에 있고, 모든 검사·Docker·패키징이 `src/*.java` 전체를 `-Werror`로 함께 컴파일한다. 한쪽이 공유 파일의 시그니처를 바꾸면 다른 쪽 빌드가 바로 깨지므로 다음을 지킨다.
+클래스는 기본 패키지에 속한다. Docker와 패키징은 `src/main/java` 아래의 모든 Java 파일을 `-Werror`로 함께 컴파일한다. 한쪽이 공유 파일의 시그니처를 바꾸면 다른 쪽 빌드가 바로 깨지므로 다음을 지킨다.
 
 | 파일 | M1 동안 | 규칙 |
 |---|---|---|
@@ -40,7 +40,7 @@ M0는 A와 B가 상대의 실제 구현 없이 실행·검사할 수 있는 최�
 
 - 동결 파일이나 상대 소유 파일의 수정이 꼭 필요하면 상대에게 먼저 알리고 그 변경만 담은 별도 PR로 올린다.
 - 새 클래스 이름 충돌을 막기 위해 B가 새로 만드는 클래스·검사 파일은 `Mvp` 접두사로 시작하고(예: `MvpGameModule`, `MvpGameScreen`), A는 이 접두사를 쓰지 않는다. 공통 타입은 위 표의 A/B 공동 파일뿐이다.
-- B의 서버 게임 코드는 공통 타입과 B 파일만 참조한다. `GameProtocol`·`GameRules`의 상수(화면 720×420, 캐릭터 28px, 틱 50ms 등)는 B의 규칙 설정으로 옮긴다. B의 검사는 `test/run-mvp-game.ps1`로 실행한다. 이 스크립트는 공통 파일과 `src/Mvp*.java`·`test/Mvp*.java`만 컴파일하므로 B 코드가 v5·A 파일을 참조하면 컴파일 오류가 난다. `test/Mvp*Test`는 `java.base`만으로 실행해 Swing·SQL 의존을 막고, 화면 검사 `test/Mvp*ScreenTest`만 headless Swing으로 실행한다. `java.base`에도 소켓 API가 있으므로 네트워크 의존은 JDK의 `jdeps`로 B 클래스(내부 클래스 포함)의 `java.net`·`javax.net` 참조를 별도 검사한다. 실행하지 않은 메서드의 참조도 거절한다.
+- B의 서버 게임 코드는 공통 타입과 B 파일만 참조한다. `GameProtocol`·`GameRules`의 상수(화면 720×420, 캐릭터 28px, 틱 50ms 등)는 B의 규칙 설정으로 옮긴다. B의 검사는 `test/run-mvp-game.ps1`로 실행한다. 이 스크립트는 공통 파일, `src/main/java/game/coop`, `src/test/java/coop`, `src/preview/java`의 Java 소스만 컴파일하므로 B 코드가 v5·A 파일을 참조하면 컴파일 오류가 난다. `Mvp*Test`는 `java.base`만으로 실행해 Swing·SQL 의존을 막고, 화면 검사 `Mvp*ScreenTest`만 headless Swing으로 실행한다. `java.base`에도 소켓 API가 있으므로 네트워크 의존은 JDK의 `jdeps`로 B 클래스(내부 클래스 포함)의 `java.net`·`javax.net` 참조를 별도 검사한다. 실행하지 않은 메서드의 참조도 거절한다.
 - 공통 파일 목록은 `build-common.ps1`의 `Get-ContractSources` 한 곳에 있으며 `run-m0.ps1`과 `run-mvp-game.ps1`이 함께 쓴다. 공통 파일이 바뀔 때만 수정한다. PR 전에는 `run-m0.ps1`과 `run-security.ps1`을, B는 `run-mvp-game.ps1`도 실행한다.
 
 ```mermaid
@@ -124,10 +124,10 @@ var finalView = driver.snapshot().orElseThrow();
 
 ### B 시작 순서
 
-1. `src/MvpGameModule.java`에 `GameModule<자신의 상태 타입>`을 구현하고 `public static final MatchPlan PLAN`을 둔다. 상태 타입(예: `MvpState`)은 스냅샷과 별개로 소수 좌표·발사 간격·유지 입력 등을 담는다. `StubGameModule`은 단순화를 위해 스냅샷을 상태로 쓰지만 실제 구현의 본보기는 아니다.
-2. `test/MvpGameModuleTest.java`에 `main`을 두고 `new GameModuleDriver<>(new MvpGameModule(), MvpGameModule.PLAN.setup(...))`으로 클리어·실패·취소 시나리오를 실행한다. `M0AcceptanceTest`의 `twoStages`·`cancellation`이 그대로 출발점이다.
+1. `src/main/java/game/coop/combat/MvpGameModule.java`에 `GameModule<자신의 상태 타입>`을 구현하고 `public static final MatchPlan PLAN`을 둔다. 상태 타입(예: `MvpState`)은 스냅샷과 별개로 소수 좌표·발사 간격·유지 입력 등을 담는다. `StubGameModule`은 단순화를 위해 스냅샷을 상태로 쓰지만 실제 구현의 본보기는 아니다.
+2. `src/test/java/coop/rules/MvpGameModuleTest.java`에 `main`을 두고 `new GameModuleDriver<>(new MvpGameModule(), MvpGameModule.PLAN.setup(...))`으로 클리어·실패·취소 시나리오를 실행한다. `M0AcceptanceTest`의 `twoStages`·`cancellation`이 그대로 출발점이다.
 3. `.\FinalGame\test\run-mvp-game.ps1`을 실행한다. 계약 위반은 `ContractViolation` 메시지로, v5 파일 참조는 컴파일 오류로 나타난다.
-4. 화면은 `src/MvpGameScreen.java`에 `GameScreen`을 구현하고, 가짜 `GameInputSink`와 직접 만든 `VerifiedSnapshot`·`LobbySnapshot`으로 `test/MvpGameScreenTest.java`에서 검사한다.
+4. 화면은 `src/main/java/game/coop/view/MvpGameScreen.java`에 `GameScreen`을 구현하고, 가짜 `GameInputSink`와 직접 만든 `VerifiedSnapshot`·`LobbySnapshot`으로 `src/test/java/coop/screen/MvpGameScreenTest.java`에서 검사한다.
 
 ## 4. 검증 기록
 

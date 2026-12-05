@@ -6,9 +6,9 @@
 
 | 파일 | 역할 |
 |---|---|
-| `FinalGame/src/MvpGameModule.java` | `GameModule<MvpGameModule.State>` 구현, 공개 구성 `PLAN`, 경기별 내부 상태 |
-| `FinalGame/src/MvpGameRules.java` | 이동·공격·피격 설정, 두 스테이지의 몬스터 위치와 속도 |
-| `FinalGame/test/MvpGameModuleTest.java` | 실제 전투를 수행하는 B 전용 자동 검사 |
+| `FinalGame/src/main/java/game/coop/combat/MvpGameModule.java` | `GameModule<MvpGameModule.State>` 구현, 공개 구성 `PLAN`, 경기별 내부 상태 |
+| `FinalGame/src/main/java/game/coop/combat/MvpGameRules.java` | 이동·공격·피격 설정, 두 스테이지의 몬스터 위치와 속도 |
+| `FinalGame/src/test/java/coop/rules/MvpGameModuleTest.java` | 실제 전투를 수행하는 B 전용 자동 검사 |
 
 서버 구성 지점에서 모듈과 `MvpGameModule.PLAN`을 함께 전달한다. 같은 모듈 인스턴스를 여러 방에서 공유할 수 있으며, 경기마다 `start`가 독립적인 상태를 만든다. 공개 스냅샷은 내부 상태와 별개인 읽기 전용 사본이다.
 

@@ -23,12 +23,12 @@
 
 | 파일 | 책임 |
 |---|---|
-| `src/MvpGameScreen.java` | 공통 `GameScreen` 구현, WASD·방향키 바인딩, 상태·체력·결과 표시 |
-| `src/MvpGamePresentation.java` | 표시 좌표 보간. 전투 판정이나 입력에 사용하지 않음 |
-| `src/MvpArenaRenderer.java` | 상상부기·몬스터·총알·전환·결과 그리기, 표시용 방향·모션 |
-| `src/MvpSprites.java` | 저장소의 이미지와 Galmuri 폰트 로딩. 에셋이 없으면 기본 도형·폰트로 표시 |
-| `test/MvpLocalPreview.java` | 테스트 드라이버와 화면의 연결, 플레이어 선택·재시작·로컬 50ms 틱 |
-| `test/MvpGameScreenTest.java` | 가짜 sink·샘플 상태·실제 모듈로 입력 및 화면 검사 |
+| `src/main/java/game/coop/view/MvpGameScreen.java` | 공통 `GameScreen` 구현, WASD·방향키 바인딩, 상태·체력·결과 표시 |
+| `src/main/java/game/coop/view/MvpGamePresentation.java` | 표시 좌표 보간. 전투 판정이나 입력에 사용하지 않음 |
+| `src/main/java/game/coop/view/MvpArenaRenderer.java` | 상상부기·몬스터·총알·전환·결과 그리기, 표시용 방향·모션 |
+| `src/main/java/game/coop/view/MvpSprites.java` | 저장소의 이미지와 Galmuri 폰트 로딩. 에셋이 없으면 기본 도형·폰트로 표시 |
+| `src/preview/java/MvpLocalPreview.java` | 테스트 드라이버와 화면의 연결, 플레이어 선택·재시작·로컬 50ms 틱 |
+| `src/test/java/coop/screen/MvpGameScreenTest.java` | 가짜 sink·샘플 상태·실제 모듈로 입력 및 화면 검사 |
 
 A는 EDT에서 다음 순서로 호출한다.
 

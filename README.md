@@ -23,26 +23,23 @@ Java 21·Swing 기반의 네트워크 협동 게임이다. 기본 v8 클라이�
 
 ## 소스 구조
 
-| 위치·구성 | 역할 |
+아래 경로는 `FinalGame/` 기준입니다.
+
+| 위치 | 역할 |
 |---|---|
-| `FinalGame/src/GameServer`, `ServerReceiver`, `GameLoop` | 연결·요청 검증·서버 갱신 |
-| `GameWorld`, `GameRules`, `WorldSnapshot` | 전투 규칙·승패·공유 상태 |
-| `EventLedger`, `LedgerEntry`, `LedgerReplica`, `GameSession` | 이벤트 기록·복제 검증 |
-| `GameClient`, `ClientReceiver`, `GameClientPanel` | 접속·입력·채팅·Swing 화면 |
-| `RoomClientPanel`, `RoomClientSession` | 인증·방 목록·생성·대기실과 요청·수신 상태 |
-| `RoomService`, `RoomRuntime`, `RoomCodec` | 인증 세션, 방 생성·정리, 방 실행 순서와 v7·v8 전송 |
-| `ArenaRenderer` | v5의 캐릭터·적·총알·아이템 표현. 새 화면 디자인의 참고 코드 |
-| `BoogiSprites`, `PlayerAnimation`, `PlayerSpriteRenderer` | 상상부기 공통 후드·걷기/공격 합성·독립 재생 주기 |
-| `MovementInput`, `WorldPresentation` | 짧은 이동 입력 보관·화면 좌표 보간 |
-| `ConnectionSettings`, `NetworkSecurity`, `IdentityStorage`, `BoundedLineReader`, `RateLimiter` | 중앙 설정·영속 TLS identity·입력 제한 |
-| `FinalGame/test/` | 현재 기능의 자동 회귀 검사 |
-| `FinalGame/run.ps1`, `package.ps1` | 소스 실행·Windows 배포 생성 |
+| [`src/main/java/client/`](FinalGame/src/main/java/client/) | 클라이언트 접속, 로비·설정 화면, 오디오 |
+| [`src/main/java/server/`](FinalGame/src/main/java/server/) | 서버 실행·틱, 방 관리, 인증, SQLite 저장 |
+| [`src/main/java/network/`](FinalGame/src/main/java/network/) | TLS·전송 설정, 메시지 코덱, 경기 원장 |
+| [`src/main/java/game/api/`](FinalGame/src/main/java/game/api/) · [`account/`](FinalGame/src/main/java/account/) | 게임 입력·스냅샷과 계정·도감의 공유 타입 |
+| [`src/main/java/game/coop/`](FinalGame/src/main/java/game/coop/) | 협동 던전의 전투, 방 배치, 아이템, 화면 |
+| [`src/main/java/game/legacy/`](FinalGame/src/main/java/game/legacy/) | v5 전투·렌더링과 3웨이브 모드 |
+| [`src/test/java/`](FinalGame/src/test/java/) · [`test/`](FinalGame/test/) | 기능별 테스트 소스와 테스트 실행 스크립트 |
+| [`src/launcher/java/`](FinalGame/src/launcher/java/) · [`src/preview/java/`](FinalGame/src/preview/java/) | 개발용 업데이트 런처와 서버 없는 던전 연습 |
+| [`assets/`](FinalGame/assets/) · [`artwork/`](FinalGame/artwork/) | 게임에 배포하는 리소스와 그림 제작 원본·도구·미리보기 |
 
-현행 v5 화면은 `ArenaRenderer`와 `GameClientPanel`에 있다. M1부터 새 게임 화면은 `GameScreen` 구현으로 만들고, 병렬 작업 동안 v5 게임·화면 파일은 동결한다([파일 소유와 동결 규칙](docs/M0_IMPLEMENTATION.md)). 모든 Java 소스는 `FinalGame/src/`에 있다.
+역할별 Java 폴더를 재귀적으로 컴파일합니다. 기존 실행 명령과 배포 런처에서 쓰는 클래스 이름은 유지합니다. 그림을 다시 내보내는 절차는 [에셋 제작 안내](FinalGame/artwork/README.md)에 있습니다.
 
-서버와 클라이언트의 전송 규칙은 [공통 계약](docs/CONTRACT.md), 스테이지와 몬스터 구성은 [던전 개발 계획](docs/DUNGEON_PLAN.md)에 정리했다.
-
-A/B는 [M0 확정·작업 시작·기능별 모듈 검사 안내](docs/M0_HANDOFF.md)에서 공통 기준 커밋, 담당별 첫 작업, 현재 실행 가능한 검사와 추가할 검사를 확인한다.
+서버와 클라이언트의 전송 규칙은 [공통 계약](docs/CONTRACT.md), 스테이지와 몬스터 구성은 [던전 개발 계획](docs/DUNGEON_PLAN.md)에 정리했습니다. 공통 계약의 검사 예제와 A/B 개발 흐름은 [M0 작업 인계](docs/M0_HANDOFF.md)에서 볼 수 있습니다.
 
 ## 실행과 검사
 

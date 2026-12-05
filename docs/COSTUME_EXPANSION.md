@@ -3,8 +3,8 @@
 ## 현재 구현
 
 - 메인 메뉴의 **치장**을 열면 상상부기의 앞·뒷면을 로비와 같은 크기로 함께 볼 수 있습니다. ↑·↓로 줄을 선택하고 ←·→로 옵션을 순환합니다. 기본색·민트색·노란색 상의와 기본·초록 등딱지는 무료입니다. 본인이 몬스터를 25마리 처치하면 검정 등딱지를 해금하고, 최종 클리어 1회로 황금 왕관을 해금합니다. 적용한 조합은 계정에 저장되며 메인 로비와 방 대기실에 표시됩니다. [정산과 저장](ACCOUNT_SETTLEMENT.md)
-- 로그인할 때 내 착용 정보를 읽고, 시작할 때 준비한 앞·뒷면 이미지로 메뉴와 치장 미리보기를 그립니다. 방에 입장하면 두 플레이어의 착용 정보를 공유합니다. 클라이언트는 해당 조합의 대기·걷기 20장과 공격 80장을 백그라운드에서 준비하고, 다시 착용하거나 방을 바꿔도 캐시를 재사용합니다. [프레임 캐시](../FinalGame/src/MvpSprites.java)
-- 왕관은 방향별 머리 부착점과 걷기의 0~1픽셀 상하 이동을 따릅니다. 후드티는 합성 전에 천 부분만 칠해 얼굴·손·등껍질과 공격 팔의 겹침 순서를 보존합니다. [왕관 렌더링](../FinalGame/src/MvpArenaRenderer.java) · [몸과 팔 합성](../FinalGame/src/MvpBoogiSprites.java)
+- 로그인할 때 내 착용 정보를 읽고, 시작할 때 준비한 앞·뒷면 이미지로 메뉴와 치장 미리보기를 그립니다. 방에 입장하면 두 플레이어의 착용 정보를 공유합니다. 클라이언트는 해당 조합의 대기·걷기 20장과 공격 80장을 백그라운드에서 준비하고, 다시 착용하거나 방을 바꿔도 캐시를 재사용합니다. [프레임 캐시](../FinalGame/src/main/java/game/coop/view/MvpSprites.java)
+- 왕관은 방향별 머리 부착점과 걷기의 0~1픽셀 상하 이동을 따릅니다. 후드티는 합성 전에 천 부분만 칠해 얼굴·손·등껍질과 공격 팔의 겹침 순서를 보존합니다. [왕관 렌더링](../FinalGame/src/main/java/game/coop/view/MvpArenaRenderer.java) · [몸과 팔 합성](../FinalGame/src/main/java/game/coop/view/MvpBoogiSprites.java)
 
 - 메인 메뉴에서 **설정 → 업적**을 열어 스테이지 진입, 개인·팀 몬스터 처치, 팀 방 이동, 최종 클리어 진행도를 확인합니다. 방을 다시 방문하는 이동도 포함됩니다. 각 보상의 **미리보기**는 착용 상태를 변경하지 않습니다. 기준을 채우면 같은 줄에서 보상을 해금하고 착용하거나 해제할 수 있습니다. [업적 집계](ACCOUNT_SETTLEMENT.md)
 
@@ -21,9 +21,9 @@
 ## 다음 에셋을 만들 때
 
 - **색상 추가**. 천 마스크의 행은 정면·왼쪽·오른쪽·뒤 순서입니다. 각 행의 64×64 칸은 대기 1장, 걷기 4장, 공격용 몸통 1장, 공격 팔 4장입니다. 같은 옷의 새 색상은 이 마스크와 기존 명암을 재사용합니다. 등딱지 마스크는 같은 좌표계에서 보호해야 할 얼굴·상의 픽셀을 제외합니다. [천 마스크](../FinalGame/assets/sprites/pixel-grid-v2/costumes/hoodie-mask.png) · [등딱지 마스크](../FinalGame/assets/sprites/pixel-grid-v2/costumes/shell-mask.png)
-- **형태 변경**. 후드를 벗기거나 더 작은 등껍질로 바꿀 때는 가려졌던 머리와 등을 먼저 그립니다. 신발은 걷기 자세별 발 윤곽에 맞춥니다. [기존 부위별 원본](../FinalGame/assets/sprites/pixel-grid-v2/attack-v1/README.md)
+- **형태 변경**. 후드를 벗기거나 더 작은 등껍질로 바꿀 때는 가려졌던 머리와 등을 먼저 그립니다. 신발은 걷기 자세별 발 윤곽에 맞춥니다. [기존 부위별 원본](../FinalGame/artwork/sprites/pixel-grid-v2/attack-v1/README.md)
 
 ## 검증
 
 - 로컬 TLS·SQLite로 신규 계정의 무료 색상 적용, 미리보기, 착용 상태 저장과 왕관 해금 조건을 확인합니다. [정산 테스트](../FinalGame/test/run-settlement.ps1)
-- 두 클라이언트가 준비 전에 같은 착용 정보를 받고 이동·공격하는지 검사합니다. 화면 테스트는 양쪽 시점의 머리 부착 위치와 몸 프레임을 픽셀로 비교하고, 플레이 중 합성 횟수가 증가하면 실패합니다. [로비 테스트](../FinalGame/test/RoomClientAcceptanceTest.java) · [화면 테스트](../FinalGame/test/MvpAssetsScreenTest.java)
+- 두 클라이언트가 준비 전에 같은 착용 정보를 받고 이동·공격하는지 검사합니다. 화면 테스트는 양쪽 시점의 머리 부착 위치와 몸 프레임을 픽셀로 비교하고, 플레이 중 합성 횟수가 증가하면 실패합니다. [로비 테스트](../FinalGame/src/test/java/rooms/RoomClientAcceptanceTest.java) · [화면 테스트](../FinalGame/src/test/java/coop/screen/MvpAssetsScreenTest.java)

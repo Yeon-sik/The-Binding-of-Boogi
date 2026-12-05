@@ -39,15 +39,15 @@
 
 | 파일 | 변경 내용 |
 |---|---|
-| `src/MvpDungeonMap.java` | 수동으로 정한 방 4개와 양방향 연결, 문 폭 |
-| `src/GameSnapshot.java` | 현재 방, 방문 회차, 방문·클리어 목록의 읽기 전용 스냅샷 |
-| `src/MvpDungeonView.java` | 스냅샷과 고정 지도로 문 개폐와 미니맵을 계산 |
-| `src/MvpGameModule.java` | `fixedRooms()` 모드의 방별 상태, 문 진입, 재방문, VS Code 보스 진행 |
-| `src/MvpGameScreen.java` | `showGame(...)`에서 방 상태를 받고, 방 변경 시 키·보간을 초기화 |
-| `src/MvpArenaRenderer.java` | 잠긴 문·열린 문·미니맵·보스방 표시 |
-| `src/RoomCodec.java`, `src/RoomRuntime.java` | 개체와 방 상태를 같은 프레임으로 전달하고 현재 방문에 해당하는 입력을 반영 |
-| `src/RoomMatchReplica.java` | 방문·클리어 목록과 원장, 직전 스냅샷과 현재 방문 회차를 검증 |
-| `test/GameModuleDriver.java` | B의 사본을 읽는 `snapshot(reader)` 오버로드. 기존 검사 API 유지 |
+| `src/main/java/game/coop/dungeon/MvpDungeonMap.java` | 수동으로 정한 방 4개와 양방향 연결, 문 폭 |
+| `src/main/java/game/api/GameSnapshot.java` | 현재 방, 방문 회차, 방문·클리어 목록의 읽기 전용 스냅샷 |
+| `src/main/java/game/coop/view/MvpDungeonView.java` | 스냅샷과 고정 지도로 문 개폐와 미니맵을 계산 |
+| `src/main/java/game/coop/combat/MvpGameModule.java` | `fixedRooms()` 모드의 방별 상태, 문 진입, 재방문, VS Code 보스 진행 |
+| `src/main/java/game/coop/view/MvpGameScreen.java` | `showGame(...)`에서 방 상태를 받고, 방 변경 시 키·보간을 초기화 |
+| `src/main/java/game/coop/view/MvpArenaRenderer.java` | 잠긴 문·열린 문·미니맵·보스방 표시 |
+| `src/main/java/network/protocol/RoomCodec.java`, `src/main/java/server/rooms/RoomRuntime.java` | 개체와 방 상태를 같은 프레임으로 전달하고 현재 방문에 해당하는 입력을 반영 |
+| `src/main/java/network/protocol/RoomMatchReplica.java` | 방문·클리어 목록과 원장, 직전 스냅샷과 현재 방문 회차를 검증 |
+| `src/test/java/support/GameModuleDriver.java` | B의 사본을 읽는 `snapshot(reader)` 오버로드. 기존 검사 API 유지 |
 
 고정 지도 회귀 검사에는 `MvpGameModule.fixedRooms()`와 `DUNGEON_PLAN`(`mvp-fixed-rooms-1`)을 사용한다. 모든 경기 상태는 각 `State`에 보관한다.
 

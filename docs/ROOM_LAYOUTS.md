@@ -14,7 +14,7 @@
 
 ## 배치 파일
 
-[`MvpRoomTemplate.java`](../FinalGame/src/MvpRoomTemplate.java)의 `STONE_COURT` 정의를 편집한다.
+[`MvpRoomTemplate.java`](../FinalGame/src/main/java/game/coop/dungeon/MvpRoomTemplate.java)의 `STONE_COURT` 정의를 편집한다.
 
 ```text
 ...................
@@ -57,4 +57,4 @@
 - `MvpDungeonMap`: 방마다 템플릿 ID를 선택한다. 두 클라이언트는 같은 ID의 설계도를 사용한다.
 - `MvpRoomArt`: 템플릿별 바닥을 캐시하고 외벽과 연결된 석재를 그린다.
 
-타일 원본과 연결 방향은 [던전 타일 안내](../FinalGame/assets/sprites/pixel-grid-v2/dungeon-room-v1/README.md)를 따른다.
+타일 원본과 연결 방향은 [던전 타일 안내](../FinalGame/artwork/sprites/pixel-grid-v2/dungeon-room-v1/README.md)를 따른다.

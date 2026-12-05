@@ -3,6 +3,7 @@ ASSISTANT.md
 lecture/
 .metadata/
 .idea/
+*.iml
 .serena/
 .vscode/
 
