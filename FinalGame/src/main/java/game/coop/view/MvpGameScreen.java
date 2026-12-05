@@ -463,7 +463,7 @@ public final class MvpGameScreen implements GameScreen {
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
         presentation.accept(next.game(), now, dungeon == null ? MvpRoomTemplate.OPEN : dungeon.currentRoom().template());
-        renderer.accept(next.game(), self, now);
+        renderer.accept(next.game(), self, now, dungeon == null ? MvpRoomTemplate.OPEN : dungeon.currentRoom().template());
         ending.accept(next, now, renderer.bossDefeatMillisRemaining(now));
         updateLabels();
         if (!timer.isRunning()) { root.repaint(); }
