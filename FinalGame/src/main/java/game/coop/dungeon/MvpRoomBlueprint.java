@@ -5,7 +5,7 @@ import java.util.List;
 
 /** 한 칸에 한 글자로 바닥, 장애물과 생성 위치를 함께 편집하는 방 설계도다. */
 record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> monsterSpawns,
-        List<Integer> floorTiles) {
+        List<Integer> floorTiles, List<MvpRoomGrid.Tile> fences, List<MvpRoomGrid.Tile> pits) {
     private static final int AREA = MvpRoomGrid.COLUMNS * MvpRoomGrid.ROWS;
     private static final int[][] NEIGHBORS = {{0, -1}, {1, 0}, {0, 1}, {-1, 0}};
 
@@ -14,10 +14,22 @@ record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> mon
         walls = List.copyOf(walls);
         monsterSpawns = List.copyOf(monsterSpawns);
         floorTiles = List.copyOf(floorTiles);
+        fences = List.copyOf(fences);
+        pits = List.copyOf(pits);
         if (floorTiles.size() != AREA || floorTiles.stream().anyMatch(tile -> tile < -1 || tile > 5)) {
             throw new IllegalArgumentException("Room floor needs 19 by 11 tiles with indices -1 to 5");
         }
         validateConnectedFloor(walls);
+    }
+
+    // 기존 석재 방은 별도 울타리 없이 그대로 읽는다.
+    MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> monsterSpawns, List<Integer> floorTiles) {
+        this(walls, monsterSpawns, floorTiles, List.of(), List.of());
+    }
+
+    MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> monsterSpawns,
+            List<Integer> floorTiles, List<MvpRoomGrid.Tile> fences) {
+        this(walls, monsterSpawns, floorTiles, fences, List.of());
     }
 
     // 벽과 몬스터 시작 지점에 기본 바닥을 붙여 방 청사진을 만든다.
@@ -25,7 +37,7 @@ record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> mon
         return new MvpRoomBlueprint(walls, spawns, Collections.nCopies(AREA, -1));
     }
 
-    // . = 자동 바닥, 0~5 = 바닥 시트 번호, # = 석재 장애물, M = 몬스터 생성.
+    // . = 자동 바닥, 0~5 = 바닥 번호, # = 석재, F = 울타리, O = 구멍, M = 몬스터.
     static MvpRoomBlueprint parse(String grid) {
         List<String> rows = grid.lines().toList();
         if (rows.size() != MvpRoomGrid.ROWS) {
@@ -33,6 +45,8 @@ record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> mon
         }
         var walls = new ArrayList<MvpRoomGrid.Tile>();
         var spawns = new ArrayList<MvpRoomGrid.Tile>();
+        var fences = new ArrayList<MvpRoomGrid.Tile>();
+        var pits = new ArrayList<MvpRoomGrid.Tile>();
         var floors = new ArrayList<Integer>(AREA);
         for (int row = 0; row < rows.size(); row++) {
             String line = rows.get(row);
@@ -45,6 +59,8 @@ record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> mon
                 switch (symbol) {
                     case '.' -> { }
                     case '#' -> walls.add(tile);
+                    case 'F' -> fences.add(tile);
+                    case 'O' -> pits.add(tile);
                     case 'M' -> spawns.add(tile);
                     default -> {
                         if (symbol < '0' || symbol > '5') {
@@ -55,7 +71,7 @@ record MvpRoomBlueprint(List<MvpRoomGrid.Tile> walls, List<MvpRoomGrid.Tile> mon
                 floors.add(symbol >= '0' && symbol <= '5' ? symbol - '0' : -1);
             }
         }
-        return new MvpRoomBlueprint(walls, spawns, floors);
+        return new MvpRoomBlueprint(walls, spawns, floors, fences, pits);
     }
 
     // 격자의 열과 행에 해당하는 바닥 타일을 반환한다.

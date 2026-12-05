@@ -207,13 +207,13 @@ public final class MvpGameScreenTest {
         var wall = new MvpLocalMotion(178, 100, start, MvpRoomGrid.DUNGEON, MvpRoomTemplate.TWO_PILLARS, 0, 0);
         wall.input(1, 1, 0);
         wall.advance(50_000_000L);
-        check(wall.x() == 178 && wall.y() == 108, "The first dungeon tick accelerates and slides along the pillar");
+        check(wall.x() == 182 && wall.y() == 108, "The first dungeon tick consumes the four-pixel gap and slides along the pillar");
         wall.input(0, 0, 50_000_000L);
         wall.advance(66_000_000L);
         check(wall.y() == 109, "Releasing the key carries the same braking momentum as the server");
         wall.input(-1, 0, 66_000_000L);
         wall.advance(82_000_000L);
-        check(wall.x() < 178, "The next frame reflects a change of direction");
+        check(wall.x() < 182, "The next frame reflects a change of direction away from the wall");
         Harness jitter = active();
         jitter.time.set(48_000_000L);
         key(jitter.screen, KeyEvent.VK_D, false);

@@ -1042,9 +1042,10 @@ public final class WeeklyGoalTest {
             Map<Client, Long> nextShots = new HashMap<>();
             List<Client> attackers = companion == null ? List.of(this) : List.of(this, companion);
             boolean claude = view.game().monsters().getFirst().kindId().equals(MvpClaudeBossAttack.KIND_ID);
+            var template = MvpTestNavigation.template(view.game());
             boolean transformation = false, awakened = false;
             while (!view.game().monsters().isEmpty() && view.game().phase() == GameSnapshot.Phase.RUNNING
-                    && view.game().tick() - start < 240) {
+                    && view.game().tick() - start < (template.label() == null ? 240 : 1200)) {
                 GameSnapshot game = view.game();
                 GameSnapshot.Monster monster = game.monsters().getFirst();
                 if (claude) {
@@ -1060,6 +1061,16 @@ public final class WeeklyGoalTest {
                 for (Client attacker : attackers) {
                     GameSnapshot.Player self = attacker.self(game);
                     if (self.hp() == 0) { continue; }
+                    if (template.label() != null) {
+                        for (var input : MvpTestNavigation.combat(template,self,game.monsters())) {
+                            if (input instanceof GameInput.Attack) {
+                                if (game.tick() < nextShots.getOrDefault(attacker,start)) { continue; }
+                                nextShots.put(attacker,game.tick()+MvpGameRules.SHOT_COOLDOWN);
+                            }
+                            attacker.inputFrom(attacker.view,input);
+                        }
+                        continue;
+                    }
                     int dx = monster.x() - (self.x() + MvpGameRules.PLAYER_SIZE / 2);
                     int dy = monster.y() - (self.y() + MvpGameRules.PLAYER_SIZE / 2);
                     boolean horizontal = Math.abs(dx) >= Math.abs(dy);
@@ -1099,7 +1110,9 @@ public final class WeeklyGoalTest {
                 var player = self(game);
                 int dx = offer.x() - player.x() - 14, dy = offer.y() - player.y() - 14;
                 if (Math.hypot(dx,dy) < 40) { break; }
-                inputFrom(view, new GameInput.Move(Integer.signum(dx), Integer.signum(dy)));
+                var template=MvpTestNavigation.template(game);
+                inputFrom(view, template.label()==null ? new GameInput.Move(Integer.signum(dx), Integer.signum(dy))
+                        : MvpTestNavigation.moveTo(template,self(game),offer.x(),offer.y()));
                 await(() -> view.game().tick() > game.tick());
             }
             inputFrom(view, new GameInput.Move(0,0));
@@ -1135,6 +1148,12 @@ public final class WeeklyGoalTest {
         // 문과 같은 줄로 맞추는 직선 경로에 기둥이 있으면, 먼저 장애물이 없는 중앙 통로 쪽으로 우회한다.
         private static GameInput.Move towardDoor(MvpRoomTemplate template, GameSnapshot.Player player,
                 MvpDungeonMap.Direction direction) {
+            if (template.label()!=null) {
+                var room=MvpRoomGrid.DUNGEON;
+                return MvpTestNavigation.moveTo(template,player,
+                        direction.dx==0?room.centerX():direction.dx<0?-30:room.width()+30,
+                        direction.dy==0?room.centerY():direction.dy<0?-30:room.height()+30);
+            }
             int size = MvpGameRules.PLAYER_SIZE;
             int dx = MvpRoomGrid.DUNGEON.centerX() - player.x() - size / 2;
             int dy = MvpRoomGrid.DUNGEON.centerY() - player.y() - size / 2;
@@ -1156,7 +1175,7 @@ public final class WeeklyGoalTest {
             inputFrom(view, new GameInput.Move(0,0));
             GameSnapshot.RoomVisit before = view.game().roomVisit();
             long start = view.game().tick();
-            while (before.equals(view.game().roomVisit()) && view.game().tick() - start < 180) {
+            while (before.equals(view.game().roomVisit()) && view.game().tick() - start < 600) {
                 GameSnapshot game = view.game();
                 GameSnapshot.Player self = self(game);
                 var room = MvpDungeonView.from(game).currentRoom();

@@ -10,11 +10,11 @@ final class MvpVscodeBossAttack {
     static final double HIT_RADIUS = 43;
     static final double SPRITE_SCALE = 1.5;
     static final double FEET_OFFSET = (132 - 82) * SPRITE_SCALE;
-    static final int SHOT_DAMAGE = 12;
+    static final int SHOT_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
     static final double SHOT_SPEED = 12;
     static final int SHOT_SIZE = 36;
     static final double SHOT_RADIUS = 8;
-    static final int GROUND_DAMAGE = 15;
+    static final int GROUND_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
     static final int WINDUP_TICKS = 10;
     private static final int SLAM_WINDUP_TICKS = 18;
     private static final int SWEEP_WINDUP_TICKS = 14;

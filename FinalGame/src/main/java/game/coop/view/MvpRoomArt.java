@@ -144,6 +144,26 @@ final class MvpRoomArt {
         }
     }
 
+    // 낮은 철제 울타리는 몸체를 막고 탄환은 통과한다. 격자 칸의 아래쪽을 따라 난간을 그린다.
+    static void paintFences(Graphics2D graphics, List<MvpRoomTemplate.Block> fences) {
+        Graphics2D g = (Graphics2D) graphics.create();
+        try {
+            g.setRenderingHint(java.awt.RenderingHints.KEY_ANTIALIASING, java.awt.RenderingHints.VALUE_ANTIALIAS_OFF);
+            for (var fence : fences) {
+                int x = fence.x(), y = fence.y();
+                g.setColor(new Color(16, 15, 24, 125)); g.fillRect(x+3, y+32, 38, 8);
+                g.setColor(new Color(35, 32, 45, 60)); g.fillRect(x+1, y+8, 40, 29);
+                g.setColor(new Color(100, 89, 103)); g.fillRect(x+2, y+9, 38, 3); g.fillRect(x+2, y+31, 38, 4);
+                for (int bar = 5; bar <= 35; bar += 10) {
+                    g.setColor(new Color(128, 112, 123)); g.fillRect(x+bar, y+10, 3, 24);
+                    g.setColor(new Color(66, 57, 75)); g.fillRect(x+bar+3, y+10, 2, 24);
+                }
+                g.setColor(new Color(174, 143, 133)); g.fillRect(x+1, y+8, 3, 29); g.fillRect(x+38, y+8, 3, 29);
+                g.setColor(new Color(72, 61, 77)); g.fillRect(x+1, y+35, 40, 3);
+            }
+        } finally { g.dispose(); }
+    }
+
     // 지정한 타일 위치에 해당하는 장애물의 인덱스를 찾는다.
     private static int blockAt(List<MvpRoomTemplate.Block> blocks, int x, int y) {
         for (int index = 0; index < blocks.size(); index++) {

@@ -36,6 +36,8 @@ public final class MvpGameModuleTest {
                 new GameDomainEvent.MonsterSpawned(1, "M1", "chaser", 500, 114, 40))), "MVP start events");
         check(view(driver).tick() == 100 && view(driver).monsters().getFirst().hp() == 40,
                 "Keep setup tick; spawn a real 40 HP target");
+        check(view(driver).players().stream().allMatch(player -> player.hp() == 6 && player.maxHp() == 6),
+                "Both players start with three full shells, six half-shell health units");
         check(driver.setReady("P2", true).isEmpty(), "Duplicate ready cannot restart");
         var module = new MvpGameModule();
         expect(IllegalArgumentException.class, () -> module.start(
@@ -290,7 +292,7 @@ public final class MvpGameModuleTest {
             events.addAll(step);
             for (GameSnapshot.Player player : view(driver).players()) {
                 int lost = player(before, player.playerId()).hp() - player.hp();
-                check(lost == 0 || lost == 10, "Contact does ten damage without underflow");
+                check(lost == 0 || lost == 1, "Contact removes exactly one half-shell without underflow");
                 if (lost > 0) {
                     Long previousTick = lastHurt.put(player.playerId(), view(driver).tick());
                     check(previousTick == null || view(driver).tick() - previousTick >= 20,

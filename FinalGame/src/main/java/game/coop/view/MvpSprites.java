@@ -27,6 +27,7 @@ final class MvpSprites {
     private final Map<String, BufferedImage> images = new HashMap<>();
     private final Font font;
     private final MvpRoomArt roomArt;
+    private final MvpPitArt pitArt;
     private final MvpHudArt hudArt;
     private final MvpChatArt chatArt;
     private final MvpDoorArt doorArt;
@@ -118,6 +119,7 @@ final class MvpSprites {
             }
         }
         roomArt = MvpRoomArt.fromSheet(loadImage(assets, "sprites/pixel-grid-v2/dungeon-room-v1/room-tiles.png"));
+        pitArt = new MvpPitArt(loadImage(assets, "sprites/pixel-grid-v2/dungeon-room-v1/pit-tiles.png"));
         hudArt = new MvpHudArt(loadImage(assets, "ui/concepts/game-hud-v1/hud-sheet.png"));
         chatArt = new MvpChatArt(path -> loadImage(assets, path));
         font = loadFont(assets);
@@ -131,6 +133,7 @@ final class MvpSprites {
     Font font(float size) { return font.deriveFont(size); }
     // 던전 방의 바닥과 벽 그림 묶음을 반환한다.
     MvpRoomArt roomArt() { return roomArt; }
+    MvpPitArt pitArt() { return pitArt; }
     // 체력과 골드를 그릴 HUD 에셋을 반환한다.
     MvpHudArt hudArt() { return hudArt; }
     // 팀 대화 패널과 말풍선 에셋을 반환한다.
@@ -170,6 +173,12 @@ final class MvpSprites {
     BufferedImage player(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit) {
         MvpBoogiSprites prepared = outfitFrames.get(outfit.body());
         return prepared == null ? player(pose) : prepared.frame(pose);
+    }
+
+    // 실제 피격 순간에는 준비된 장착 외형의 움찔 프레임을 반환한다.
+    MvpFlinchSprites.Frame playerHit(MvpPlayerAnimation.Pose pose, PlayerOutfit outfit, long ageNanos) {
+        MvpBoogiSprites prepared = outfitFrames.getOrDefault(outfit.body(), playerSprites);
+        return prepared == null ? null : prepared.hitFrame(pose, ageNanos);
     }
 
     // 외형 미리보기에 쓸 현재 방향의 정지 프레임을 구한다.

@@ -7,6 +7,7 @@ $testBuild = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'weekly-t
 $classes = Join-Path $testBuild 'classes'
 $checks = @(
     (Join-Path $projectRoot 'src/test/java/rooms/WeeklyGoalTest.java'),
+    (Join-Path $projectRoot 'src/test/java/coop/rules/MvpTestNavigation.java'),
     (Join-Path $projectRoot 'src/test/java/support/GameModuleChecker.java'),
     (Join-Path $projectRoot 'src/test/java/support/ProtocolTestSupport.java')
 )

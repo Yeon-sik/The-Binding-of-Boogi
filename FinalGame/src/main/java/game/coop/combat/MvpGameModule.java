@@ -16,11 +16,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     public static final MatchPlan ITEM_PLAN = new MatchPlan("mvp-random-rooms-items-1", List.of("stage-1", "stage-2"));
 
     static final int HEAL_PRICE = 10;
-    static final int SHOP_HEAL = 30;
+    static final int SHOP_HEAL = 3;
 
     private enum Mode {
         LINEAR(PLAN), FIXED(DUNGEON_PLAN), RANDOM(RANDOM_PLAN), ITEMS(ITEM_PLAN), ITEM_PRACTICE(ITEM_PLAN),
-        BOSS_PRACTICE(RANDOM_PLAN), CLAUDE_PRACTICE(RANDOM_PLAN);
+        BOSS_PRACTICE(RANDOM_PLAN), CLAUDE_PRACTICE(RANDOM_PLAN), ROOM_PRACTICE(RANDOM_PLAN);
 
         private final MatchPlan plan;
         // 게임 모드에 적용할 경기 계획을 보관한다.
@@ -28,12 +28,18 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     }
 
     private final Mode mode;
+    private final MvpRoomTemplate practiceTemplate;
 
     // 기본 선형 사냥 모드의 게임 모듈을 만든다.
     public MvpGameModule() { this(Mode.LINEAR); }
 
     // 경기에 적용할 모드를 설정한다.
-    private MvpGameModule(Mode mode) { this.mode = mode; }
+    private MvpGameModule(Mode mode) { this(mode, null); }
+
+    private MvpGameModule(Mode mode, MvpRoomTemplate practiceTemplate) {
+        this.mode = mode;
+        this.practiceTemplate = practiceTemplate;
+    }
 
     /** 스테이지마다 같은 고정 지도에서 일반방과 보스방을 진행한다. */
     public static MvpGameModule fixedRooms() { return new MvpGameModule(Mode.FIXED); }
@@ -52,6 +58,12 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     // 클로드 보스를 바로 연습할 모듈을 만든다.
     static MvpGameModule claudePractice() { return new MvpGameModule(Mode.CLAUDE_PRACTICE); }
 
+    // 방 연습도 실제 문 이동과 동일한 모듈을 사용하며 지도에 선택한 방만 고정한다.
+    static MvpGameModule roomPractice(MvpRoomTemplate template) {
+        MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 2, 1, 0, template.name()));
+        return new MvpGameModule(Mode.ROOM_PRACTICE, template);
+    }
+
     /** A는 이 상태를 보관해 다음 호출에 전달하기만 하며, 공개 정보는 snapshot으로 얻는다. */
     public static final class State {
         private final List<MvpGameRules.Stage> stages;
@@ -59,6 +71,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private final Map<String, Monster> monsters = new LinkedHashMap<>();
         private final List<Bullet> bullets = new ArrayList<>();
         private final Mode mode;
+        private final MvpRoomTemplate practiceTemplate;
         private final MvpRoomGrid.Size roomSize;
         private final long matchSeed;
         private final Map<String, List<GameSnapshot.ItemOffer>> itemOffers = new LinkedHashMap<>();
@@ -78,10 +91,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         private boolean bossStarted;
 
         // 참가자와 스테이지 설정으로 경기 내부 상태를 만든다.
-        private State(MatchSetup setup, List<MvpGameRules.Stage> stages, Mode mode) {
+        private State(MatchSetup setup, List<MvpGameRules.Stage> stages, Mode mode, MvpRoomTemplate practiceTemplate) {
             this.stages = stages;
             this.mode = mode;
-            boolean tiled = mode == Mode.RANDOM || itemsMode(mode) || mode == Mode.BOSS_PRACTICE || mode == Mode.CLAUDE_PRACTICE;
+            this.practiceTemplate = practiceTemplate;
+            boolean tiled = mode == Mode.RANDOM || itemsMode(mode) || mode == Mode.BOSS_PRACTICE || mode == Mode.CLAUDE_PRACTICE || mode == Mode.ROOM_PRACTICE;
             roomSize = tiled ? MvpRoomGrid.DUNGEON : MvpRoomGrid.CLASSIC;
             matchSeed = tiled ? Long.parseUnsignedLong(setup.matchId().substring(16), 16) : 0;
             tick = setup.startTick();
@@ -233,7 +247,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             throw new IllegalArgumentException("Unsupported MVP rules: " + setup.rulesVersion());
         }
         List<MvpGameRules.Stage> stages = setup.stageDefinitionIds().stream().map(MvpGameRules::stage).toList();
-        State state = new State(setup, stages, mode);
+        State state = new State(setup, stages, mode, practiceTemplate);
         List<GameDomainEvent> events = new ArrayList<>();
         events.add(new GameDomainEvent.MatchStarted(setup.playerIds(), stages.size()));
         beginStage(state, events);
@@ -426,7 +440,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         int oldMax = fighter.items.stats().maxHp();
         fighter.items.acquire(item);
         fighter.gold -= offer.price();
-        int heal = item == MvpItemCatalog.Item.STALE_LUNCH ? 40 : item == MvpItemCatalog.Item.LAST_BANDAGE ? 20 : 0;
+        int heal = item == MvpItemCatalog.Item.STALE_LUNCH ? 2 * MvpItemCatalog.HEALTH_CELL
+                : item == MvpItemCatalog.Item.LAST_BANDAGE ? MvpItemCatalog.HEALTH_CELL : 0;
         fighter.hp = Math.min(fighter.items.stats().maxHp(), fighter.hp + heal + Math.max(0, fighter.items.stats().maxHp() - oldMax));
         if (item == MvpItemCatalog.Item.NAMELESS_TEAMMATE) { fighter.nextCompanionTick = state.tick + 40; }
         offers.removeIf(candidate -> candidate.entityId().equals(offer.entityId())
@@ -524,6 +539,10 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             case RANDOM, ITEMS -> MvpDungeonMap.generate(state.stageId, state.matchSeed);
             case ITEM_PRACTICE -> MvpDungeonMap.ITEM_PRACTICE_LAYOUT;
             case BOSS_PRACTICE, CLAUDE_PRACTICE -> MvpDungeonMap.BOSS_PRACTICE_LAYOUT;
+            case ROOM_PRACTICE -> new DungeonLayout(List.of(
+                    new DungeonLayout.Cell("START", DungeonLayout.Kind.START, 1, 1, -1),
+                    new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 2, 1, 0, state.practiceTemplate.name()),
+                    new DungeonLayout.Cell("BOSS", DungeonLayout.Kind.BOSS, 2, 2, 1)));
             default -> null;
         };
         events.add(new GameDomainEvent.StageStarted(state.stageId, stage.id(), layout));
@@ -663,7 +682,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             spawnMonster(state, MvpGameRules.CHASER, fixedX, fixedY, stage.monsterSpeed(), events);
             return;
         }
-        String monsterKind = room.kind() == DungeonLayout.Kind.NORMAL ? MvpDungeonMap.normalMonsterKind(roomId) : MvpGameRules.CHASER;
+        String monsterKind = room.kind() == DungeonLayout.Kind.NORMAL
+                ? room.template().monsterKind(MvpDungeonMap.normalMonsterKind(roomId)) : MvpGameRules.CHASER;
         for (MvpRoomGrid.Tile tile : room.template().monsterSpawns()) {
             spawnMonster(state, monsterKind, tile.centerX(), tile.centerY(), stage.monsterSpeed(), events);
         }
@@ -690,7 +710,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
 
     // 입력과 관성을 적용해 방 내부에서 플레이어를 이동시킨다.
     private static void movePlayers(State state, MvpRoomTemplate template) {
-        boolean inertia = state.mode == Mode.RANDOM || itemsMode(state.mode) || state.mode == Mode.BOSS_PRACTICE || state.mode == Mode.CLAUDE_PRACTICE;
+        boolean inertia = state.mode == Mode.RANDOM || itemsMode(state.mode) || state.mode == Mode.BOSS_PRACTICE || state.mode == Mode.CLAUDE_PRACTICE || state.mode == Mode.ROOM_PRACTICE;
         int size = MvpGameRules.PLAYER_SIZE;
         for (Fighter fighter : state.fighters.values()) {
             if (fighter.hp == 0) { continue; }
@@ -700,13 +720,11 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             if (move == null) { fighter.heldAtUnlock = null; }
             fighter.velocity = fighter.velocity.next(move == null ? 0 : move.dx(), move == null ? 0 : move.dy(), inertia,
                     fighter.items.stats().moveSpeed());
-            int targetX = fighter.x + (int) fighter.velocity.x();
-            int targetY = fighter.y + (int) fighter.velocity.y();
-            int x = Math.clamp(targetX, 0, state.roomSize.width() - size);
-            int y = Math.clamp(targetY, 0, state.roomSize.height() - size);
-            if (!template.blocksMovement(x, fighter.y, size)) { fighter.x = x; }
-            if (!template.blocksMovement(fighter.x, y, size)) { fighter.y = y; }
-            fighter.velocity = fighter.velocity.hitWall(fighter.x != targetX, fighter.y != targetY);
+            var moved = MvpRoomCollision.slide(template, state.roomSize, fighter.x, fighter.y,
+                    (int) fighter.velocity.x(), (int) fighter.velocity.y(), size);
+            fighter.x = (int) moved.x();
+            fighter.y = (int) moved.y();
+            fighter.velocity = fighter.velocity.hitWall(moved.blockedX(), moved.blockedY());
         }
     }
 
@@ -1072,7 +1090,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         fighter.nextHurtTick = state.tick + MvpGameRules.HURT_COOLDOWN;
         if (fighter.hp == 0) {
             if (fighter.items.revive()) {
-                fighter.hp = Math.min(40, fighter.items.stats().maxHp());
+                fighter.hp = Math.min(2 * MvpItemCatalog.HEALTH_CELL, fighter.items.stats().maxHp());
                 fighter.nextHurtTick = state.tick + 40;
                 state.pendingRevives.add(fighter.id);
                 return;

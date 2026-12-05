@@ -14,7 +14,7 @@ final class MvpHudArt {
     private final BufferedImage sheet;
     private final BufferedImage[][] tiles = new BufferedImage[3][3];
     private final Icon coin;
-    private final Icon[] health = new Icon[SHELLS * 2 + 1];
+    private final Icon[][] health = new Icon[SHELLS + 1][];
     private final BufferedImage[] itemSlots = new BufferedImage[2];
     private final Map<Integer, BufferedImage> itemPanels = new HashMap<>();
     private final Map<Integer, BufferedImage> itemDescriptions = new HashMap<>();
@@ -34,16 +34,19 @@ final class MvpHudArt {
         coin = new ImageIcon(sheet.getSubimage(67, 191, 16, 16));
         itemSlots[0] = sheet.getSubimage(44, 51, 39, 39);
         itemSlots[1] = sheet.getSubimage(2, 51, 39, 39);
-        for (int halves = 0; halves < health.length; halves++) {
-            BufferedImage strip = new BufferedImage(22 * (SHELLS - 1) + 16, 18, BufferedImage.TYPE_INT_ARGB);
-            Graphics2D g = strip.createGraphics();
-            try {
-                for (int slot = 0; slot < SHELLS; slot++) {
-                    int left = switch (Math.clamp(halves - slot * 2, 0, 2)) { case 2 -> 2; case 1 -> 23; default -> 44; };
-                    g.drawImage(sheet, slot * 22, 0, slot * 22 + 16, 18, left, 191, left + 16, 209, null);
-                }
-            } finally { g.dispose(); }
-            health[halves] = new ImageIcon(strip);
+        for (int slots = 1; slots <= SHELLS; slots++) {
+            health[slots] = new Icon[slots * MvpGameRules.HEALTH_PER_SHELL + 1];
+            for (int halves = 0; halves < health[slots].length; halves++) {
+                BufferedImage strip = new BufferedImage(22 * (slots - 1) + 16, 18, BufferedImage.TYPE_INT_ARGB);
+                Graphics2D g = strip.createGraphics();
+                try {
+                    for (int slot = 0; slot < slots; slot++) {
+                        int left = switch (Math.clamp(halves - slot * 2, 0, 2)) { case 2 -> 2; case 1 -> 23; default -> 44; };
+                        g.drawImage(sheet, slot * 22, 0, slot * 22 + 16, 18, left, 191, left + 16, 209, null);
+                    }
+                } finally { g.dispose(); }
+                health[slots][halves] = new ImageIcon(strip);
+            }
         }
     }
 
@@ -63,10 +66,14 @@ final class MvpHudArt {
         return itemDescriptions.computeIfAbsent(width, key -> panel(key, 50));
     }
 
-    // 체력 비율에 맞는 등껍질 아이콘 그림을 반환한다.
+    // 1 HP마다 반 칸을 표시하고 최대 체력에 맞춰 칸 수도 늘린다.
     Icon shells(int hp, int maxHp) {
-        int halves = (int) Math.ceil(Math.clamp(hp / (double) maxHp, 0, 1) * SHELLS * 2);
-        return health[halves];
+        int slots = Math.clamp(Math.ceilDiv((long) maxHp, MvpGameRules.HEALTH_PER_SHELL), 1, SHELLS);
+        // 체력 100을 쓰는 구버전·스텁의 HUD는 기존 다섯 칸 비율 표시를 유지한다.
+        int halves = maxHp > SHELLS * MvpGameRules.HEALTH_PER_SHELL
+                ? (int) Math.ceil(Math.clamp(hp / (double) maxHp, 0, 1) * SHELLS * 2)
+                : Math.clamp(hp, 0, maxHp);
+        return health[slots] == null ? null : health[slots][halves];
     }
 
     // 자기 캐릭터나 팀원의 체력 HUD 바탕을 그린다.
