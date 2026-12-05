@@ -9,8 +9,9 @@ $classes = Join-Path $previewBuild 'classes'
 New-Item -ItemType Directory -Path $classes -ErrorAction Stop | Out-Null
 # B 파일과 공통 계약만으로 실행한다. A의 서버·계정·전송 코드가 필요 없다.
 $sources = @(Get-ContractSources -ProjectRoot $PSScriptRoot)
-$sources += @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter 'Mvp*.java' | ForEach-Object FullName)
-$sources += Join-Path $PSScriptRoot 'test/MvpLocalPreview.java'
+$coopRoot = Join-Path $PSScriptRoot 'src/main/java/game/coop'
+$sources += @(Get-ChildItem -LiteralPath $coopRoot -Filter '*.java' -File -Recurse | ForEach-Object FullName)
+$sources += (Get-GameJavaSources -ProjectRoot $PSScriptRoot -SourceSet preview).FullName
 & (Join-Path $previewJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'B preview compilation failed.' }
 $assets = Join-Path $PSScriptRoot 'assets'

@@ -8,9 +8,9 @@ $projectRoot = Split-Path $PSScriptRoot # 실제 게임 프로젝트 폴더다.
 $resolvedJdk = Resolve-GameJdk -JdkHome $JdkHome # 테스트에 사용할 설치된 JDK다.
 $buildPath = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'security-test' # 테스트별 독립 빌드 폴더다.
 $classesPath = Join-Path $buildPath 'classes' # 게임과 새 보안 테스트의 클래스 출력 경로다.
-$testSource = Join-Path $PSScriptRoot 'SecurityAcceptanceTest.java' # 현재 프로토콜의 보안 수용 테스트다.
+$testSource = Join-Path $projectRoot 'src/test/java/network/SecurityAcceptanceTest.java' # 현재 프로토콜의 보안 수용 테스트다.
 if (!(Test-Path -LiteralPath $testSource -PathType Leaf)) { throw "Test source is missing: $testSource" }
-Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $projectRoot -OutputPath $classesPath -ExtraSources @($testSource, (Join-Path $PSScriptRoot 'ProtocolTestSupport.java'), (Join-Path $PSScriptRoot 'DeploymentAcceptanceTest.java'))
+Invoke-GameCompile -JdkHome $resolvedJdk -ProjectRoot $projectRoot -OutputPath $classesPath -ExtraSources @($testSource, (Join-Path $projectRoot 'src/test/java/support/ProtocolTestSupport.java'), (Join-Path $projectRoot 'src/test/java/network/DeploymentAcceptanceTest.java'))
 $deploymentArtifacts = if ($ArtifactsPath) { $ArtifactsPath } else { $buildPath }
 $serverClassPath = Get-GameServerClassPath -ProjectRoot $projectRoot -ClassesPath $classesPath
 & (Join-Path $resolvedJdk 'bin/java.exe') '-Dfile.encoding=UTF-8' '-Dstdout.encoding=UTF-8' '-Dstderr.encoding=UTF-8' '-cp' $serverClassPath 'DeploymentAcceptanceTest' $deploymentArtifacts

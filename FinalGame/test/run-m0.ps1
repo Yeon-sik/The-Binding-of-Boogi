@@ -8,7 +8,7 @@ $classes = Join-Path $testBuild 'classes'
 New-Item -ItemType Directory -Path $classes -ErrorAction Stop | Out-Null
 # v5 게임·소켓·DB 없이 M0 계약만 독립 컴파일한다. GameScreen의 Swing 타입은 컴파일에만 쓰고 실행은 java.base만 사용한다.
 $sources = @(Get-ContractSources -ProjectRoot $projectRoot)
-$sources += Join-Path $PSScriptRoot 'M0AcceptanceTest.java'
+$sources += Join-Path $projectRoot 'src/test/java/contract/M0AcceptanceTest.java'
 & (Join-Path $testJdk 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $classes @sources
 if ($LASTEXITCODE -ne 0) { throw 'M0 compilation failed.' }
 & (Join-Path $testJdk 'bin/java.exe') '--limit-modules=java.base' '-cp' $classes 'M0AcceptanceTest'

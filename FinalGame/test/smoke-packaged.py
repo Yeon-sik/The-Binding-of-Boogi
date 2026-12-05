@@ -142,8 +142,9 @@ def main():
     client_exe = distribution / "GameClient" / "GameClient.exe"
     metadata = json.loads((distribution / "build-info.json").read_text(encoding="utf-8-sig"))
     project = Path(__file__).resolve().parents[1]
+    sources = {path.name: path for path in (project / "src/main/java").rglob("*.java")}
     for source in metadata["sources"]:
-        current = hashlib.sha256((project / "src" / source["name"]).read_bytes()).hexdigest()
+        current = hashlib.sha256(sources[source["name"]].read_bytes()).hexdigest()
         assert current.upper() == source["sha256"].upper(), f"Stale packaged source: {source['name']}"
     env = os.environ.copy()
     env["PATH"] = str(Path(env.get("SystemRoot", "C:/Windows")) / "System32")

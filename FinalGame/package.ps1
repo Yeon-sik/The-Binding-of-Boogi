@@ -143,7 +143,7 @@ $metadata = [ordered]@{
     clientJarSha256 = (Get-FileHash -LiteralPath $clientJar -Algorithm SHA256).Hash
     launcherJarSha256 = if ($DevClient) { (Get-FileHash -LiteralPath (Join-Path $clientInput 'dev-launcher.jar') -Algorithm SHA256).Hash } else { $null }
     sqliteJdbcSha256 = if ($sqliteDriver) { (Get-FileHash -LiteralPath $sqliteDriver -Algorithm SHA256).Hash } else { $null }
-    sources = @(Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'src') -Filter '*.java' | Sort-Object Name | ForEach-Object {
+    sources = @(Get-GameJavaSources -ProjectRoot $PSScriptRoot | Sort-Object Name | ForEach-Object {
         [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }
     })
 } # 배포본의 런타임 및 소스 일치 여부를 확인하는 기록이다.

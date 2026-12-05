@@ -4,14 +4,18 @@ $ErrorActionPreference = 'Stop'
 $projectRoot = Split-Path $PSScriptRoot
 $testJdk = Resolve-GameJdk -JdkHome $JdkHome -RequiredTools @('java', 'javac', 'jdeps')
 $fixture = New-GameBuildDirectory -ProjectRoot $projectRoot -Purpose 'mvp-script-test'
-$fixtureSrc = Join-Path $fixture 'src'
-$fixtureTests = Join-Path $fixture 'test'
-New-Item -ItemType Directory -Path $fixtureSrc, $fixtureTests -ErrorAction Stop | Out-Null
-# 실제 B 파일을 건드리지 않고 같은 실행 스크립트를 격리된 프로젝트에 복사한다.
+$fixtureSrc = Join-Path $fixture 'src/main/java/game/coop'
+$fixtureTests = Join-Path $fixture 'src/test/java/coop'
+$fixtureScripts = Join-Path $fixture 'test'
+$fixturePreview = Join-Path $fixture 'src/preview/java'
+New-Item -ItemType Directory -Path $fixtureSrc, $fixtureTests, $fixtureScripts, $fixturePreview -ErrorAction Stop | Out-Null
+# 실제 B 파일을 건드리지 않고 같은 실행 스크립트와 경로를 격리된 프로젝트에 복제한다.
 Copy-Item -LiteralPath (Join-Path $projectRoot 'build-common.ps1') -Destination $fixture
-Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-mvp-game.ps1') -Destination $fixtureTests
+Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'run-mvp-game.ps1') -Destination $fixtureScripts
 foreach ($source in @(Get-ContractSources -ProjectRoot $projectRoot)) {
-    $destination = if ((Split-Path -Leaf (Split-Path -Parent $source)) -eq 'test') { $fixtureTests } else { $fixtureSrc }
+    $relative = $source.Substring($projectRoot.Length + 1)
+    $destination = Join-Path $fixture $relative
+    New-Item -ItemType Directory -Path (Split-Path $destination -Parent) -Force | Out-Null
     Copy-Item -LiteralPath $source -Destination $destination
 }
 $main = @'
@@ -31,7 +35,7 @@ foreach ($case in $cases) {
     $body = 'public final class MvpDependency { public static int value() { return 42; } ' + $case.Method + ' }'
     [IO.File]::WriteAllText((Join-Path $fixtureSrc 'MvpDependency.java'), $body, [Text.UTF8Encoding]::new($false))
     $failure = $null
-    try { & (Join-Path $fixtureTests 'run-mvp-game.ps1') -JdkHome $testJdk | Out-Null }
+    try { & (Join-Path $fixtureScripts 'run-mvp-game.ps1') -JdkHome $testJdk | Out-Null }
     catch { $failure = $_.Exception.Message }
     if ($case.Dependency) {
         if (!$failure -or !$failure.Contains('B networking dependency is forbidden') -or !$failure.Contains($case.Dependency)) {

@@ -5,8 +5,9 @@ RUN set -eu; . ./sqlite-jdbc.properties; \
     mkdir lib; \
     wget -q -O lib/sqlite-jdbc.jar "$SQLITE_JDBC_URL"; \
     printf '%s  %s\n' "$SQLITE_JDBC_SHA256" lib/sqlite-jdbc.jar | sha256sum -c -
-COPY FinalGame/src/ ./src/
-RUN javac --release 21 -encoding UTF-8 -Xlint:all -Werror -d classes src/*.java
+COPY FinalGame/src/main/java/ ./src/
+RUN find src -type f -name '*.java' | sort > sources.txt && \
+    javac --release 21 -encoding UTF-8 -Xlint:all -Werror -d classes @sources.txt
 
 FROM eclipse-temurin:21-jdk
 WORKDIR /app

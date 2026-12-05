@@ -114,146 +114,43 @@ function Get-GameRailwayClientSettings {
     }
 }
 
-function Get-ContractSources { # M0 공통 계약·스텁과 검사 도구(드라이버·계약 검사)의 소스 목록이다. 공통 파일이 바뀔 때만 수정한다.
-    param([string]$ProjectRoot)
-    $contract = @('ContractIds', 'GameModule', 'MatchPlan', 'MatchSetup', 'GameInput', 'GameSnapshot', 'DungeonLayout', 'GameDomainEvent',
-        'StepResult', 'RewardGrant', 'VerifiedSnapshot', 'LobbySnapshot', 'GameScreen', 'PlayerOutfit', 'GameInputSink', 'TeamSignal', 'StubGameModule') # src의 A/B 공동 파일이다.
-    $tools = @('GameModuleDriver', 'GameModuleChecker') # test의 A/B 공동 검사 도구다.
-    $sources = @($contract | ForEach-Object { Join-Path $ProjectRoot "src/$_.java" })
-    $sources += @($tools | ForEach-Object { Join-Path $ProjectRoot "test/$_.java" })
-    return $sources
+function Get-GameJavaSources {
+    param(
+        [string]$ProjectRoot,
+        [ValidateSet('main', 'launcher', 'preview', 'test')]
+        [string]$SourceSet = 'main'
+    )
+    # 기능별 폴더 전체를 이 소스 집합의 소스로 읽는다.
+    Get-ChildItem -LiteralPath (Join-Path $ProjectRoot "src/$SourceSet/java") -Filter '*.java' -File -Recurse |
+        Sort-Object FullName
 }
 
-function Invoke-GameCompile { # Java 21 호환성과 모든 컴파일 경고를 검사한다.
+function Get-ContractSources {
+    param([string]$ProjectRoot)
+    # 공통 계약과 스텁, 드라이버만 모아 네트워크 없이 게임 모듈을 검사한다.
+    $api = Join-Path $ProjectRoot 'src/main/java/game/api'
+    $support = Join-Path $ProjectRoot 'src/test/java/support'
+    (Get-ChildItem -LiteralPath $api -Filter '*.java' -File).FullName
+    foreach ($name in @('StubGameModule', 'GameModuleDriver', 'GameModuleChecker')) {
+        Join-Path $support "$name.java"
+    }
+}
+
+function Invoke-GameCompile {
     param([string]$JdkHome, [string]$ProjectRoot, [string]$OutputPath, [string[]]$ExtraSources = @())
     New-Item -ItemType Directory -Path $OutputPath -ErrorAction Stop | Out-Null
-    $sources = @(Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'src') -Filter '*.java' | ForEach-Object FullName) # 실제 게임 소스 목록이다.
-    $sources += $ExtraSources
+    $sources = @((Get-GameJavaSources -ProjectRoot $ProjectRoot).FullName) + $ExtraSources
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Java compilation failed.' }
-    # Copy runtime resources into the classpath for source and packaged runs.
-    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets/audio') -Destination (New-Item -ItemType Directory -Force -Path (Join-Path $OutputPath 'assets')).FullName -Recurse -Force
-    $spriteRoot = Join-Path $ProjectRoot 'assets/sprites/pixel-grid-v2'
-    $spriteFolders = @('movement', 'costumes', 'attack-v1/bodies', 'attack-v1/arms-front',
-        'friends-monsters-v1/hansung-nyang-walk-v1', 'friends-monsters-v1/hansung-nyang-spit-v1',
-        'friends-monsters-v1/white-chicken-walk-v2',
-        'friends-monsters-v1/sangchi-run-v5')
-    foreach ($spriteFolder in $spriteFolders) {
-        $resourceTarget = Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/' + $spriteFolder)
-        New-Item -ItemType Directory -Force -Path $resourceTarget | Out-Null
-        Get-ChildItem -LiteralPath (Join-Path $spriteRoot $spriteFolder) -Filter '*.png' -File |
-            Where-Object {
-                $_.BaseName -match '^(idle-)?(down|left|right|up)(-(0|1|2|3|drop-start|drop-mid|drop-end|idle))?$' -or
-                $_.BaseName -match '^(run-)?(front|left|right|up)-[0-3]$' -or
-                $_.BaseName -match '^spit-(front|up)$' -or
-                $_.BaseName -in @('hoodie-mask', 'shell-mask', 'crown')
-            } |
-            ForEach-Object {Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $resourceTarget $_.Name)}
-    }
-    foreach ($projectilePng in @('paper-ball.png', 'paper-ball-sheet.png')) {
-        Copy-Item -LiteralPath (Join-Path $spriteRoot ('attack-v1/' + $projectilePng)) -Destination (Join-Path $OutputPath ('assets/sprites/pixel-grid-v2/attack-v1/' + $projectilePng))
-    }
-    Copy-Item -LiteralPath (Join-Path $spriteRoot 'boogi-idle-64.png') -Destination (Join-Path $OutputPath 'assets/sprites/pixel-grid-v2')
-    $dungeonArt = @(
-        'dungeon-room-v1/room-tiles.png',
-        'friends-monsters-v1/01-hansung-nyang.png',
-        'bosses/vscode-v1/idle-front-128.png',
-        'bosses/vscode-v1/walk/walk-front-sheet.png',
-        'bosses/vscode-v1/hit/hit-front-sheet.png',
-        'bosses/vscode-v1/death/death-front-sheet.png',
-        'bosses/vscode-v1/death/death-sparks-sheet.png',
-        'bosses/vscode-v1/attack/attack-front-sheet.png',
-        'bosses/vscode-v1/attack/error-shot.png',
-        'bosses/vscode-v1/slam/slam-front-sheet.png',
-        'bosses/vscode-v1/slam/slam-left-arm-sheet.png',
-        'bosses/vscode-v1/slam/slam-impact.png',
-        'bosses/vscode-v1/slam/slam-warning-sheet.png',
-        'bosses/vscode-v1/slam/slam-shockwave-sheet.png',
-        'bosses/vscode-v1/sweep/sweep-front-sheet.png',
-        'bosses/vscode-v1/sweep/sweep-warning-sheet.png',
-        'bosses/vscode-v1/sweep/sweep-trail-sheet.png',
-        'bosses/vscode-v1/sweep/sweep-flash.png',
-        'bosses/claude-v1/hover/hover-front-sheet.png',
-        'bosses/claude-v1/glide/glide-front-sheet.png',
-        'bosses/claude-v1/attack/attack-front-sheet.png',
-        'bosses/claude-v1/attack/charge-front-sheet.png',
-        'bosses/claude-v1/attack/torn-note.png',
-        'bosses/claude-v1/beam/beam-4dir-sheet.png',
-        'bosses/claude-v1/beam/beam-4dir-effects-sheet.png',
-        'bosses/claude-v1/slam/slam-front-sheet.png',
-        'bosses/claude-v1/slam/slam-ground-sheet.png',
-        'bosses/claude-v1/slam/patterns/slam-pulse-sheet.png',
-        'bosses/claude-v1/hit/hit-front-sheet.png',
-        'bosses/claude-v1/death/death-front-sheet.png',
-        'bosses/claude-v1/phase2/hover-sheet.png',
-        'bosses/claude-v1/phase2/glide-sheet.png',
-        'bosses/claude-v1/phase2/paper-attack-sheet.png',
-        'bosses/claude-v1/phase2/beam-4dir-sheet.png',
-        'bosses/claude-v1/phase2/beam-effects-sheet.png',
-        'bosses/claude-v1/phase2/slam-sheet.png',
-        'bosses/claude-v1/phase2/hit-sheet.png',
-        'bosses/claude-v1/phase2/transition-sheet.png',
-        'bosses/claude-v1/phase2/orbit-back-sheet.png',
-        'bosses/claude-v1/phase2/orbit-front-sheet.png',
-        'bosses/claude-v1/phase2/transition-orbit-back-sheet.png',
-        'bosses/claude-v1/phase2/transition-orbit-front-sheet.png'
-    )
-    foreach ($relativePath in $dungeonArt) {
-        $destination = Join-Path $OutputPath "assets/sprites/pixel-grid-v2/$relativePath"
-        New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
-        Copy-Item -LiteralPath (Join-Path $spriteRoot $relativePath) -Destination $destination
-    }
-    $itemTarget = Join-Path $OutputPath 'assets/sprites/pixel-grid-v2/items'
-    New-Item -ItemType Directory -Path $itemTarget -Force | Out-Null
-    Get-ChildItem -LiteralPath (Join-Path $spriteRoot 'items') -Filter '*.png' -File | ForEach-Object {
-        Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $itemTarget $_.Name)
-    }
-    foreach ($partsFolder in @('sprites/pixel-grid-v2/room-doors-v1/parts', 'ui/concepts/dungeon-map-v1/parts', 'ui/concepts/ingame-chat-v1/parts')) {
-        $sourceParts = Join-Path $ProjectRoot "assets/$partsFolder"
-        $targetParts = Join-Path $OutputPath "assets/$partsFolder"
-        New-Item -ItemType Directory -Force -Path $targetParts | Out-Null
-        Get-ChildItem -LiteralPath $sourceParts -Filter '*.png' -File | ForEach-Object {
-            Copy-Item -LiteralPath $_.FullName -Destination (Join-Path $targetParts $_.Name)
-        }
-    }
-    $fontTarget = Join-Path $OutputPath 'assets/fonts/galmuri'
-    New-Item -ItemType Directory -Path $fontTarget -Force | Out-Null
-    foreach ($fontFile in @('Galmuri11-Bold.ttf', 'OFL.md')) {
-        Copy-Item -LiteralPath (Join-Path $ProjectRoot "assets/fonts/galmuri/$fontFile") -Destination $fontTarget
-    }
-    $menuArt = @(
-        'game-hud-v1/hud-sheet.png',
-        'scene-layers-v1/dungeon-background.png',
-        'scene-layers-v1/entrance/lamp-glow.png',
-        'scene-layers-v1/entrance/boogi-shadow.png',
-        'scene-layers-v1/entrance/lamp-on.png',
-        'scene-layers-v1/entrance/lamp-dim.png',
-        'scene-layers-v1/entrance/lamp-off.png',
-        'scene-layers-v1/memo-board.png',
-        'scene-layers-v1/notes/lower-note.png',
-        'scene-layers-v1/notes/menu-paper.png',
-        'scene-layers-v1/notes/school-note.png',
-        'scene-layers-v1/notes/side-note.png',
-        'scene-layers-v1/title/title-sheet.png',
-        'buttons-v1/button-sheet.png',
-        'buttons-v1/icon-motion/button-base-sheet.png',
-        'buttons-v1/icon-motion/icon-sheet.png',
-        'drawing-motion-v1/drawing-sheet.png',
-        'rooms-v1/popup-parts.png',
-        'rooms-v1/drawings/paper-drawing-sheet.png'
-    )
-    foreach ($relativePath in $menuArt) {
-        $asset = "assets/ui/concepts/$relativePath"
-        $destination = Join-Path $OutputPath $asset
-        New-Item -ItemType Directory -Force -Path (Split-Path $destination) | Out-Null
-        Copy-Item -LiteralPath (Join-Path $ProjectRoot $asset) -Destination $destination
-    }
+
+    # assets에는 게임에서 배포할 리소스만 있다. 제작 원본은 artwork에 둔다.
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets') -Destination $OutputPath -Recurse
 }
 
 function Invoke-GameLauncherCompile {
     param([string]$JdkHome, [string]$ProjectRoot, [string]$ClientClassPath, [string]$OutputPath)
     New-Item -ItemType Directory -Path $OutputPath -Force | Out-Null
-    $sources = (Get-ChildItem -LiteralPath (Join-Path $ProjectRoot 'launcher') -Filter '*.java').FullName
+    $sources = @((Get-GameJavaSources -ProjectRoot $ProjectRoot -SourceSet launcher).FullName)
     & (Join-Path $JdkHome 'bin/javac.exe') --release 21 -encoding UTF-8 -Xlint:all -Werror -cp $ClientClassPath -d $OutputPath @sources
     if ($LASTEXITCODE -ne 0) { throw 'Development launcher compilation failed.' }
     $fontRoot = New-Item -ItemType Directory -Path (Join-Path $OutputPath 'assets/fonts') -Force
