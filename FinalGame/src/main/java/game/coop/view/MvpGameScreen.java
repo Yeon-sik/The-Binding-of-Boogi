@@ -41,6 +41,7 @@ public final class MvpGameScreen implements GameScreen {
     private static final int ARENA_FOOTROOM = 18;
     private static final int CHAT_HISTORY_SIZE = 7;
     private static final int CHAT_VISIBLE_LINES = 4;
+    private static final int INVENTORY_LEFT = 29, INVENTORY_FOOTROOM = 82, INVENTORY_CHAT_GAP = 6;
     private static final String CONTROL_HINT = "W A S D  이동     ↑ ↓ ← →  공격";
     private static final String SPECTATOR_HINT = "관전 중  ·  조작 없이 경기를 봅니다";
     private static final String MAP_HINT = "Tab  지도 크기 · M  표시 / 숨기기";
@@ -457,8 +458,10 @@ public final class MvpGameScreen implements GameScreen {
             damage.accept(latest.game(), next.game(), self, now, sound);
             playItemAndShotSounds(latest.game(), next.game());
         }
+        boolean hadInventory = inventoryAvailable();
         latest = next;
         dungeon = nextDungeon;
+        if (hadInventory != inventoryAvailable()) { root.revalidate(); }
         updateControls();
         roomId = next.roomId();
         if (!canPlay()) { clearInput(false); }
@@ -1296,7 +1299,8 @@ public final class MvpGameScreen implements GameScreen {
                 case OPEN -> 326;
                 case COLLAPSED -> 98;
             };
-            place(footer, 29, height - 82 - chatHeight, chatWidth, chatHeight);
+            int inventorySpace = inventoryAvailable() ? MvpItemArt.inventoryHeight(localPlayer()) + INVENTORY_CHAT_GAP : 0;
+            place(footer, INVENTORY_LEFT, height - INVENTORY_FOOTROOM - chatHeight - inventorySpace, chatWidth, chatHeight);
             for (java.awt.Component action : roomActions.getComponents()) {
                 action.setFont(sprites.font((float) (11 * scale)));
                 Dimension base = roomActionSizes.get(action);
@@ -1358,7 +1362,7 @@ public final class MvpGameScreen implements GameScreen {
                     g.drawString(name, (width - g.getFontMetrics().stringWidth(name)) / 2, height - 57);
                 });
             }
-            paintInventory(g, world, scale, width, height);
+            paintInventory(g, world, scale, height);
             if (world != null && dungeon != null && sprites.mapArt() != null) { paintMap(g, world, now, width, height); }
             paintConnectionNotice(g, now, width);
         } finally { g.dispose(); }
@@ -1372,23 +1376,23 @@ public final class MvpGameScreen implements GameScreen {
                 || player != null && !player.items().isEmpty();
     }
 
+    // 보유 아이템 패널을 표시할 플레이어와 던전 상태가 있는지 확인한다.
+    private boolean inventoryAvailable() {
+        return dungeon != null && localPlayer() != null && hasRunInventory();
+    }
+
     // 경기 인벤토리와 아이템 칸을 그리고 툴팁 계산 위치를 기록한다.
-    private void paintInventory(Graphics2D graphics, GameSnapshot world, double scale, int width, int height) {
+    private void paintInventory(Graphics2D graphics, GameSnapshot world, double scale, int height) {
         canvas.inventoryScale = 0;
-        if (world == null || dungeon == null || mapExpanded() || latest == null
-                || !hasRunInventory()) { return; }
+        if (world == null || mapExpanded() || !inventoryAvailable()) { return; }
         var player = localPlayer();
-        if (player == null) { return; }
-        int left = width - 169, top = 181;
-        double fit = Math.min(1, Math.max(0, height - top - 82.0) / MvpItemArt.inventoryHeight(player));
-        if (fit <= 0) { return; }
+        int left = INVENTORY_LEFT, top = height - INVENTORY_FOOTROOM - MvpItemArt.inventoryHeight(player);
         canvas.inventoryLeft = left * scale;
         canvas.inventoryTop = top * scale;
-        canvas.inventoryScale = fit * scale;
+        canvas.inventoryScale = scale;
         Graphics2D inventory = (Graphics2D) graphics.create();
         try {
             inventory.translate(left, top);
-            inventory.scale(fit, fit);
             MvpItemArt.inventory(inventory, sprites, player);
         } finally { inventory.dispose(); }
     }
@@ -1465,6 +1469,13 @@ public final class MvpGameScreen implements GameScreen {
                     var metrics = g.getFontMetrics();
                     int width = metrics.stringWidth(roomCaption);
                     int x = room.centerX() - width / 2, baseline = room.height() - 9;
+                    if (inventoryAvailable()) {
+                        double inventoryTop = getHeight()
+                                - (INVENTORY_FOOTROOM + MvpItemArt.inventoryHeight(localPlayer())) * uiScale();
+                        int aboveInventory = (int) ((inventoryTop - INVENTORY_CHAT_GAP * uiScale()
+                                - view.roomToScreen().getTranslateY()) / view.scale());
+                        baseline = Math.min(baseline, aboveInventory - metrics.getDescent());
+                    }
                     g.setColor(new Color(24, 21, 30, 205));
                     g.fillRect(x - 5, baseline - metrics.getAscent(), width + 10, metrics.getHeight());
                     g.setColor(LIGHT);
