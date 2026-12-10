@@ -196,7 +196,10 @@ public final class MvpDungeonTest {
                 }
                 check(fights == stage + 1 && room.kind() == DungeonLayout.Kind.START, "Boss path has the planned number of fights");
                 for (MvpDungeonMap.Room from : rooms) {
-                    if (from.kind() == DungeonLayout.Kind.NORMAL) { battleTemplates.add(from.template()); }
+                    if (from.kind() == DungeonLayout.Kind.NORMAL) {
+                        check(from.template().monsterSpawns().size() > 1, "Generated combat rooms contain multiple monsters");
+                        battleTemplates.add(from.template());
+                    }
                     for (var exit : from.exits().entrySet()) {
                         MvpDungeonMap.Room to = MvpDungeonMap.room(rooms, exit.getValue());
                         check(layout.connects(from.id(), to.id()) && to.exits().containsValue(from.id())
@@ -208,16 +211,18 @@ public final class MvpDungeonTest {
             check(sizes.equals(stage == 1 ? Set.of(6, 7) : Set.of(8, 9)), "Both room counts occur on each stage");
         }
         check(firstStageMaps.size() > 1, "Different seeds change the map");
-        check(battleTemplates.containsAll(List.of(MvpRoomTemplate.OPEN, MvpRoomTemplate.TWO_PILLARS,
-                MvpRoomTemplate.CORNER_BLOCKS, MvpRoomTemplate.STONE_COURT)), "All combat templates appear across seeds");
+        check(battleTemplates.equals(Set.of(MvpRoomTemplate.RAT_MAZE, MvpRoomTemplate.RAT_RUNWAYS,
+                MvpRoomTemplate.CHICKEN_COOPS, MvpRoomTemplate.CHICKEN_COURTYARD,
+                MvpRoomTemplate.NYANG_CROSSFIRE, MvpRoomTemplate.NYANG_BARRICADES,
+                MvpRoomTemplate.PIT_BRIDGES, MvpRoomTemplate.PIT_ISLANDS)), "Only the eight themed combat rooms appear across seeds");
         pass("4,096 deterministic stage layouts have the right sizes, boss routes, doors and room templates");
     }
 
     private static void gridPlacement() {
         var size = MvpRoomGrid.DUNGEON;
         check(size.width() == 798 && size.height() == 462, "Nineteen by eleven tiles define the enlarged room");
-        var module = MvpGameModule.randomRooms();
-        var driver = startedWithRightDoor(module, MvpRoomTemplate.TWO_PILLARS);
+        var module = MvpGameModule.roomPractice(MvpRoomTemplate.TWO_PILLARS);
+        var driver = startedRandom(module, 1);
         var events = travel(module, driver, MvpDungeonMap.Direction.RIGHT);
         var template = view(module, driver).currentRoom().template();
         var monster = game(driver).monsters().getFirst();
@@ -260,8 +265,8 @@ public final class MvpDungeonTest {
     }
 
     private static void doorInertia() {
-        var module = MvpGameModule.randomRooms();
-        var driver = startedWithRightDoor(module, MvpRoomTemplate.OPEN);
+        var module = MvpGameModule.roomPractice(MvpRoomTemplate.OPEN);
+        var driver = startedRandom(module, 1);
         var size = MvpRoomGrid.DUNGEON;
         align(driver, "P1", true, size.centerY() - MvpGameRules.PLAYER_SIZE / 2);
         int edge = size.width() - MvpGameRules.PLAYER_SIZE;
@@ -291,19 +296,10 @@ public final class MvpDungeonTest {
     }
 
     private static GameModuleDriver<MvpGameModule.State> enterFirstRoom(MvpRoomTemplate template) {
-        var module = MvpGameModule.randomRooms();
-        var driver = startedWithRightDoor(module, template);
+        var module = MvpGameModule.roomPractice(template);
+        var driver = startedRandom(module, 1);
         travel(module, driver, MvpDungeonMap.Direction.RIGHT);
         return driver;
-    }
-
-    private static GameModuleDriver<MvpGameModule.State> startedWithRightDoor(MvpGameModule module, MvpRoomTemplate template) {
-        long seed = LongStream.range(1, 512).map(n -> n * 0x9E3779B97F4A7C15L).filter(n -> {
-            List<MvpDungeonMap.Room> rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n));
-            return "FIGHT_1".equals(rooms.getFirst().exits().get(MvpDungeonMap.Direction.RIGHT))
-                    && MvpDungeonMap.room(rooms, "FIGHT_1").template() == template;
-        }).findFirst().orElseThrow();
-        return startedRandom(module, seed);
     }
 
     private static GameModuleDriver<MvpGameModule.State> startedRandom(MvpGameModule module, long seed) {
@@ -364,11 +360,13 @@ public final class MvpDungeonTest {
         var wallCat = new MvpNyangAttack();
         check(wallCat.tryStart(0, MvpRoomTemplate.OPEN, 180, 15, 250, 14) && wallCat.releasedAt(6).y() == 15,
                 "The cat uses its center when the enlarged muzzle is beyond the top wall");
+        check(Math.abs(Math.hypot(wallCat.releasedAt(6).dx(), wallCat.releasedAt(6).dy()) - 12) < 0.001,
+                "The cat's projectile travels twenty percent faster in every direction");
         pass("the cat approaches, stops for one timed shot, resumes walking, and can be dodged");
     }
 
     private static void chickenWandering() {
-        var module = MvpGameModule.randomRooms();
+        var module = MvpGameModule.roomPractice(MvpRoomTemplate.CHICKEN_COURTYARD);
         var idle = enterChickenRoom(module);
         var approaching = enterChickenRoom(module);
         int initialHealth = player(game(approaching), "P1").hp();
@@ -391,26 +389,19 @@ public final class MvpDungeonTest {
     }
 
     private static GameModuleDriver<MvpGameModule.State> enterChickenRoom(MvpGameModule module) {
-        var driver = startedWithRightDoor(module, MvpRoomTemplate.OPEN);
+        var driver = startedRandom(module, 1);
         travel(module, driver, MvpDungeonMap.Direction.RIGHT);
-        fight(driver);
-        MvpDungeonMap.Direction exit = view(module, driver).doors().stream()
-                .filter(door -> door.targetRoomId().equals("FIGHT_2")).findFirst().orElseThrow().direction();
-        travel(module, driver, exit);
-        check(game(driver).monsters().getFirst().kindId().equals(MvpGameRules.CHICKEN), "The generated second fight uses the chicken AI");
+        check(game(driver).monsters().getFirst().kindId().equals(MvpGameRules.CHICKEN), "The themed room uses the chicken AI");
         return driver;
     }
 
     private static void stockAtFullHealth() {
-        var module = MvpGameModule.randomRooms();
-        long seed = LongStream.range(1, 512).filter(n -> MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n)).stream()
-                .anyMatch(r -> r.id().equals("FIGHT_1") && r.template() == MvpRoomTemplate.OPEN && r.exits().containsValue("SHOP")))
-                .findFirst().orElseThrow();
-        var setup = MvpGameModule.RANDOM_PLAN.setup("R1", "0".repeat(16) + HexFormat.of().toHexDigits(seed), List.of("P1", "P2"), 0);
+        var module = MvpGameModule.itemPractice();
+        var setup = MvpGameModule.ITEM_PLAN.setup("R1", "0".repeat(31) + "1", List.of("P1", "P2"), 0);
         var driver = new GameModuleDriver<>(module, setup);
         driver.setReady("P1", true); driver.setReady("P2", true);
         for (int i = 0; i < 15 && player(game(driver), "P1").gold() == 0; i++) { move(driver, "P1", 1, 0); }
-        travelTo(module, driver, "FIGHT_1"); fight(driver); travelTo(module, driver, "SHOP");
+        travelTo(module, driver, "SHOP");
         var before = player(game(driver), "P1");
         check(before.hp() == before.maxHp(), "collector arrives at full HP");
         driver.submit("P1", new GameInput.BuyPotion()); driver.step();
@@ -426,8 +417,9 @@ public final class MvpDungeonTest {
         var module = MvpGameModule.randomRooms();
         long seed = LongStream.range(1, 512).filter(n -> {
             var rooms = MvpDungeonMap.rooms(MvpDungeonMap.generate(1, n));
-            return rooms.stream().filter(room -> room.id().equals("FIGHT_2"))
-                    .anyMatch(room -> room.template() == MvpRoomTemplate.OPEN && room.exits().containsValue("SHOP"));
+            return MvpDungeonMap.room(rooms, "FIGHT_1").template() == MvpRoomTemplate.NYANG_CROSSFIRE
+                    && rooms.stream().filter(room -> room.id().equals("FIGHT_2"))
+                    .anyMatch(room -> room.template() == MvpRoomTemplate.CHICKEN_COURTYARD && room.exits().containsValue("SHOP"));
         }).findFirst().orElseThrow();
         var matchId = "0".repeat(16) + HexFormat.of().toHexDigits(seed);
         var driver = new GameModuleDriver<>(module, MvpGameModule.RANDOM_PLAN.setup("R1", matchId, List.of("P1", "P2"), 0));
@@ -565,8 +557,8 @@ public final class MvpDungeonTest {
         long seed = LongStream.range(1, 4096).map(n -> n * 0x9E3779B97F4A7C15L).filter(n -> {
             DungeonLayout layout = MvpDungeonMap.generate(1, n);
             DungeonLayout.Cell first = layout.cell("FIGHT_1");
-            return first.templateId().equals("OPEN") && layout.cells().stream().anyMatch(cell -> cell.id().equals("FIGHT_3")
-                    && cell.templateId().equals("OPEN") && layout.cells().get(cell.parent()).equals(first) && cell.y() == first.y());
+            return first.templateId().equals("NYANG_CROSSFIRE") && layout.cells().stream().anyMatch(cell -> cell.id().equals("FIGHT_3")
+                    && cell.templateId().equals("RAT_RUNWAYS") && layout.cells().get(cell.parent()).equals(first) && cell.y() == first.y());
         }).findFirst().orElseThrow();
         var module = MvpGameModule.randomRooms();
         var driver = startedRandom(module, seed);
@@ -576,15 +568,20 @@ public final class MvpDungeonTest {
                 .filter(door -> door.targetRoomId().equals("FIGHT_3")).findFirst().orElseThrow().direction();
         travel(module, driver, exit);
 
-        GameSnapshot.Monster spawned = game(driver).monsters().getFirst();
+        var entrant = player(game(driver), "P1");
+        GameSnapshot.Monster spawned = game(driver).monsters().stream()
+                .filter(monster -> monster.y() == MvpRoomGrid.DUNGEON.centerY())
+                .min(java.util.Comparator.comparingInt(monster -> Math.abs(monster.x() - entrant.x()))).orElseThrow();
         check(spawned.kindId().equals(MvpSangchiMovement.KIND_ID), "The generated third fight spawns Sangchi");
         move(driver, "P1", 0, 1);
-        GameSnapshot.Monster charging = game(driver).monsters().getFirst();
+        GameSnapshot.Monster charging = game(driver).monsters().stream()
+                .filter(monster -> monster.entityId().equals(spawned.entityId())).findFirst().orElseThrow();
         int heading = Integer.signum(player(game(driver), "P1").x() + MvpGameRules.PLAYER_SIZE / 2 - spawned.x());
         check((charging.x() - spawned.x()) * heading >= 8 && charging.y() == spawned.y(),
                 "Entering the rat's row with actual player movement triggers a charge toward the player");
         move(driver, "P1", 0, -1);
-        GameSnapshot.Monster afterDodge = game(driver).monsters().getFirst();
+        GameSnapshot.Monster afterDodge = game(driver).monsters().stream()
+                .filter(monster -> monster.entityId().equals(spawned.entityId())).findFirst().orElseThrow();
         check((afterDodge.x() - charging.x()) * heading >= 8 && afterDodge.y() == charging.y(),
                 "Leaving the row does not steer an active charge");
         fight(driver);
