@@ -1324,11 +1324,14 @@ public final class MvpGameScreen implements GameScreen {
                         descent.paint(pixel, getWidth(), getHeight(), view.roomToScreen(), font, now);
                     }
                 }
+                if (latest != null) {
+                    ending.paint(pixel, getWidth(), getHeight(), now, latest.game(), renderer);
+                }
             } finally { pixel.dispose(); }
         }
     }
 
-    private record ArenaView(int margin, int headroom, int width, int height, double scale, AffineTransform roomToScreen) { }
+    private record ArenaView(double scale, AffineTransform roomToScreen) { }
 
     // 현재 방의 크기와 여백을 반영해 전장 표시 영역을 계산한다.
     private ArenaView arenaView(MvpRoomGrid.Size room, int width, int height) {
@@ -1339,7 +1342,7 @@ public final class MvpGameScreen implements GameScreen {
         double scale = Math.min((width - 8.0) / displayWidth, (height - 8.0) / displayHeight);
         double x = (width - displayWidth * scale) / 2 + margin * scale;
         double y = (height - displayHeight * scale) / 2 + headroom * scale;
-        return new ArenaView(margin, headroom, displayWidth, displayHeight, scale, new AffineTransform(scale, 0, 0, scale, x, y));
+        return new ArenaView(scale, new AffineTransform(scale, 0, 0, scale, x, y));
     }
 
     // 현재 월드와 화면 크기에 맞춰 HUD 요소를 그린다.
@@ -1474,7 +1477,6 @@ public final class MvpGameScreen implements GameScreen {
                     if (hitboxes && world.phase() == GameSnapshot.Phase.RUNNING) { MvpArenaRenderer.paintHitboxes(g, world); }
                     damage.paintNumbers(g, damageFont, world, now);
                 }
-                ending.paint(g, -view.margin(), -view.headroom(), view.width(), view.height(), now, world, renderer);
                 paintScreenHud(graphics, world, now);
             } finally { g.dispose(); }
         }

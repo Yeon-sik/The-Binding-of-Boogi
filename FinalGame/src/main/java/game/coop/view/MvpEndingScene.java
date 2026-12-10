@@ -53,8 +53,8 @@ final class MvpEndingScene {
     }
 
     // 캠퍼스로 돌아오는 부기와 컷씬의 배경을 그린다.
-    void paint(Graphics2D g, int x, int y, int width, int height, long now, GameSnapshot world, MvpArenaRenderer renderer) {
-        if (match == null || skipped || now < starts || world == null) { return; }
+    void paint(Graphics2D g, int width, int height, long now, GameSnapshot world, MvpArenaRenderer renderer) {
+        if (match == null || skipped || now < starts || width <= 0 || height <= 0) { return; }
         double t = Math.min(DURATION_MS / 1000.0, (now - starts) / 1.0e9);
         if (film == null) { film = new BufferedImage(W, H, BufferedImage.TYPE_INT_RGB); }
         Graphics2D shot = film.createGraphics();
@@ -92,13 +92,13 @@ final class MvpEndingScene {
         } finally { shot.dispose(); }
         Graphics2D out = (Graphics2D) g.create();
         try {
-            out.clipRect(x, y, width, height);
+            out.clipRect(0, 0, width, height);
             out.setComposite(AlphaComposite.SrcOver.derive((float) ease(t / .34)));
-            out.setColor(INK); out.fillRect(x, y, width, height);
+            out.setColor(INK); out.fillRect(0, 0, width, height);
             double scale = Math.min(width / (double) W, height / (double) H);
             int w = (int) Math.round(W * scale), h = (int) Math.round(H * scale);
             out.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
-            out.drawImage(film, x+(width-w)/2, y+(height-h)/2, w, h, null);
+            out.drawImage(film, (width-w)/2, (height-h)/2, w, h, null);
         } finally { out.dispose(); }
     }
 

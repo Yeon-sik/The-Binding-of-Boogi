@@ -93,6 +93,8 @@ foreach ($application in $applications) {
     ) # 프로그램별 진입점과 공통 런타임 옵션이다.
     if ($application -eq 'GameServer') { $packageArgs += @('--win-console', '--java-options', "-Dnetworkgame.protocolVersion=$ProtocolVersion") }
     if ($application -eq 'GameClient') {
+        $packageArgs += @('--icon', (Join-Path $PSScriptRoot 'assets/ui/app/boogi-icon.ico'),
+            '--description', 'The Binding of Boogi')
         if ($ProtocolVersion -eq '5') { $packageArgs += @('--arguments', '--legacy') }
         if ($ProtocolVersion -eq '7') { $packageArgs += @('--arguments', '--v7') }
         if ($clientSettings.ContainsKey('ServerHost')) { $packageArgs += @('--java-options', "-Dnetworkgame.host=$($clientSettings.ServerHost)") }
