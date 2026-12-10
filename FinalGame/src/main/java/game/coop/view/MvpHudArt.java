@@ -58,7 +58,7 @@ final class MvpHudArt {
 
     // 지정한 높이의 아이템 패널 그림을 재사용하거나 만든다.
     BufferedImage itemPanel(int height) {
-        return itemPanels.computeIfAbsent(height, key -> panel(MvpMapArt.COMPACT_WIDTH, key));
+        return itemPanels.computeIfAbsent(height, key -> panel(MvpItemArt.INVENTORY_WIDTH, key));
     }
 
     // 지정한 폭의 아이템 설명 배경을 재사용하거나 만든다.

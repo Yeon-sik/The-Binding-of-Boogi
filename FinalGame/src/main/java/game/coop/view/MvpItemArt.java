@@ -2,10 +2,11 @@ import java.awt.AlphaComposite;
 import java.awt.Color;
 import java.awt.Graphics2D;
 
-/** 획득 전 받침대와 미니맵 아래의 개인 보유 아이템. */
+/** 획득 전 받침대와 채팅 아래의 가로형 개인 보유 아이템. */
 final class MvpItemArt {
-    private static final int COLUMNS = 3, SLOT_SIZE = 39, SLOT_STEP = 43;
-    private static final int GRID_LEFT = 7, GRID_TOP = 27;
+    static final int INVENTORY_WIDTH = 900;
+    private static final int COLUMNS = 20, SLOT_SIZE = 39, SLOT_STEP = 43;
+    private static final int GRID_LEFT = 9, GRID_TOP = 23;
 
     private MvpItemArt() { }
 
@@ -17,7 +18,7 @@ final class MvpItemArt {
     // 보유 아이템 수로 인벤토리 패널 높이를 구한다.
     static int inventoryHeight(GameSnapshot.Player player) {
         int count = player == null ? 0 : player.items().size();
-        return GRID_TOP + Math.max(1, (count + COLUMNS - 1) / COLUMNS) * SLOT_STEP + 78;
+        return GRID_TOP + Math.max(1, (count + COLUMNS - 1) / COLUMNS) * SLOT_STEP + 30;
     }
 
     // 인벤토리 안의 좌표가 가리키는 아이템을 반환한다.
@@ -80,11 +81,11 @@ final class MvpItemArt {
             var items = owned(player);
             int rows = Math.max(1, (items.size() + COLUMNS - 1) / COLUMNS);
             int height = inventoryHeight(player);
-            g.clipRect(0, 0, MvpMapArt.COMPACT_WIDTH, height + 1);
+            g.clipRect(0, 0, INVENTORY_WIDTH, height + 1);
             g.drawImage(sprites.hudArt().itemPanel(height), 0, 0, null);
             g.setFont(sprites.font(11)); g.setColor(new Color(235, 211, 178));
-            g.drawString("보유 아이템  " + items.size(), 9, 19);
-            for (int i = 0; i < rows * COLUMNS; i++) {
+            g.drawString("보유 아이템  " + items.size(), 9, 17);
+            for (int i = 0; i < Math.max(3, items.size()); i++) {
                 int x = GRID_LEFT + i % COLUMNS * SLOT_STEP, y = GRID_TOP + i / COLUMNS * SLOT_STEP;
                 boolean filled = i < items.size();
                 var slot = sprites.hudArt().itemSlot(filled);
@@ -94,13 +95,17 @@ final class MvpItemArt {
                 if (icon != null) { g.drawImage(icon, x + 3, y + 3, null); }
             }
             var stats = MvpItemCatalog.stats(player.items());
-            int y = GRID_TOP + rows * SLOT_STEP + 10;
-            g.setColor(new Color(120, 92, 84)); g.drawLine(9, y - 8, MvpMapArt.COMPACT_WIDTH - 10, y - 8);
+            int y = GRID_TOP + rows * SLOT_STEP + 18;
+            g.setColor(new Color(120, 92, 84)); g.drawLine(9, y - 16, INVENTORY_WIDTH - 10, y - 16);
             g.setColor(new Color(217, 208, 192)); g.setFont(sprites.font(10));
-            g.drawString("공격 " + stats.damage() + " · 치명타 " + stats.critChance() + "%", 9, y);
-            g.drawString("공격 속도 %.2f배".formatted(stats.attackRate()), 9, y + 16);
-            g.drawString("이동 속도 %.2f배".formatted(stats.moveSpeed() / MvpGameRules.MOVE_SPEED), 9, y + 32);
-            g.drawString("사거리 " + (int) stats.range() + " · 보호막 " + player.shield(), 9, y + 48);
+            String[] values = {
+                "공격 " + stats.damage(), "치명타 " + stats.critChance() + "%",
+                "공격 속도 %.2f배".formatted(stats.attackRate()),
+                "이동 속도 %.2f배".formatted(stats.moveSpeed() / MvpGameRules.MOVE_SPEED),
+                "사거리 " + (int) stats.range(), "보호막 " + player.shield()
+            };
+            int step = (INVENTORY_WIDTH - 18) / values.length;
+            for (int i = 0; i < values.length; i++) { g.drawString(values[i], 9 + i * step, y); }
         } finally { g.dispose(); }
     }
 
