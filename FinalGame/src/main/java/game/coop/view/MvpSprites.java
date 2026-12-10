@@ -44,6 +44,7 @@ final class MvpSprites {
     private final BossFrame[] bossWalk;
     private final BossFrame[] bossHit;
     private final BossFrame[] bossDeath;
+    private final BossFrame[] defeatSparks;
 
     // 게임 화면에 쓸 스프라이트 시트와 글꼴을 불러온다.
     MvpSprites() {
@@ -106,7 +107,10 @@ final class MvpSprites {
         bossWalk = bossFrames(loadImage(assets, boss + "walk/walk-front-sheet.png"), 4, 4);
         bossHit = bossFrames(loadImage(assets, boss + "hit/hit-front-sheet.png"), 3, 1);
         bossDeath = bossFrames(loadImage(assets, boss + "death/death-front-sheet.png"), BOSS_DEATH_FRAME_END_MS.length, 1);
-        BossFrame[] sparks = bossFrames(loadImage(assets, boss + "death/death-sparks-sheet.png"), BOSS_DEATH_FRAME_END_MS.length, 1);
+        load("combat-impact", assets, boss + "slam/slam-impact.png");
+        load("combat-muzzle", assets, boss + "sweep/sweep-flash.png");
+        defeatSparks = bossFrames(loadImage(assets, boss + "death/death-sparks-sheet.png"), BOSS_DEATH_FRAME_END_MS.length, 1);
+        BossFrame[] sparks = defeatSparks;
         if (sparks.length == bossDeath.length) {
             for (int i = 0; i < bossDeath.length; i++) {
                 BufferedImage combined = new BufferedImage(BOSS_FRAME_SIZE, BOSS_FRAME_SIZE, BufferedImage.TYPE_INT_ARGB);
@@ -146,6 +150,17 @@ final class MvpSprites {
     MvpVscodeBossArt vscodeArt() { return vscodeArt; }
     // 클로드 보스 그림과 공격 에셋을 반환한다.
     MvpClaudeBossArt claudeArt() { return claudeArt; }
+    // 기존 보스 효과 에셋을 일반 전투의 짧은 타격·발사 효과에도 사용한다.
+    BufferedImage combatImpact() { return images.get("combat-impact"); }
+    BufferedImage combatMuzzle() { return images.get("combat-muzzle"); }
+    BossFrame defeatSparks(long ageNanos) {
+        if (defeatSparks.length == 0 || ageNanos < 0 || ageNanos >= BOSS_DEATH_DURATION_NANOS) { return null; }
+        long ageMs = ageNanos / 1_000_000L;
+        for (int i = 0; i < defeatSparks.length - 1; i++) {
+            if (ageMs < BOSS_DEATH_FRAME_END_MS[i]) { return defeatSparks[i]; }
+        }
+        return defeatSparks[defeatSparks.length - 1];
+    }
     // 아이템 ID에 해당하는 이미지를 반환한다.
     BufferedImage item(String id) { return images.get("item-" + id); }
 

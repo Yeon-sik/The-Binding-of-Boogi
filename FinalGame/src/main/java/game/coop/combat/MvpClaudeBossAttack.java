@@ -11,6 +11,11 @@ final class MvpClaudeBossAttack {
     static final double FEET_OFFSET = (132 - 78) * SPRITE_SCALE;
     static final double STOP_DISTANCE = 150;
     static final int PAPER_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
+    static final double PAPER_SPEED = 12;
+    static final double AWAKENED_PAPER_SPEED = 14.4;
+    static final int PAPER_WIDTH = 44;
+    static final int PAPER_HEIGHT = 33;
+    static final double PAPER_RADIUS = 7.2;
     static final int BEAM_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
     static final int SLAM_DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
     static final int DEATH_DURATION_MS = 880;
@@ -177,7 +182,7 @@ final class MvpClaudeBossAttack {
     // 목표 방향과 현재 단계에 맞춰 부채꼴 쪽지 발사체를 만든다.
     private static List<Shot> paperVolley(int x, int y, double tx, double ty, GameSnapshot.Facing facing, boolean second) {
         int[] angles = second ? new int[] {-32, -16, 0, 16, 32} : new int[] {-22, 0, 22};
-        double speed = second ? 12 : 10;
+        double speed = second ? AWAKENED_PAPER_SPEED : PAPER_SPEED;
         double angle = Math.atan2(ty - y, tx - x);
         var result = new ArrayList<Shot>(angles.length);
         for (int i = 0; i < angles.length; i++) {

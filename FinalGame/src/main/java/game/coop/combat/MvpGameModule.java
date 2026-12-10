@@ -218,7 +218,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
 
         // 소유자와 방향을 기준으로 발사체의 기본 피해와 반경을 설정한다.
         private Bullet(String id, String owner, double x, double y, double dx, double dy, GameSnapshot.Facing facing) {
-            this(id, owner, x, y, dx, dy, facing, facing == null ? MvpGameRules.SHOT_DAMAGE : MvpNyangAttack.DAMAGE, 0);
+            this(id, owner, x, y, dx, dy, facing, facing == null ? MvpGameRules.SHOT_DAMAGE : MvpNyangAttack.DAMAGE,
+                    facing == null ? 0 : MvpNyangAttack.SHOT_RADIUS);
         }
 
         // 발사체의 위치, 속도, 피해와 충돌 반경을 설정한다.
@@ -1015,7 +1016,8 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
             if (state.bullets.size() + shots.size() <= MvpGameRules.MAX_BULLETS) {
                 for (var shot : shots) {
                     state.bullets.add(new Bullet("B" + ++state.bulletCounter, monster.id,
-                            shot.x(), shot.y(), shot.dx(), shot.dy(), shot.facing(), MvpClaudeBossAttack.PAPER_DAMAGE, 6));
+                            shot.x(), shot.y(), shot.dx(), shot.dy(), shot.facing(),
+                            MvpClaudeBossAttack.PAPER_DAMAGE, MvpClaudeBossAttack.PAPER_RADIUS));
                 }
             }
             var pose = attack.pose(state.tick);

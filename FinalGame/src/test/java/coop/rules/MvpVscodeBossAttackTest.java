@@ -33,13 +33,13 @@ public final class MvpVscodeBossAttackTest {
         check(attack.releasedAt(25).isEmpty() && attack.releasedAt(26).size() == 3, "Three shots release together after 500ms");
         var volley = attack.releasedAt(26);
         var center = volley.get(1);
-        check(Math.abs(center.dx() + 12) < 0.001 && Math.abs(center.dy()) < 0.001, "The middle shot retains its original target");
+        check(Math.abs(center.dx() + 14.4) < 0.001 && Math.abs(center.dy()) < 0.001, "The middle shot retains its original target");
         for (var shot : volley) {
-            check(shot.x() == 400 && shot.y() == 180 && Math.abs(Math.hypot(shot.dx(), shot.dy()) - 12) < 0.001,
+            check(shot.x() == 400 && shot.y() == 180 && Math.abs(Math.hypot(shot.dx(), shot.dy()) - 14.4) < 0.001,
                     "All three shots share their muzzle and increased speed");
         }
         check(Math.abs(volley.getFirst().dy() + volley.getLast().dy()) < 0.001
-                && Math.abs(volley.getFirst().dx() - 12 * Math.cos(Math.toRadians(165))) < 0.001,
+                && Math.abs(volley.getFirst().dx() - 14.4 * Math.cos(Math.toRadians(165))) < 0.001,
                 "The two side shots form a symmetric fifteen-degree spread");
         check(attack.pose(34) == null && !attack.tryStart(43, 400, 180, 400, 290), "Recovery and movement cooldown prevent immediate reattacks");
         check(attack.tryStart(44, 400, 180, 400, 290)
@@ -141,7 +141,7 @@ public final class MvpVscodeBossAttackTest {
         check(shot.hostile() && shot.ownerId().equals(stopped.entityId()) && shot.x() == stopped.x() && shot.y() == stopped.y(),
                 "The projectile starts at the monitor muzzle and belongs to the boss");
         long releasedTick = game(driver).tick();
-        int flightTicks = (int) Math.ceil(Math.hypot(player(driver).x() + 14 - stopped.x(), player(driver).y() + 14 - stopped.y()) / 12) + 2;
+        int flightTicks = (int) Math.ceil(Math.hypot(player(driver).x() + 14 - stopped.x(), player(driver).y() + 14 - stopped.y()) / 14.4) + 2;
         for (int elapsed = 11; elapsed <= 18; elapsed++) { driver.step(); }
         check(boss(driver).attack() == null && boss(driver).x() < stopped.x(), "Walking resumes after attack recovery");
         long until = releasedTick + flightTicks;

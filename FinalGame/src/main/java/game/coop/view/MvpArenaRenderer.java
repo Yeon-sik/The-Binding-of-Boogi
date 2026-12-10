@@ -649,7 +649,8 @@ final class MvpArenaRenderer {
         boolean claudeShot = bullet.hostile() && world.monsters().stream().anyMatch(monster ->
                 monster.entityId().equals(bullet.ownerId()) && monster.kindId().equals(MvpClaudeBossAttack.KIND_ID));
         if (claudeShot && sprites.claudeArt() != null) {
-            g.drawImage(sprites.claudeArt().projectile(), bullet.x() - 18, bullet.y() - 12, 36, 27, null);
+            int width = MvpClaudeBossAttack.PAPER_WIDTH, height = MvpClaudeBossAttack.PAPER_HEIGHT;
+            g.drawImage(sprites.claudeArt().projectile(), bullet.x() - width / 2, bullet.y() - height / 2, width, height, null);
             return;
         }
         boolean bossShot = bullet.hostile() && world.monsters().stream().anyMatch(monster ->
@@ -657,7 +658,7 @@ final class MvpArenaRenderer {
         BufferedImage image = bossShot ? (sprites.vscodeArt() == null ? null : sprites.vscodeArt().projectile())
                 : bullet.hostile() ? sprites.nyangSpit(bullet.facing())
                 : projectile(bullet.entityId(), now, outfits.getOrDefault(bullet.ownerPlayerId(), PlayerOutfit.DEFAULT).rewards().goldenPaper());
-        int size = bossShot ? MvpVscodeBossAttack.SHOT_SIZE : 16;
+        int size = bossShot ? MvpVscodeBossAttack.SHOT_SIZE : bullet.hostile() ? MvpNyangAttack.SHOT_SIZE : 16;
         if (image != null) { g.drawImage(image, bullet.x() - size / 2, bullet.y() - size / 2, size, size, null); }
         else {
             g.setColor(bossShot ? new Color(236, 81, 85) : bullet.hostile() ? new Color(142, 178, 84) : new Color(255, 228, 126));

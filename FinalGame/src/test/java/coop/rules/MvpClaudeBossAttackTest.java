@@ -22,7 +22,7 @@ public final class MvpClaudeBossAttackTest {
         check(MvpClaudeBossAttack.bodyFrame(MvpClaudeBossAttack.timeline(attack.pose(38))) == 6,
                 "The release pose matches the projectile spawn tick");
         var volley = attack.releasedAt(38);
-        check(Math.abs(volley.get(1).dx() + 10) < 0.001 && Math.abs(volley.get(1).dy()) < 0.001,
+        check(Math.abs(volley.get(1).dx() + 12) < 0.001 && Math.abs(volley.get(1).dy()) < 0.001,
                 "Paper aims at the original target");
         check(volley.getFirst().x() == 376 && volley.getLast().x() == 424 && volley.get(1).y() == 197,
                 "The first phase uses the native three emission positions");
@@ -34,7 +34,7 @@ public final class MvpClaudeBossAttackTest {
         check(!attack.startSecondPhase(74, 200) && !attack.tryStart(87, 400, 200, 50, 200), "The second phase is permanent and has recovery");
         check(attack.tryStart(88, 400, 200, 50, 200), "The second phase resumes normal attacks");
         var five = attack.releasedAt(106);
-        check(five.size() == 5 && five.stream().allMatch(s -> Math.abs(Math.hypot(s.dx(), s.dy()) - 12) < 0.001),
+        check(five.size() == 5 && five.stream().allMatch(s -> Math.abs(Math.hypot(s.dx(), s.dy()) - 14.4) < 0.001),
                 "The awakened volley has five faster notes");
         check(MvpClaudeBossAttack.timeline(attack.pose(106)).phaseTwo(), "The snapshot carries the awakened state");
         check(MvpClaudeBossAttack.timeline(new GameSnapshot.MonsterAttack(GameSnapshot.Facing.DOWN, 1024)) == null,

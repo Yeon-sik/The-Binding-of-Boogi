@@ -526,7 +526,7 @@ public final class MvpAssetsScreenTest {
         try { renderer.paint(graphics, display, "P1", ms(100), metadata("FIGHT_1")); }
         finally { graphics.dispose(); }
         opaqueScaledPixels(board, sprites.nyangAttack(pose), cat.x(), cat.y() + 14, 58, 1.5);
-        opaquePixels(board, sprites.nyangSpit(facing), shot.x() - 8, shot.y() - 8);
+        opaqueScaledPixels(board, sprites.nyangSpit(facing), shot.x(), shot.y(), 8, 1.25);
         check(renderer.playerPose(prior.players().getFirst(), "P1", prior.phase(), ms(100)).attackFrame() == -1,
                 "Enemy projectiles do not trigger the player's attack animation");
         ImageIO.write(board, "png", artifacts.resolve("nyang-spit.png").toFile());

@@ -6,7 +6,9 @@ final class MvpNyangAttack {
     static final int DAMAGE = MvpGameRules.PLAYER_HIT_DAMAGE;
 
     private static final double RANGE = 208;
-    private static final double SHOT_SPEED = 10;
+    static final double SHOT_SPEED = 12;
+    static final int SHOT_SIZE = 20;
+    static final double SHOT_RADIUS = 3.6;
     // atlas.json의 120/280/360/540ms 프레임 경계를 50ms 틱에 맞춘다.
     private static final int OPEN_TICK = 3;
     private static final int RELEASE_TICK = 6;
