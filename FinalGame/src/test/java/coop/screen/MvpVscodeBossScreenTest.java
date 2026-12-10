@@ -106,11 +106,11 @@ public final class MvpVscodeBossScreenTest {
         try { nearest(g); g.drawImage(body.image(), 0, 0, 216, 216, null); }
         finally { g.dispose(); }
         opaquePixels(board, scaled, 192, 57);
-        var projectile = new BufferedImage(36, 36, BufferedImage.TYPE_INT_ARGB);
+        var projectile = new BufferedImage(44, 44, BufferedImage.TYPE_INT_ARGB);
         g = projectile.createGraphics();
-        try { nearest(g); g.drawImage(image("attack/error-shot.png"), 0, 0, 36, 36, null); }
+        try { nearest(g); g.drawImage(image("attack/error-shot.png"), 0, 0, 44, 44, null); }
         finally { g.dispose(); }
-        opaquePixels(board, projectile, 142, 172);
+        opaquePixels(board, projectile, 138, 168);
         ImageIO.write(board, "png", output.resolve("attack-under-fire.png").toFile());
     }
 

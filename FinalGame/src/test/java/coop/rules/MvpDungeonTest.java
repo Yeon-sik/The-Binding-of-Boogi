@@ -360,6 +360,8 @@ public final class MvpDungeonTest {
         var wallCat = new MvpNyangAttack();
         check(wallCat.tryStart(0, MvpRoomTemplate.OPEN, 180, 15, 250, 14) && wallCat.releasedAt(6).y() == 15,
                 "The cat uses its center when the enlarged muzzle is beyond the top wall");
+        check(Math.abs(Math.hypot(wallCat.releasedAt(6).dx(), wallCat.releasedAt(6).dy()) - 12) < 0.001,
+                "The cat's projectile travels twenty percent faster in every direction");
         pass("the cat approaches, stops for one timed shot, resumes walking, and can be dodged");
     }
 

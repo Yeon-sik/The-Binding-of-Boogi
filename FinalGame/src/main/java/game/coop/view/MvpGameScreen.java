@@ -84,6 +84,7 @@ public final class MvpGameScreen implements GameScreen {
     private Runnable resultSkipped = () -> { };
     private final java.util.function.Consumer<MvpSound> sound;
     private final MvpDamageFeedback damage = new MvpDamageFeedback(java.util.concurrent.ThreadLocalRandom.current()::nextBoolean);
+    private final MvpCombatEffects combatEffects = new MvpCombatEffects();
     private boolean paintedVignette;
     private final java.util.ArrayDeque<String> discoveries = new java.util.ArrayDeque<>();
     private long noticeUntil;
@@ -452,9 +453,10 @@ public final class MvpGameScreen implements GameScreen {
             sound.accept(MvpSound.STAIRS);
         }
         MvpBossSounds.accept(roomChanged ? null : latest.game(), next.game(), sound);
-        if (roomChanged) { damage.reset(); }
+        if (roomChanged) { damage.reset(); combatEffects.reset(); }
         else {
             damage.accept(latest.game(), next.game(), self, now, sound);
+            combatEffects.accept(latest.game(), next.game(), nextDungeon == null ? MvpRoomTemplate.OPEN : nextDungeon.currentRoom().template(), now);
             playItemAndShotSounds(latest.game(), next.game());
         }
         latest = next;
@@ -695,7 +697,7 @@ public final class MvpGameScreen implements GameScreen {
         mapKeysHeld.clear();
         mapMode = MapMode.COMPACT;
         discoveries.clear();
-        latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); descent.reset();
+        latest = null; dungeon = null; presentation.reset(); renderer.reset(); damage.reset(); combatEffects.reset(); descent.reset();
         ending.reset();
     }
 
@@ -1460,6 +1462,7 @@ public final class MvpGameScreen implements GameScreen {
                 int hudBottom = (int) Math.ceil((partnerHud.getY() + partnerHud.getHeight() + 4
                         - view.roomToScreen().getTranslateY()) / view.scale());
                 renderer.paint(g, world, self, now, dungeon, hudRight, hudBottom);
+                if (!mapExpanded() && world != null) { combatEffects.paint(g, sprites, world, now); }
                 if (world != null && world.phase() == GameSnapshot.Phase.RUNNING && !mapExpanded() && !roomCaption.isEmpty()) {
                     g.setFont(sprites.font(12));
                     var metrics = g.getFontMetrics();
