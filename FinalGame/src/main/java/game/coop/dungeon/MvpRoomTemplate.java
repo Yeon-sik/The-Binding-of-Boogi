@@ -192,9 +192,15 @@ enum MvpRoomTemplate {
         return choose(kind, random, null);
     }
 
+    // 일반방은 몬스터가 여러 마리 배치된 방만 새로 선택한다.
+    static List<MvpRoomTemplate> availableFor(DungeonLayout.Kind kind) {
+        return Arrays.stream(values()).filter(template -> template.kinds.contains(kind))
+                .filter(template -> kind != DungeonLayout.Kind.NORMAL || template.monsterSpawns.size() > 1).toList();
+    }
+
     // 방의 기본 몬스터를 유지하면서 그 몬스터용 구조를 후보에 넣는다.
     static MvpRoomTemplate choose(DungeonLayout.Kind kind, Random random, String monsterKind) {
-        List<MvpRoomTemplate> choices = Arrays.stream(values()).filter(template -> template.kinds.contains(kind))
+        List<MvpRoomTemplate> choices = availableFor(kind).stream()
                 .filter(template -> monsterKind == null || template.preferredMonster == null || monsterKind.equals(template.preferredMonster)).toList();
         return choices.get(random.nextInt(choices.size()));
     }

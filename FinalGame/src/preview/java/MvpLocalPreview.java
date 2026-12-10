@@ -24,6 +24,9 @@ public final class MvpLocalPreview {
         boolean boss = claude || args.length == 1 && args[0].equals("--boss");
         MvpRoomTemplate template = args.length == 0 || boss || items ? null : MvpRoomTemplate.valueOf(args[0]);
         if (template != null) {
+            if (!MvpRoomTemplate.availableFor(DungeonLayout.Kind.NORMAL).contains(template)) {
+                throw new IllegalArgumentException("This room template is no longer selectable: " + template.name());
+            }
             MvpRoomTemplate.forCell(new DungeonLayout.Cell("FIGHT_1", DungeonLayout.Kind.NORMAL, 0, 0, -1, template.name()));
         }
         SwingUtilities.invokeLater(() -> open(template, boss, claude, items));
@@ -47,7 +50,8 @@ public final class MvpLocalPreview {
         JButton pause = new JButton("일시정지");
         toolbar.add(pause);
         if (template != null) {
-            JComboBox<MvpRoomTemplate> rooms = new JComboBox<>(MvpRoomTemplate.values());
+            JComboBox<MvpRoomTemplate> rooms = new JComboBox<>(MvpRoomTemplate.availableFor(DungeonLayout.Kind.NORMAL)
+                    .toArray(MvpRoomTemplate[]::new));
             rooms.setSelectedItem(template);
             rooms.setRenderer(new javax.swing.DefaultListCellRenderer() {
                 private static final long serialVersionUID = 1L;
