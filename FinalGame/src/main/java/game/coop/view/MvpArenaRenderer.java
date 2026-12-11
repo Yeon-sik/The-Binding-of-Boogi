@@ -54,6 +54,7 @@ final class MvpArenaRenderer {
     private final MvpSprites sprites;
     private final Map<String, Pose> poses = new HashMap<>();
     private final Map<String, Long> bullets = new HashMap<>();
+    private final MvpPaperEffects paperEffects = new MvpPaperEffects();
     private final Map<String, ChatBubble> chatBubbles = new HashMap<>();
     private final List<SignalMark> signals = new ArrayList<>();
     /** 재접속을 기다리는 참가자와 유예가 끝나는 표시 시각. */
@@ -72,6 +73,16 @@ final class MvpArenaRenderer {
 
     // 전장을 그릴 때 사용할 스프라이트를 연결한다.
     MvpArenaRenderer(MvpSprites sprites) { this.sprites = sprites; }
+
+    private void paintPaperEffects(Graphics2D graphics, GameSnapshot world, long now, boolean behind) {
+        if (world == null) { return; }
+        var room = MvpRoomGrid.sizeOf(world);
+        Graphics2D layer = (Graphics2D) graphics.create();
+        try {
+            layer.clipRect(0, 0, room.width(), room.height());
+            sprites.paperArt().paint(layer, paperEffects.active(now), now, behind, world.players());
+        } finally { layer.dispose(); }
+    }
 
     // 보낸 플레이어 위에 띄울 채팅 말풍선을 등록한다.
     void showChat(String playerId, String text, long now) {
@@ -102,6 +113,11 @@ final class MvpArenaRenderer {
 
     // 전장 개체와 연출의 화면 추적 상태를 초기화한다.
     void reset() {
+        resetActors();
+        paperEffects.reset();
+    }
+
+    private void resetActors() {
         poses.clear(); bullets.clear(); doorMotions.clear(); signals.clear();
         previous = null; bossDefeat = null; localDx = 0; localDy = 0; localAim = null;
     }
@@ -110,7 +126,7 @@ final class MvpArenaRenderer {
     void resetForBossClear(long now) {
         GameSnapshot before = previous;
         var doors = Map.copyOf(doorMotions);
-        reset();
+        resetActors();
         doorMotions.putAll(doors);
         if (before == null || before.phase() != GameSnapshot.Phase.RUNNING) { return; }
         before.monsters().stream().filter(monster -> monster.kindId().equals(MvpGameRules.CHASER)
@@ -139,6 +155,11 @@ final class MvpArenaRenderer {
 
     // 스냅샷을 받아 개체 움직임과 공격, 문 및 보스 연출을 갱신한다.
     void accept(GameSnapshot next, String self, long now) {
+        accept(next, self, now, MvpRoomTemplate.OPEN);
+    }
+
+    void accept(GameSnapshot next, String self, long now, MvpRoomTemplate template) {
+        paperEffects.accept(next, template, now);
         boolean trackLocalMotion = next.dungeon() != null && next.dungeon().layout() != null;
         for (var player : next.players()) {
             Pose pose = poses.computeIfAbsent(player.playerId(), ignored -> new Pose(now));
@@ -229,6 +250,11 @@ final class MvpArenaRenderer {
     // 바닥, 문, 개체와 전투 연출을 화면에 그린다.
     void paint(Graphics2D g, GameSnapshot world, String self, long now, MvpDungeonView dungeon,
                int hudRight, int hudBottom) {
+        paint(g, world, self, now, dungeon, hudRight, hudBottom, true);
+    }
+
+    void paint(Graphics2D g, GameSnapshot world, String self, long now, MvpDungeonView dungeon,
+               int hudRight, int hudBottom, boolean effectsVisible) {
         g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
         g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
         MvpRoomGrid.Size room = MvpRoomGrid.sizeOf(world);
@@ -238,6 +264,7 @@ final class MvpArenaRenderer {
         else if (sprites.doorArt() != null) { roomArt.paintFloor(g, template); }
         else { roomArt.paintBackground(g, template); }
         sprites.pitArt().paint(g, template);
+        if (effectsVisible) { paintPaperEffects(g, world, now, true); }
         if (dungeon != null) {
             if (sprites.doorArt() != null) { sprites.doorArt().paintWalls(g, room); }
             paintBlocks(g, dungeon.currentRoom().template(), roomArt);
@@ -301,7 +328,7 @@ final class MvpArenaRenderer {
                 g.setComposite(AlphaComposite.SrcOver);
             }
             if (player.shield() > 0 && player.hp() > 0) {
-                g.setColor(new Color(244, 207, 121, 180)); g.drawOval(cx - 35, feet - 75, 70, 84);
+                g.setColor(new Color(119, 216, 222, 180)); g.drawOval(cx - 35, feet - 75, 70, 84);
             }
             Pose damagePose = poses.get(player.playerId());
             long hitAge = damagePose == null || damagePose.hitAt == Long.MIN_VALUE ? -1 : now - damagePose.hitAt;
@@ -320,6 +347,7 @@ final class MvpArenaRenderer {
             }
             g.setComposite(AlphaComposite.SrcOver);
         }
+        if (effectsVisible) { paintPaperEffects(g, world, now, false); }
         MvpRoomArt.paintFences(g, template.fences());
         // 두 캐릭터가 붙어도 이름이 그림이나 상대 이름 뒤에 가려지지 않게 마지막에 표시한다.
         java.awt.Rectangle previousName = null;

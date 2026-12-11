@@ -476,7 +476,8 @@ public final class MvpAssetsScreenTest {
             MvpSprites.BossFrame frame, long now, Path path) throws java.io.IOException {
         BufferedImage board = new BufferedImage(720, 420, BufferedImage.TYPE_INT_RGB);
         Graphics2D graphics = board.createGraphics();
-        try { renderer.paint(graphics, world, "P1", now, metadata("BOSS")); }
+        // 원본 몸체·발 기준점 검사는 합법적인 타격 파편을 제외하고 비교한다.
+        try { renderer.paint(graphics, world, "P1", now, metadata("BOSS"), 0, 0, false); }
         finally { graphics.dispose(); }
         opaqueScaledPixels(board, frame.image(), monster.x(), monster.y() + 14, frame.footY(), MvpVscodeBossAttack.SPRITE_SCALE);
         ImageIO.write(board, "png", path.toFile());
