@@ -98,7 +98,8 @@ public final class MvpVscodeBossScreenTest {
         renderer.accept(damaged, "P1", 50_000_000L);
         var board = new BufferedImage(798, 462, BufferedImage.TYPE_INT_RGB);
         Graphics2D g = board.createGraphics();
-        try { renderer.paint(g, damaged, "P1", 50_000_000L, MvpDungeonView.from(damaged)); }
+        // 몸체·탄환 원본 픽셀 비교에서는 별도로 검증하는 타격 효과를 제외한다.
+        try { renderer.paint(g, damaged, "P1", 50_000_000L, MvpDungeonView.from(damaged), 0, 0, false); }
         finally { g.dispose(); }
         var body = sprites.vscodeArt().body(pose);
         var scaled = new BufferedImage(216, 216, BufferedImage.TYPE_INT_ARGB);

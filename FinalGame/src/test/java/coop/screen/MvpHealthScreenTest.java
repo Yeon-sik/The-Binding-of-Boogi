@@ -106,7 +106,8 @@ public final class MvpHealthScreenTest {
     }
     private static BufferedImage render(MvpArenaRenderer renderer, GameSnapshot world, long now) {
         var image = new BufferedImage(720, 420, BufferedImage.TYPE_INT_ARGB);
-        Graphics2D g = image.createGraphics(); try { renderer.paint(g, world, "P1", now, null); } finally { g.dispose(); }
+        // 체력 비용과 피격 점멸을 비교할 때 아이템 획득 이펙트는 별도로 둔다.
+        Graphics2D g = image.createGraphics(); try { renderer.paint(g, world, "P1", now, null, 0, 0, false); } finally { g.dispose(); }
         return image;
     }
     private static int differences(BufferedImage first, BufferedImage second) {
