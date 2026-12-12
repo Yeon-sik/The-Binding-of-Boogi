@@ -118,8 +118,13 @@ foreach ($application in $applications) {
     if ($LASTEXITCODE -ne 0) { throw "$application bundled Java cannot start." }
     & (Join-Path $imagePath 'runtime/bin/keytool.exe') -help 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "$application bundled keytool cannot start." }
-    foreach ($document in @('README.md', 'RUN.md')) {
-        Copy-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) $document) -Destination (Join-Path $imagePath $document)
+    if ($ClientOnly -and !$DevClient -and $Railway -and $ProtocolVersion -eq '8') {
+        $instructions = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'PLAY.txt') -Raw -Encoding UTF8
+        [IO.File]::WriteAllText((Join-Path $imagePath '게임 안내.txt'), $instructions, [Text.UTF8Encoding]::new($true))
+    } else {
+        foreach ($document in @('README.md', 'RUN.md')) {
+            Copy-Item -LiteralPath (Join-Path (Split-Path $PSScriptRoot) $document) -Destination (Join-Path $imagePath $document)
+        }
     }
     @"
 The bundled runtime is copied from a locally installed OpenJDK-based runtime.

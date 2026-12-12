@@ -1,6 +1,17 @@
 # The Binding of Boogi
 
-Java 21·Swing 기반의 네트워크 협동 게임이다. 기본 v8 클라이언트에서 회원가입·로그인 → 방 찾기·만들기 → 입장·대기실 → 두 명 준비 → 2스테이지 협동 게임을 실행한다. 서버를 실행한 PC가 게임을 운영하며 외부 인증 서비스는 사용하지 않는다.
+**[Windows 64비트 게임 다운로드](https://github.com/Yeon-sik/The-Binding-of-Boogi/releases/latest/download/The-Binding-of-Boogi-Windows-x64.zip)** · [릴리스 노트](https://github.com/Yeon-sik/The-Binding-of-Boogi/releases/latest)
+
+두 명이 함께 무작위 던전을 탐험하고 두 스테이지의 보스를 쓰러뜨리는 온라인 협동 게임입니다. Java와 서버 연결 설정이 포함돼 있어 GitHub 계정이나 별도 설치가 필요 없습니다.
+
+## 처음 플레이할 때
+
+1. 두 사람 모두 위 ZIP을 내려받아 새 폴더에 **압축을 모두 풀고** `GameClient` 폴더의 `GameClient.exe`를 실행합니다. 실행 파일은 `app`, `runtime` 폴더와 함께 두세요.
+2. 각자 다른 게임 계정으로 회원가입한 뒤 로그인하고 닉네임을 정합니다.
+3. 한 명이 **방 만들기**로 방을 열고, 다른 한 명이 **방 참가**에서 그 방을 찾아 입장합니다.
+4. 두 사람 모두 **준비**를 누르면 시작합니다. 한 PC에서 두 창을 열고 서로 다른 계정으로 접속할 수도 있습니다.
+
+이동은 **WASD**, 공격은 **방향키**, 아이템 획득과 계단 이용은 **E**입니다. [조작법과 접속 도움말](FinalGame/PLAY.txt)을 참고하세요.
 
 ## 핵심 기능
 
