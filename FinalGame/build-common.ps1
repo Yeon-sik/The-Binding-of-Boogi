@@ -155,6 +155,8 @@ function Invoke-GameLauncherCompile {
     if ($LASTEXITCODE -ne 0) { throw 'Development launcher compilation failed.' }
     $fontRoot = New-Item -ItemType Directory -Path (Join-Path $OutputPath 'assets/fonts') -Force
     Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets/fonts/galmuri') -Destination $fontRoot.FullName -Recurse -Force
+    $iconRoot = New-Item -ItemType Directory -Path (Join-Path $OutputPath 'assets/ui/app') -Force
+    Copy-Item -LiteralPath (Join-Path $ProjectRoot 'assets/ui/app/boogi-icon.png') -Destination $iconRoot.FullName
 }
 
 function New-GameJar {

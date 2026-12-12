@@ -10,6 +10,7 @@ import java.util.EnumMap;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import javax.swing.JFrame;
+import javax.swing.ImageIcon;
 import javax.swing.JLabel;
 import javax.swing.JPanel;
 import javax.swing.JTextArea;
@@ -62,6 +63,8 @@ final class LauncherScreen extends JPanel {
     // 런처 창을 열고 프레임을 반환한다.
     JFrame open() {
         frame = new JFrame("The Binding of Boogi · 게임 준비");
+        var icon = LauncherScreen.class.getResource("/assets/ui/app/boogi-icon.png");
+        if (icon != null) { frame.setIconImage(new ImageIcon(icon).getImage()); }
         frame.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         frame.setContentPane(this);
         frame.pack();

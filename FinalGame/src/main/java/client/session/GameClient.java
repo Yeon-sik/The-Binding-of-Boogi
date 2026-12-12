@@ -19,7 +19,7 @@ import javax.swing.JFrame;
 import javax.swing.SwingUtilities;
 
 public class GameClient implements AutoCloseable { // 서버 연결과 송수신을 관리하는 클라이언트
-    static final String APP_VERSION = "0.8.1";
+    static final String APP_VERSION = "0.8.2";
     private static final long PING_SAMPLE_MAX_AGE = TimeUnit.SECONDS.toNanos(15);
 
     private record Outbound(String text) { } // 송신 큐 항목; text가 null이면 송신 종료 신호
@@ -293,6 +293,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     // 로그인과 방 선택을 담당하는 Swing 창을 만든다.
     static JFrame createRoomWindow(String host, int port, String fingerprint, String version) {
         JFrame window = new JFrame("The Binding of Boogi");
+        setWindowIcon(window);
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.setResizable(false);
         new RoomTitleEntry(window, host, port, fingerprint, version);
@@ -304,6 +305,7 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
     static JFrame createWindow(String host, int port, String fingerprint) { // 설정한 서버 지문을 사용하는 게임 창 생성
         GameClientPanel panel = new GameClientPanel(host, port, fingerprint); // 입력·채팅·플레이어 표시를 담당하는 화면
         JFrame window = new JFrame("Network Game · Secure Connection"); // 게임 화면을 담는 최상위 창
+        setWindowIcon(window);
         window.setDefaultCloseOperation(JFrame.DISPOSE_ON_CLOSE);
         window.add(panel);
         window.addWindowListener(new WindowAdapter() {
@@ -316,6 +318,11 @@ public class GameClient implements AutoCloseable { // 서버 연결과 송수신
         window.setMinimumSize(window.getSize());
         window.setLocationByPlatform(true);
         return window;
+    }
+
+    private static void setWindowIcon(JFrame window) {
+        var icon = RoomMenuAssets.image("ui/app/boogi-icon.png");
+        if (icon != null) { window.setIconImage(icon); }
     }
 
     private static void runConsole(String host, int port, String fingerprint) throws Exception { // 콘솔 입력을 전송하고 연결 종료까지 대기

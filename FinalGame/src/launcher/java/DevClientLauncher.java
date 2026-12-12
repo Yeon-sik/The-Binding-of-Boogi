@@ -31,7 +31,7 @@ import java.util.zip.ZipFile;
 public final class DevClientLauncher {
     private static final String JAR = "network-game.jar";
     private static final String MANIFEST = "client-build.properties";
-    private static final String REPOSITORY = "Yeon-sik/Network-Game";
+    private static final String REPOSITORY = "Yeon-sik/The-Binding-of-Boogi";
     private static final String ARTIFACT = "game-client";
     private DevClientLauncher() {}
 

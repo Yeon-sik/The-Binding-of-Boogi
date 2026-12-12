@@ -240,7 +240,6 @@ public final class MvpDungeonScreenTest {
         check(screen.resultAnimationMillisRemaining() == MvpEndingScene.DURATION_MS,
                 "The final exit starts the ending after the completed boss defeat");
         BufferedImage cleared = save(screen, artifacts.resolve("cleared.png"));
-        var endingHud = hudPart(screen, "localPlayerHud");
         clock.addAndGet(2_190_000_000L);
         screen.pulse();
         save(screen, artifacts.resolve("ending-campus.png"));
@@ -248,8 +247,14 @@ public final class MvpDungeonScreenTest {
         screen.pulse();
         var title = save(screen, artifacts.resolve("ending-title.png"));
         check(different(cleared, title, 350, 190, 340, 260) > 40_000, "The campus replaces the final room");
-        check(different(endingHud, hudPart(screen, "localPlayerHud"), 0, 0, endingHud.getWidth(), endingHud.getHeight()) == 0
-                && different(cleared, title, 795, 27, 120, 20) == 0, "The player HUD and minimap survive the ending");
+        check(different(cleared, title, 29, 23, 170, 96) > 5_000
+                && different(cleared, title, 795, 27, 120, 20) > 1_000
+                && different(cleared, title, 29, 490, 270, 92) > 8_000,
+                "The ending covers the player HUD, minimap, and team chat");
+        screen.showMatchGold(99);
+        screen.showChat("P2", "과제 제출 완료");
+        BufferedImage updated = save(screen, artifacts.resolve("ending-hud-update.png"));
+        check(different(title, updated, 0, 0, 960, 680) == 0, "HUD and chat updates stay behind the ending");
         local.restart();
         check(local.dungeon().roomVisit() == 1 && local.dungeon().rooms().stream().filter(MvpDungeonView.Room::visited).count() == 1,
                 "Restart discards the old visited and cleared map");
@@ -360,14 +365,6 @@ public final class MvpDungeonScreenTest {
         try { root.printAll(g); } finally { g.dispose(); }
         try { ImageIO.write(image, "png", file.toFile()); }
         catch (java.io.IOException error) { throw new AssertionError(error); }
-        return image;
-    }
-
-    private static BufferedImage hudPart(MvpGameScreen screen, String name) {
-        JComponent part = named(screen.component(), name);
-        BufferedImage image = new BufferedImage(part.getWidth(), part.getHeight(), BufferedImage.TYPE_INT_RGB);
-        Graphics2D g = image.createGraphics();
-        try { part.printAll(g); } finally { g.dispose(); }
         return image;
     }
 
