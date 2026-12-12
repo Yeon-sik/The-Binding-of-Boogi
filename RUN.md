@@ -116,7 +116,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 각 PC에 GitHub CLI를 설치하고 저장소 읽기 권한이 있는 계정으로 `gh auth login`을 한 번 실행한다. 이후에는 압축을 푼 폴더의 `GameClient.exe`를 더블클릭한다. 준비 화면은 최신 버전 확인, 다운로드, 파일 검증, 게임 시작 단계를 표시한다. 전체 크기를 알 수 있으면 받은 바이트 비율에 맞춰 `다운로드 중 (47 %)`처럼 표시하고 막대를 채운다. 전체 크기를 알 수 없으면 `다운로드 중`과 움직이는 막대를 표시한다. 다운로드가 끝나면 `100 %`를 표시한 뒤 파일을 검증한다. 완료한 단계는 연두색, 최신 파일이 있어 생략한 단계는 짙은 회색이다. 오류가 발생하면 해당 단계와 원인이 빨간색으로 표시된다. 준비 화면을 닫으면 실행을 취소할 수 있다. 변경된 준비 화면을 보려면 새 ZIP을 풀어 실행한다. 기존 개발용 실행파일도 게임 내용은 계속 자동으로 받는다.
 
-- `main`의 `Development client` 워크플로가 검사에 통과한 `game-client` JAR을 비공개 결과물로 올린다. 개발용 런처는 실행할 때 최신 성공 빌드를 확인한다. 같은 커밋이면 기존 파일을 사용한다.
+- `main`의 `Development client` 워크플로가 검사에 통과한 `game-client` JAR을 Actions 결과물로 올린다. 개발용 런처는 실행할 때 최신 성공 빌드를 확인한다. 같은 커밋이면 기존 파일을 사용한다.
 - 런처는 다운로드한 JAR의 커밋과 SHA-256을 확인한 뒤 새 버전으로 전환한다. GitHub 인증이나 다운로드에 문제가 있으면 마지막으로 검증한 버전 또는 최초 동봉 버전으로 시작한다. `%LOCALAPPDATA%\NetworkGame\dev-client\last-update.txt`에서 업데이트 상태를 확인한다.
 - 두 PC에서 같은 커밋인지 확인하고 같은 Railway 서버에 접속한다. 통신 규격을 바꾼 경우 해당 클라이언트와 호환되는 서버가 배포된 후에 접속한다. 커밋 전 화면 변경은 `run.ps1`과 `run-mvp-preview.ps1`로 확인한다.
 
@@ -124,7 +124,7 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 
 메인 로비와 방 대기실의 왼쪽 위에 `V0.1.1` 형식으로 클라이언트 버전을 표시한다. [GameClient.java](FinalGame/src/main/java/client/session/GameClient.java)의 `APP_VERSION`을 배포할 변경 묶음에 맞춰 갱신한다. 작은 수정은 마지막 자리를 올리고, 주요 기능이나 콘텐츠 추가는 가운데 자리를 올리면서 마지막 자리를 0으로 되돌린다. 첫 정식 배포는 `1.0.0`으로 지정한다. 같은 버전의 빌드끼리는 런처 로그의 커밋으로 구별한다.
 
-### 발표용 ZIP
+### 정식 배포용 ZIP
 
 Windows에서 발표용 클라이언트 ZIP만 직접 만들 수 있다.
 
@@ -132,7 +132,12 @@ Windows에서 발표용 클라이언트 ZIP만 직접 만들 수 있다.
 .\FinalGame\package.ps1 -ClientOnly -Railway -Zip -AppVersion 1.0.0
 ```
 
-자동 생성 시 비공개 저장소의 **Settings → Secrets and variables → Actions → Variables**에 발표 서버의 `NETWORK_GAME_HOST`, `NETWORK_GAME_PORT`, `NETWORK_GAME_SERVER_FINGERPRINT`를 등록한다. 발표 커밋에 `v1.0.0` 형식의 태그를 푸시하면 `Presentation client package`가 검증된 `GameClient-Windows.zip`을 결과물로 만든다. 같은 태그를 Railway에 배포하고 Windows에서 압축 해제·실행·2인 접속을 확인한 뒤, ZIP을 배포 전용 공개 GitHub Release에 첨부한다. 발표용 ZIP은 동봉된 클라이언트와 런타임으로 바로 실행되며 게임 접속에는 발표 서버가 필요하다.
+저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `NETWORK_GAME_HOST`, `NETWORK_GAME_PORT`, `NETWORK_GAME_SERVER_FINGERPRINT`를 설정한다. 세 값은 공개 클라이언트에 들어가는 접속 정보다. 개인 키나 계정 비밀번호를 넣지 않는다.
+
+1. `GameClient.APP_VERSION`과 일치하는 `v1.0.0` 형식의 태그를 검증한 커밋에 푸시한다.
+2. `Presentation client package` 워크플로에서 `presentation-client` 결과물을 내려받아 그 안의 `GameClient-Windows.zip`을 꺼낸다. 로컬에서 만들 때는 위 명령으로 생성된 `GameClient.zip`을 쓴다.
+3. Windows에서 압축을 풀고 버전, 서버 연결과 두 클라이언트의 입장을 확인한다. 이 ZIP은 동봉된 게임으로 바로 실행되며 개발용 런처를 사용하지 않는다.
+4. ZIP 이름을 `The-Binding-of-Boogi-Windows-x64.zip`으로 맞춰 같은 태그의 정식 GitHub Release에 첨부하고 최신 릴리스로 지정한다. README의 고정 다운로드 주소는 이 파일명을 사용한다. 로그아웃 상태에서 링크를 열어 배포 파일과 SHA-256이 일치하는지 확인한다.
 
 ## 인증서와 프로토콜
 
