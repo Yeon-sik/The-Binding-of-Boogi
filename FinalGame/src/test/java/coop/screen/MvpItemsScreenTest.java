@@ -15,7 +15,7 @@ import javax.swing.JComponent;
 import javax.swing.KeyStroke;
 import javax.swing.SwingUtilities;
 
-/** 원본 UI, 실제 E 입력, 작은 창의 전체 인벤토리와 강화된 전투 표시를 검사한다. */
+/** 원본 UI, 실제 E 입력, 고정 3×3 인벤토리와 강화된 전투 표시를 검사한다. */
 public final class MvpItemsScreenTest {
     private MvpItemsScreenTest() { }
 
@@ -120,11 +120,10 @@ public final class MvpItemsScreenTest {
                     if (tooltip != null) { visible.add(tooltip); }
                 }
             }
-            for (var item : MvpItemCatalog.all()) {
-                if (player.items().contains(item.id)) {
-                    check(visible.contains("<html>" + item.name + "<br>" + item.description + "</html>"),
-                            "Every owned icon remains visible and describes the correct item at " + size[0] + "x" + size[1] + ": " + item.id);
-                }
+            check(visible.size() == 9, "The inventory stays a fixed three-by-three grid at " + size[0] + "x" + size[1]);
+            for (var item : MvpItemCatalog.all().stream().filter(item -> player.items().contains(item.id)).limit(9).toList()) {
+                check(visible.contains("<html>" + item.name + "<br>" + item.description + "</html>"),
+                        "Each of the nine visible slots describes the correct item at " + size[0] + "x" + size[1] + ": " + item.id);
             }
         }
         screen.leaveRoom();
