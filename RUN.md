@@ -129,14 +129,14 @@ Railway 접속용 실행 파일은 [Railway 클라이언트 설정](#railway-클
 Windows에서 발표용 클라이언트 ZIP만 직접 만들 수 있다.
 
 ```powershell
-.\FinalGame\package.ps1 -ClientOnly -Railway -Zip -AppVersion 1.0.0
+.\FinalGame\package.ps1 -ReleaseClient -Railway -Zip -AppVersion 1.0.1
 ```
 
 저장소의 **Settings → Secrets and variables → Actions → Variables**에서 `NETWORK_GAME_HOST`, `NETWORK_GAME_PORT`, `NETWORK_GAME_SERVER_FINGERPRINT`를 설정한다. 세 값은 공개 클라이언트에 들어가는 접속 정보다. 개인 키나 계정 비밀번호를 넣지 않는다.
 
 1. `GameClient.APP_VERSION`과 일치하는 `v1.0.0` 형식의 태그를 검증한 커밋에 푸시한다.
 2. `Presentation client package` 워크플로에서 `presentation-client` 결과물을 내려받아 그 안의 `GameClient-Windows.zip`을 꺼낸다. 로컬에서 만들 때는 위 명령으로 생성된 `GameClient.zip`을 쓴다.
-3. Windows에서 압축을 풀고 버전, 서버 연결과 두 클라이언트의 입장을 확인한다. 이 ZIP은 동봉된 게임으로 바로 실행되며 개발용 런처를 사용하지 않는다.
+3. Windows에서 압축을 풀고 버전, 서버 연결과 두 클라이언트의 입장을 확인한다. 이 ZIP은 GitHub 로그인 없이 동봉된 게임 JAR의 SHA-256을 확인한 뒤 게임을 실행한다. 압축 해제가 불완전하거나 파일이 손상되면 게임을 열지 않고 다시 받으라는 안내를 표시한다.
 4. ZIP 이름을 `The-Binding-of-Boogi-Windows-x64.zip`으로 맞춰 같은 태그의 정식 GitHub Release에 첨부하고 최신 릴리스로 지정한다. README의 고정 다운로드 주소는 이 파일명을 사용한다. 로그아웃 상태에서 링크를 열어 배포 파일과 SHA-256이 일치하는지 확인한다.
 
 ## 인증서와 프로토콜

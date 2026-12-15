@@ -29,7 +29,7 @@ jobs:
           if ($env:GITHUB_REF_NAME -notmatch '^v([0-9]+\.[0-9]+\.[0-9]+)$') {
             throw 'Use a presentation tag such as v1.0.0.'
           }
-          ./FinalGame/package.ps1 -ClientOnly -Railway -Zip -AppVersion $Matches[1]
+          ./FinalGame/package.ps1 -ReleaseClient -Railway -Zip -AppVersion $Matches[1]
       - name: Verify archive and stage upload
         shell: pwsh
         run: |
@@ -37,6 +37,13 @@ jobs:
           if (!$zip) { throw 'Missing presentation ZIP.' }
           python ./FinalGame/test/verify-package.py $zip.Directory.FullName
           if ($LASTEXITCODE -ne 0) { throw 'Presentation archive verification failed.' }
+          $app = Join-Path $zip.Directory.FullName 'GameClient/app'
+          $launcher = Join-Path $app 'release-launcher.jar'
+          $testClasses = New-Item -ItemType Directory -Path (Join-Path $zip.Directory.FullName 'test-classes')
+          javac --release 21 -cp $launcher -d $testClasses.FullName ./FinalGame/test/ReleaseClientVerification.java
+          if ($LASTEXITCODE -ne 0) { throw 'Release launcher test compilation failed.' }
+          java -cp ($launcher, $testClasses.FullName -join [IO.Path]::PathSeparator) ReleaseClientVerification $app
+          if ($LASTEXITCODE -ne 0) { throw 'Release launcher verification test failed.' }
           Copy-Item -LiteralPath $zip.FullName -Destination ./GameClient-Windows.zip
       - uses: actions/upload-artifact@v7
         with:

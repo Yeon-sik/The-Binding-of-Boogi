@@ -1,5 +1,4 @@
 import java.io.IOException;
-import java.io.OutputStream;
 import java.awt.EventQueue;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -11,9 +10,6 @@ import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.nio.file.StandardOpenOption;
-import java.security.DigestInputStream;
-import java.security.MessageDigest;
-import java.util.HexFormat;
 import java.util.List;
 import java.util.ArrayList;
 import java.util.Locale;
@@ -23,7 +19,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 import java.util.function.IntConsumer;
 import java.util.function.LongConsumer;
-import java.util.jar.JarFile;
 import java.util.zip.ZipException;
 import java.util.zip.ZipFile;
 
@@ -264,20 +259,7 @@ public final class DevClientLauncher {
         try (var input = Files.newInputStream(directory.resolve(MANIFEST))) { manifest.load(input); }
         if (!commit.equals(manifest.getProperty("commit"))) { throw new IOException("파일에 기록된 빌드 버전이 GitHub 버전과 다릅니다."); }
 
-        Path jar = directory.resolve(JAR);
-        try (var input = new DigestInputStream(Files.newInputStream(jar), MessageDigest.getInstance("SHA-256"))) {
-            // The manifest and JAR come from the authenticated workflow artifact.
-            input.transferTo(OutputStream.nullOutputStream());
-            if (!HexFormat.of().formatHex(input.getMessageDigest().digest()).equals(manifest.getProperty("sha256"))) {
-                throw new IOException("게임 파일의 SHA-256 값이 배포본과 다릅니다.");
-            }
-        } catch (java.security.NoSuchAlgorithmException failure) {
-            throw new IllegalStateException(failure);
-        }
-        try (JarFile archive = new JarFile(jar.toFile())) {
-            if (archive.getJarEntry("GameClient.class") == null) { throw new IOException("게임 파일에 GameClient 실행 클래스가 없습니다."); }
-        }
-        return jar;
+        return GameLaunch.verifyClientJar(directory.resolve(JAR), manifest.getProperty("sha256"));
     }
 
     // 업데이트 예외를 사용자에게 보여 줄 메시지로 바꾼다.
