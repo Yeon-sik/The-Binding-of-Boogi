@@ -1,5 +1,6 @@
-param([string]$JdkHome, [switch]$Items)
+param([string]$JdkHome, [switch]$Items, [switch]$GoldRooms)
 $ErrorActionPreference = 'Stop'
+if ($Items -and $GoldRooms) { throw 'Choose either -Items or -GoldRooms.' }
 $projectRoot = Split-Path $PSScriptRoot
 . (Join-Path $projectRoot 'build-common.ps1')
 $testJdk = Resolve-GameJdk -JdkHome $JdkHome
@@ -15,5 +16,6 @@ Invoke-GameCompile -JdkHome $testJdk -ProjectRoot $projectRoot -OutputPath $clas
 $serverClassPath = Get-GameServerClassPath -ProjectRoot $projectRoot -ClassesPath $classes
 $weeklyArgs = @('-Djava.awt.headless=true', '-cp', $serverClassPath, 'WeeklyGoalTest', $testBuild)
 if ($Items) { $weeklyArgs += '--items' }
+if ($GoldRooms) { $weeklyArgs += '--gold-rooms' }
 & (Join-Path $testJdk 'bin/java.exe') @weeklyArgs
 if ($LASTEXITCODE -ne 0) { throw 'Weekly goal test failed.' }

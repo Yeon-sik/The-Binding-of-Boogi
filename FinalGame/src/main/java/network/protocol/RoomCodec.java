@@ -478,9 +478,14 @@ final class RoomCodec {
         return snapshot(view, inventory, true);
     }
 
-    // 기본 던전 규칙의 스냅샷에 드롭이나 획득 아이템이 있는지 확인한다.
+    // 현재 규칙과 이전 기본 던전 체크포인트의 아이템 확장을 모두 읽는다.
+    private static boolean supportsDungeonItems(String rulesVersion) {
+        return rulesVersion.equals(MvpGameModule.RANDOM_PLAN.rulesVersion()) || rulesVersion.equals("mvp-random-rooms-gold-2");
+    }
+
+    // 기본 던전 규칙의 스냅샷에 드롭·황금방 보상이나 획득 아이템이 있는지 확인한다.
     static boolean hasDrops(VerifiedSnapshot view) {
-        return view.rulesVersion().equals(MvpGameModule.RANDOM_PLAN.rulesVersion())
+        return supportsDungeonItems(view.rulesVersion())
                 && (!view.game().itemOffers().isEmpty() || view.game().players().stream().anyMatch(p -> !p.items().isEmpty()));
     }
 
@@ -520,7 +525,7 @@ final class RoomCodec {
         if (f.length < 13 || f.length > 16) { throw badFormat(); }
         if (!f[0].equals("SNAPSHOT")) { throw badFormat(); }
         boolean runItems = f[4].equals(MvpGameModule.ITEM_PLAN.rulesVersion())
-                || f[4].equals(MvpGameModule.RANDOM_PLAN.rulesVersion()) && f.length == 16;
+                || supportsDungeonItems(f[4]) && f.length == 16;
         if (runItems != (f.length == 16)) { throw badFormat(); }
         List<GameSnapshot.Player> players = Arrays.stream(rows(f[10], 2)).map(row -> {
             String[] p = row.split(",", -1);

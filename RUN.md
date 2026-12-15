@@ -84,7 +84,7 @@ $env:NETWORK_GAME_SERVER_FINGERPRINT = '<서버의 64자리 지문>'
 .\FinalGame\run.ps1 -Mode client -ProtocolVersion 5 -ServerFingerprint '<서버의 64자리 지문>'
 ```
 
-서버 로그의 `PROTOCOL_VERSION`에 맞는 클라이언트로 접속한다. v7 규칙은 `mvp-gold-2`, v8 규칙은 `mvp-random-rooms-gold-2`이다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 또는 v8 `GameServer`를 직접 실행하려면 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 클래스패스에 추가한다. v7 서버와 GUI의 직접 실행 옵션은 각각 `-Dnetworkgame.protocolVersion=7`, `GameClient --v7`이다. v5에는 각각 `-Dnetworkgame.protocolVersion=5`, `GameClient --legacy`를 사용한다.
+서버 로그의 `PROTOCOL_VERSION`에 맞는 클라이언트로 접속한다. v7 규칙은 `mvp-gold-2`, v8 규칙은 `mvp-random-rooms-gold-3`이다. 서버 실행과 패키징 스크립트는 처음 사용할 때 SQLite JDBC를 내려받아 해시를 검증한다. Eclipse에서 v7 또는 v8 `GameServer`를 직접 실행하려면 `FinalGame/build/dependencies/sqlite-jdbc.jar`를 클래스패스에 추가한다. v7 서버와 GUI의 직접 실행 옵션은 각각 `-Dnetworkgame.protocolVersion=7`, `GameClient --v7`이다. v5에는 각각 `-Dnetworkgame.protocolVersion=5`, `GameClient --legacy`를 사용한다.
 
 ## Windows 배포본
 

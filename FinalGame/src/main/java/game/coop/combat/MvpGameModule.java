@@ -12,7 +12,7 @@ import java.util.Set;
 public final class MvpGameModule implements GameModule<MvpGameModule.State> {
     public static final MatchPlan PLAN = new MatchPlan("mvp-gold-2", List.of("stage-1", "stage-2"));
     public static final MatchPlan DUNGEON_PLAN = new MatchPlan("mvp-fixed-rooms-gold-2", List.of("stage-1", "stage-2"));
-    public static final MatchPlan RANDOM_PLAN = new MatchPlan("mvp-random-rooms-gold-2", List.of("stage-1", "stage-2"));
+    public static final MatchPlan RANDOM_PLAN = new MatchPlan("mvp-random-rooms-gold-3", List.of("stage-1", "stage-2"));
     public static final MatchPlan ITEM_PLAN = new MatchPlan("mvp-random-rooms-items-1", List.of("stage-1", "stage-2"));
 
     static final int HEAL_PRICE = 10;
@@ -663,7 +663,7 @@ public final class MvpGameModule implements GameModule<MvpGameModule.State> {
         if (state.dungeon.clearedRooms().contains(roomId)) { return; }
         MvpDungeonMap.Room room = MvpDungeonMap.room(state.rooms, roomId);
         if (!room.kind().combat()) {
-            if (itemsMode(state.mode)) { prepareItemOffers(state, room); }
+            if (room.kind() == DungeonLayout.Kind.GOLD || itemsMode(state.mode)) { prepareItemOffers(state, room); }
             clearDungeonRoom(state, events);
             return;
         }

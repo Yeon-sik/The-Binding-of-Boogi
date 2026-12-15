@@ -22,7 +22,7 @@ Docker 시작 스크립트는 `NETWORK_GAME_REQUIRE_PERSISTENT_IDENTITY=true`가
 
 ## 외부 주소와 내부 포트
 
-랜덤 던전을 배포할 때 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=8`을 지정하고 v8 클라이언트를 사용한다. 시작 로그의 `PROTOCOL_VERSION=8`, `RULES_VERSION=mvp-random-rooms-gold-2`, `ACCOUNT_DB=/data/accounts/accounts.db`를 확인한다. 기존 v7 운영은 `NETWORK_GAME_PROTOCOL_VERSION=7`과 `-ProtocolVersion 7` 클라이언트를 사용한다. 두 버전에서 같은 볼륨의 계정과 인증서를 사용한다.
+랜덤 던전을 배포할 때 서비스 Variables에 `NETWORK_GAME_PROTOCOL_VERSION=8`을 지정하고 v8 클라이언트를 사용한다. 시작 로그의 `PROTOCOL_VERSION=8`, `RULES_VERSION=mvp-random-rooms-gold-3`, `ACCOUNT_DB=/data/accounts/accounts.db`를 확인한다. 기존 v7 운영은 `NETWORK_GAME_PROTOCOL_VERSION=7`과 `-ProtocolVersion 7` 클라이언트를 사용한다. 두 버전에서 같은 볼륨의 계정과 인증서를 사용한다.
 
 아래는 v8 서버의 연결 흐름이다.
 

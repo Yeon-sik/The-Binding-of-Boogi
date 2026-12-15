@@ -26,7 +26,7 @@ return StepResult.accepted(nextState, events, List.of(
 
 서버는 `ACHIEVEMENTS` 조회를 지원하는 클라이언트에게 개인 경기 잔액의 변경을 `MATCH_GOLD`로 보낸다. 기존 스냅샷과 계정 DB를 계속 읽는다. 새 계정 DB에는 골드 잔액 열이 없으며, 기존 DB의 잔액 열은 과거 기록으로 보존한다. [코스튬 상점](COSTUME_EXPANSION.md)에서 상의 색은 무료로 바꾸고 왕관은 업적으로 해금한다.
 
-골드 객체 형식은 v7과 v8에서 같다. 기본 규칙은 v7에서 `mvp-gold-2`, v8에서 `mvp-random-rooms-gold-2`이다. DB는 v6 이후의 스냅샷을 읽으므로 버전을 올릴 때 같은 계정·정산 데이터와 인증서를 사용한다. [전송 계약](CONTRACT.md)
+골드 객체 형식은 v7과 v8에서 같다. 기본 규칙은 v7에서 `mvp-gold-2`, v8에서 `mvp-random-rooms-gold-3`이다. DB는 v6 이후의 스냅샷을 읽으므로 버전을 올릴 때 같은 계정·정산 데이터와 인증서를 사용한다. [전송 계약](CONTRACT.md)
 
 ## 저장과 정산
 

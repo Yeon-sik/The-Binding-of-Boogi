@@ -56,7 +56,7 @@ final class RoomMatchReplica {
     private DungeonLayout verifyDungeon(VerifiedSnapshot snapshot) {
         GameSnapshot game = snapshot.game();
         boolean random = switch (snapshot.rulesVersion()) {
-            case "mvp-random-rooms-2", "mvp-random-rooms-3", "mvp-random-rooms-4" -> true;
+            case "mvp-random-rooms-2", "mvp-random-rooms-3", "mvp-random-rooms-4", "mvp-random-rooms-gold-2" -> true;
             default -> snapshot.rulesVersion().equals(MvpGameModule.RANDOM_PLAN.rulesVersion())
                     || snapshot.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion());
         };
