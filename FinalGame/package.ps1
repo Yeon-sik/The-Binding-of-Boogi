@@ -11,13 +11,16 @@ param(
     [string]$AppVersion = '2.3.0',
     [switch]$ClientOnly,
     [switch]$DevClient,
+    [switch]$ReleaseClient,
     [switch]$Zip,
     [switch]$Railway
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'build-common.ps1')
 if ($DevClient -and $ProtocolVersion -ne '8') { throw 'The development update channel uses the default v8 client.' }
-$applications = if ($ClientOnly -or $DevClient) { @('GameClient') } else { @('GameServer', 'GameClient') }
+if ($DevClient -and $ReleaseClient) { throw 'Choose one launcher mode.' }
+$hasLauncher = $DevClient -or $ReleaseClient
+$applications = if ($ClientOnly -or $hasLauncher) { @('GameClient') } else { @('GameServer', 'GameClient') }
 $clientSettings = @{}
 foreach ($option in @('ServerHost', 'Port', 'ServerFingerprint')) {
     if ($PSBoundParameters.ContainsKey($option)) { $clientSettings[$option] = $PSBoundParameters[$option] }
@@ -55,15 +58,22 @@ $distributionPath = Join-Path (Join-Path $PSScriptRoot 'dist') $releaseName # �
 Invoke-GameCompile -JdkHome $packagingJdk -ProjectRoot $PSScriptRoot -OutputPath $classesPath
 New-Item -ItemType Directory -Path $clientInput, $distributionPath, $javaTempPath -ErrorAction Stop | Out-Null
 $clientJar = Join-Path $clientInput 'network-game.jar'
-if ($DevClient) {
+if ($hasLauncher) {
     $bundled = Join-Path $clientInput 'client-base'
     $launcherClasses = Join-Path $buildPath 'launcher-classes'
     New-Item -ItemType Directory -Path $bundled, $launcherClasses | Out-Null
     $clientJar = Join-Path $bundled 'network-game.jar'
     Invoke-GameLauncherCompile -JdkHome $packagingJdk -ProjectRoot $PSScriptRoot -ClientClassPath $classesPath -OutputPath $launcherClasses
-    New-GameJar -JdkHome $packagingJdk -ClassesPath $launcherClasses -JarPath (Join-Path $clientInput 'dev-launcher.jar')
 }
 New-GameClientJar -JdkHome $packagingJdk -ClassesPath $classesPath -JarPath $clientJar -StagingPath (Join-Path $buildPath 'client-classes')
+$clientJarHash = (Get-FileHash -LiteralPath $clientJar -Algorithm SHA256).Hash
+if ($hasLauncher) {
+    $launcherJar = if ($ReleaseClient) { 'release-launcher.jar' } else { 'dev-launcher.jar' }
+    if ($ReleaseClient) {
+        Set-Content -LiteralPath (Join-Path $launcherClasses 'release-client.sha256') -Value $clientJarHash.ToLowerInvariant() -Encoding ascii -NoNewline
+    }
+    New-GameJar -JdkHome $packagingJdk -ClassesPath $launcherClasses -JarPath (Join-Path $clientInput $launcherJar)
+}
 $serverInput = Join-Path $buildPath 'server-input'
 $serverJar = Join-Path $serverInput 'network-game.jar'
 if ($applications -contains 'GameServer') {
@@ -76,9 +86,9 @@ foreach ($application in $applications) {
     $applicationInput = if ($application -eq 'GameServer') { $serverInput } else { $clientInput }
     $mainClass = $application
     $mainJar = 'network-game.jar'
-    if ($DevClient) {
-        $mainClass = 'DevClientLauncher'
-        $mainJar = 'dev-launcher.jar'
+    if ($hasLauncher) {
+        $mainClass = if ($ReleaseClient) { 'ReleaseClientLauncher' } else { 'DevClientLauncher' }
+        $mainJar = $launcherJar
     }
     $packageArgs = @(
         "-J-Djava.io.tmpdir=$javaTempPath",
@@ -104,7 +114,7 @@ foreach ($application in $applications) {
     & (Join-Path $packagingJdk 'bin/jpackage.exe') @packageArgs
     if ($LASTEXITCODE -ne 0) { throw "$application packaging failed. Partial output remains at $distributionPath" }
     $imagePath = Join-Path $distributionPath $application # 생성된 프로그램 전체 폴더다.
-    $expectedJar = if ($DevClient) { 'app/client-base/network-game.jar' } else { 'app/network-game.jar' }
+    $expectedJar = if ($hasLauncher) { 'app/client-base/network-game.jar' } else { 'app/network-game.jar' }
     foreach ($expected in @("$application.exe", "app/$mainJar", $expectedJar, 'runtime/bin/java.exe', 'runtime/bin/javaw.exe', 'runtime/bin/keytool.exe', 'runtime/legal/java.base/LICENSE')) {
         if (!(Test-Path -LiteralPath (Join-Path $imagePath $expected) -PathType Leaf)) {
             throw "Missing packaged file: $application/$expected"
@@ -118,7 +128,7 @@ foreach ($application in $applications) {
     if ($LASTEXITCODE -ne 0) { throw "$application bundled Java cannot start." }
     & (Join-Path $imagePath 'runtime/bin/keytool.exe') -help 2>&1 | Out-Null
     if ($LASTEXITCODE -ne 0) { throw "$application bundled keytool cannot start." }
-    if ($ClientOnly -and !$DevClient -and $Railway -and $ProtocolVersion -eq '8') {
+    if (($ClientOnly -or $ReleaseClient) -and !$DevClient -and $Railway -and $ProtocolVersion -eq '8') {
         $instructions = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'PLAY.txt') -Raw -Encoding UTF8
         [IO.File]::WriteAllText((Join-Path $imagePath '게임 안내.txt'), $instructions, [Text.UTF8Encoding]::new($true))
     } else {
@@ -147,8 +157,9 @@ $metadata = [ordered]@{
     runtimeRelease = $runtimeRelease.Trim()
     packagingJdkRelease = (Get-Content -LiteralPath (Join-Path $packagingJdk 'release') -Raw).Trim()
     jarSha256 = if ($applications -contains 'GameServer') { (Get-FileHash -LiteralPath $serverJar -Algorithm SHA256).Hash } else { $null }
-    clientJarSha256 = (Get-FileHash -LiteralPath $clientJar -Algorithm SHA256).Hash
-    launcherJarSha256 = if ($DevClient) { (Get-FileHash -LiteralPath (Join-Path $clientInput 'dev-launcher.jar') -Algorithm SHA256).Hash } else { $null }
+    clientJarSha256 = $clientJarHash
+    launcherJar = if ($hasLauncher) { $launcherJar } else { $null }
+    launcherJarSha256 = if ($hasLauncher) { (Get-FileHash -LiteralPath (Join-Path $clientInput $launcherJar) -Algorithm SHA256).Hash } else { $null }
     sqliteJdbcSha256 = if ($sqliteDriver) { (Get-FileHash -LiteralPath $sqliteDriver -Algorithm SHA256).Hash } else { $null }
     sources = @(Get-GameJavaSources -ProjectRoot $PSScriptRoot | Sort-Object Name | ForEach-Object {
         [ordered]@{ name = $_.Name; sha256 = (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash }

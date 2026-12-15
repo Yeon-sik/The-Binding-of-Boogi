@@ -6,7 +6,9 @@ import java.awt.Graphics;
 import java.awt.GraphicsEnvironment;
 import java.awt.Rectangle;
 import java.io.IOException;
+import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import javax.swing.JFrame;
@@ -27,7 +29,8 @@ final class LauncherScreen extends JPanel {
     private static final Font FONT = loadFont();
     private final JLabel status = new JLabel("", SwingConstants.CENTER);
     private final JTextArea error = new JTextArea();
-    private final JLabel[] labels = new JLabel[DevClientLauncher.Step.values().length];
+    private final ArrayList<DevClientLauncher.Step> steps;
+    private final JLabel[] labels;
     private final EnumMap<DevClientLauncher.Step, DevClientLauncher.TaskState> states =
             new EnumMap<>(DevClientLauncher.Step.class);
     private final Timer animation = new Timer(65, event -> repaint());
@@ -36,15 +39,20 @@ final class LauncherScreen extends JPanel {
     private int downloadPercent = -1;
 
     // 런처 진행 상태를 표시할 라벨과 애니메이션을 준비한다.
-    LauncherScreen() {
+    LauncherScreen() { this(DevClientLauncher.Step.values()); }
+
+    LauncherScreen(DevClientLauncher.Step... visibleSteps) {
         super(null);
+        steps = new ArrayList<>(List.of(visibleSteps));
+        labels = new JLabel[steps.size()];
         setPreferredSize(new Dimension(1120, 672));
         setBackground(Color.BLACK);
         status.setForeground(Color.WHITE);
         add(status);
-        for (var step : DevClientLauncher.Step.values()) {
+        for (int i = 0; i < steps.size(); i++) {
+            var step = steps.get(i);
             var label = new JLabel(step.label, SwingConstants.CENTER);
-            labels[step.ordinal()] = label;
+            labels[i] = label;
             states.put(step, DevClientLauncher.TaskState.PENDING);
             label.setForeground(MUTED);
             add(label);
@@ -57,7 +65,7 @@ final class LauncherScreen extends JPanel {
         error.setWrapStyleWord(true);
         error.getAccessibleContext().setAccessibleName("오류 현상");
         add(error);
-        showStep(new DevClientLauncher.Update(DevClientLauncher.Step.CHECK, DevClientLauncher.TaskState.ACTIVE, null));
+        showStep(new DevClientLauncher.Update(steps.getFirst(), DevClientLauncher.TaskState.ACTIVE, null));
     }
 
     // 런처 창을 열고 프레임을 반환한다.
@@ -90,7 +98,7 @@ final class LauncherScreen extends JPanel {
         var step = update.step();
         var state = update.state();
         states.put(step, state);
-        JLabel label = labels[step.ordinal()];
+        JLabel label = labels[steps.indexOf(step)];
         String percent = update.downloadPercent() < 0 ? "" : " (" + update.downloadPercent() + " %)";
         if (step == DevClientLauncher.Step.DOWNLOAD) {
             downloadPercent = update.downloadPercent();
@@ -158,8 +166,9 @@ final class LauncherScreen extends JPanel {
         super.paintComponent(g);
         int gap = Math.max(2, Math.round(3 * scale())), height = Math.max(4, Math.round(6 * scale()));
         int y = getHeight() / 2 - height / 2;
-        for (var step : DevClientLauncher.Step.values()) {
-            JLabel label = labels[step.ordinal()];
+        for (int i = 0; i < steps.size(); i++) {
+            var step = steps.get(i);
+            JLabel label = labels[i];
             int x = label.getX() + gap / 2, width = label.getWidth() - gap;
             if (width < 4) { continue; }
             g.setColor(label.getForeground());

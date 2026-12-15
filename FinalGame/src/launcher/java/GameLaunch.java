@@ -6,16 +6,22 @@ import java.awt.event.AWTEventListener;
 import java.awt.event.WindowEvent;
 import java.io.File;
 import java.io.IOException;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.DigestInputStream;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
+import java.util.jar.JarFile;
 import javax.swing.JFrame;
 
 /** 런처가 선택한 JAR을 별도 JVM에서 열고 첫 게임 창이 보일 때 준비 화면을 넘긴다. */
@@ -23,6 +29,23 @@ public final class GameLaunch {
     private static final String WINDOW_READY = "NETWORK_GAME_WINDOW_READY";
 
     private GameLaunch() {}
+
+    static Path verifyClientJar(Path jar, String expectedHash) throws IOException {
+        try (var input = new DigestInputStream(Files.newInputStream(jar), MessageDigest.getInstance("SHA-256"))) {
+            input.transferTo(OutputStream.nullOutputStream());
+            if (!HexFormat.of().formatHex(input.getMessageDigest().digest()).equals(expectedHash)) {
+                throw new IOException("게임 파일의 SHA-256 값이 배포본과 다릅니다.");
+            }
+        } catch (NoSuchAlgorithmException failure) {
+            throw new IllegalStateException(failure);
+        }
+        try (var archive = new JarFile(jar.toFile())) {
+            if (archive.getJarEntry("GameClient.class") == null) {
+                throw new IOException("게임 파일에 GameClient 실행 클래스가 없습니다.");
+            }
+        }
+        return jar;
+    }
 
     // 런처에서 클라이언트를 별도 Java 프로세스로 실행한다.
     static void start(Path launcher, Path client, String[] args, Rectangle bounds)

@@ -37,16 +37,26 @@ def main():
                     assert hashlib.file_digest(stream, "sha256").hexdigest() == digest(expected_files[path]), path
         game_hash = metadata.get("clientJarSha256") if name == "GameClient" else None
         expected_jars = {"network-game.jar": (game_hash or metadata["jarSha256"]).upper()}
+        launcher = None
         if name == "GameClient" and metadata.get("launcherJarSha256"):
+            launcher = metadata.get("launcherJar", "dev-launcher.jar")
+        if launcher:
             expected_jars = {"client-base/network-game.jar": metadata["clientJarSha256"].upper(),
-                             "dev-launcher.jar": metadata["launcherJarSha256"].upper()}
+                             launcher: metadata["launcherJarSha256"].upper()}
         if name == "GameServer" and metadata.get("sqliteJdbcSha256"):
             expected_jars["sqlite-jdbc.jar"] = metadata["sqliteJdbcSha256"].upper()
         app = distribution / name / "app"
         jars = {path.relative_to(app).as_posix(): digest(path).upper() for path in app.rglob("*.jar")}
         assert jars == expected_jars, "Packaged JAR files differ from build metadata"
+        if launcher == "release-launcher.jar":
+            config = (app / "GameClient.cfg").read_text(encoding="utf-8")
+            assert "app.mainclass=ReleaseClientLauncher" in config.splitlines()
+            with zipfile.ZipFile(app / launcher) as launcher_jar:
+                assert "ReleaseClientLauncher.class" in launcher_jar.namelist()
+                expected_hash = launcher_jar.read("release-client.sha256").decode("ascii").strip()
+                assert expected_hash == game_hash.lower(), "Embedded verification hash differs from packaged game"
         if name == "GameClient" and metadata.get("clientJarSha256"):
-            client_name = "client-base/network-game.jar" if metadata.get("launcherJarSha256") else "network-game.jar"
+            client_name = "client-base/network-game.jar" if launcher else "network-game.jar"
             with zipfile.ZipFile(app / client_name) as client_jar:
                 classes = set(client_jar.namelist())
                 assert "GameClient.class" in classes
