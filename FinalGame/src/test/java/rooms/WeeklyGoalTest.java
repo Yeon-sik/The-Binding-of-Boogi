@@ -21,6 +21,7 @@ public final class WeeklyGoalTest {
     private record Endpoint(int port, String fingerprint) { }
 
     public static void main(String[] args) throws Exception {
+        if (args.length > 1 && args[1].equals("--gold-rooms")) { defaultGoldenRooms(Path.of(args[0]).toAbsolutePath()); return; }
         if (args.length > 1 && args[1].equals("--items")) { itemMain(Path.of(args[0]).toAbsolutePath()); return; }
         codecAndLedger();
         dungeonCodecAndLedger();
@@ -31,6 +32,7 @@ public final class WeeklyGoalTest {
         check(Client.towardDoor(MvpRoomTemplate.TWO_PILLARS, blocked, MvpDungeonMap.Direction.LEFT)
                 .equals(new GameInput.Move(-1,0)), "test player routes around the lower pillar before aligning with the left door");
         randomLayoutLedger("mvp-random-rooms-4");
+        randomLayoutLedger("mvp-random-rooms-gold-2");
         randomLayoutLedger(MvpGameModule.RANDOM_PLAN.rulesVersion());
         System.out.println("[PASS] room codec, canonical hash, gap, tamper and dungeon checkpoint checks");
         Path work = Path.of(args[0]).toAbsolutePath();
@@ -67,6 +69,53 @@ public final class WeeklyGoalTest {
         }
         System.out.println("[PASS] SQLite account ID, achievements and TLS fingerprint survive a fresh server process");
         System.out.println("ALL WEEKLY GOAL TESTS PASSED (random rooms, pinned TLS, SQLite settlement, headless clients)");
+    }
+
+    private static void defaultGoldenRooms(Path work) throws Exception {
+        Files.createDirectories(work);
+        randomLayoutLedger("mvp-random-rooms-gold-2");
+        randomLayoutLedger(MvpGameModule.RANDOM_PLAN.rulesVersion());
+        Path log = work.resolve("golden-room-server.log");
+        Process server = startServer(work, log);
+        try {
+            var endpoint = awaitStartup(server, log);
+            try (Client one = new Client(endpoint); Client two = new Client(endpoint)) {
+                for (String command : List.of("SIGNUP", "LOGIN")) {
+                    one.credentials(command, "gold_one", "OK"); two.credentials(command, "gold_two", "OK");
+                }
+                // 실제 클라이언트처럼 도감을 조회해야 서버가 v8 아이템 스냅샷을 보낸다.
+                one.request("CODEX_V2", "", "OK"); two.request("CODEX_V2", "", "OK");
+                one.join("R1"); two.join("R1");
+                one.request("SET_READY", "|R1|1", "OK"); two.request("SET_READY", "|R1|1", "OK");
+                one.await(() -> one.hasPhase(GameSnapshot.Phase.RUNNING, 1));
+                two.await(() -> two.hasPhase(GameSnapshot.Phase.RUNNING, 1));
+                itemWalk(one, two, "GOLD");
+                var choices = one.view.game().itemOffers();
+                check(choices.size() == 6 && choices.equals(two.view.game().itemOffers()),
+                        "Both default v8 clients see all six golden-room choices");
+                Files.writeString(work.resolve("golden-room.frame"), RoomCodec.snapshot(one.view));
+                String parent = MvpDungeonView.from(one.view.game()).doors().getFirst().targetRoomId();
+                for (Client actor : List.of(one, two)) {
+                    Client partner = actor == one ? two : one;
+                    var choice = actor.view.game().itemOffers().stream().filter(o -> o.availableTo(actor.player)).findFirst().orElseThrow();
+                    check(actor.self(actor.view.game()).hp() > 0 && choice.price() == 0, "A living player can choose a free personal reward");
+                    itemMove(actor, partner, choice.x(), choice.y());
+                    actor.inputFrom(actor.view, new GameInput.Interact());
+                    actor.inputFrom(actor.view, new GameInput.Interact());
+                    actor.await(() -> actor.self(actor.view.game()).items().contains(choice.itemId()));
+                    itemSync(actor, partner);
+                    check(actor.view.game().itemOffers().stream().noneMatch(o -> actor.player.equals(o.ownerPlayerId())),
+                            "Duplicate E removes only the actor's remaining choices");
+                    var remaining = one.view.game().itemOffers();
+                    itemWalk(one, two, parent); itemWalk(one, two, "GOLD");
+                    check(one.view.game().itemOffers().equals(remaining), "Revisiting does not respawn claimed v8 rewards");
+                }
+                check(one.view.game().itemOffers().isEmpty() && two.view.game().itemOffers().isEmpty(),
+                        "Both clients agree after each player chooses one reward");
+                System.out.println("[PASS] default v8 golden-room TLS: six offers, personal E selection, duplicate input and persistent claims");
+            }
+            quitServer(server);
+        } finally { server.destroyForcibly().waitFor(); }
     }
 
     private static Process startServer(Path work, Path logFile) throws IOException {
@@ -168,6 +217,12 @@ public final class WeeklyGoalTest {
         var snapshot = ledger.checkpoint(game);
         String frame = RoomCodec.snapshot(snapshot);
         check(RoomCodec.snapshot(frame).equals(snapshot), "Item inventory, shield, gold and offers round-trip together");
+        for (String rules : List.of("mvp-random-rooms-gold-2", MvpGameModule.RANDOM_PLAN.rulesVersion())) {
+            var dungeonItems = new VerifiedSnapshot(snapshot.schemaVersion(), snapshot.roomId(), snapshot.matchId(),
+                    rules, snapshot.sequence(), snapshot.headHash(), snapshot.game());
+            check(RoomCodec.snapshot(RoomCodec.snapshot(dungeonItems)).equals(dungeonItems),
+                    "Both previous and current default rules retain item ownership and offers in checkpoints");
+        }
         rejects(() -> RoomCodec.snapshot(frame.replace("~red-pen~", "~red-pen~red-pen~")), "duplicate owned item");
         rejects(() -> RoomCodec.snapshot(frame.replace("~red-pen~", "~missing-item~")), "unknown item");
         rejects(() -> RoomCodec.snapshot(frame.replace(",20,P1", ",-1,P1")), "negative offer price");
@@ -476,6 +531,19 @@ public final class WeeklyGoalTest {
             walkTo(active, partner, isolated, "SHOP");
             walkTo(active, partner, isolated, "GOLD");
             check(active.view.game().dungeon().clearedRooms().containsAll(Set.of("SHOP", "GOLD")), "both special rooms are reachable and safe");
+            var choices = active.view.game().itemOffers();
+            check(choices.size() == 6 && choices.stream().allMatch(o -> o.price() == 0),
+                    "The default v8 golden room sends six free personal rewards over TLS");
+            for (Client actor : List.of(active, partner)) {
+                check(choices.stream().filter(o -> actor.player.equals(o.ownerPlayerId())).count() == 3,
+                        "Each v8 participant has three personal candidates");
+            }
+            syncParty(active, partner, isolated);
+            check(partner.view.game().itemOffers().equals(choices), "Both default clients receive the same golden-room offers");
+            String goldenParent = MvpDungeonView.from(active.view.game()).doors().getFirst().targetRoomId();
+            walkTo(active, partner, isolated, goldenParent);
+            walkTo(active, partner, isolated, "GOLD");
+            check(active.view.game().itemOffers().equals(choices), "Default golden-room offers persist through revisits over TLS");
         }
         walkTo(active, partner, isolated, "BOSS");
         active.inputFrom(active.view, new GameInput.Move(0, 0));

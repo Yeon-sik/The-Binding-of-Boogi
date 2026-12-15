@@ -24,6 +24,7 @@ public final class MvpItemsScreenTest {
         SwingUtilities.invokeAndWait(() -> {
             try {
                 nativeArt();
+                defaultGoldenRoom(output);
                 choiceAndInventory(output);
                 fieldDrop(output);
                 movementAndCadence();
@@ -86,6 +87,39 @@ public final class MvpItemsScreenTest {
         check(java.util.stream.IntStream.range(70,90).anyMatch(y ->
                 shown.getRGB(560,y) == 0xffffda84 && expired.getRGB(560,y) != 0xffffda84), "notice expires");
         screen.leaveRoom();
+    }
+
+    private static void defaultGoldenRoom(Path output) throws Exception {
+        var rig = MvpGoldenRoomTest.started(MvpGoldenRoomTest.safeSeed());
+        MvpGoldenRoomTest.enter(rig, "GOLD");
+        var clock = new AtomicLong();
+        var screen = new MvpGameScreen(clock::get, false);
+        screen.enterRoom("P1", input -> { rig.driver().submit("P1", input); return true; });
+        screen.showLobby(new LobbySnapshot("R1", LobbySnapshot.Phase.PLAYING,
+                List.of(new LobbySnapshot.Member("P1", true), new LobbySnapshot.Member("P2", true))));
+        publishDefault(screen, MvpItemsTest.game(rig));
+        check(((javax.swing.JLabel) find(screen.component(), "controls")).getText().contains("내 보상 1개 선택"),
+                "The default dungeon shows the golden-room E hint");
+        save(screen, output.resolve("default-gold-room.png"), 1120, 630);
+        var choice = MvpItemsTest.game(rig).itemOffers().stream().filter(o -> "P1".equals(o.ownerPlayerId())).findFirst().orElseThrow();
+        MvpItemsTest.moveTo(rig, "P1", choice.x(), choice.y());
+        clock.addAndGet(50_000_000L); publishDefault(screen, MvpItemsTest.game(rig));
+        key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, true);
+        rig.driver().step(); clock.addAndGet(50_000_000L); publishDefault(screen, MvpItemsTest.game(rig));
+        check(MvpItemsTest.player(rig, "P1").items().contains(choice.itemId())
+                && MvpItemsTest.game(rig).itemOffers().size() == 3, "Default-screen E claims exactly one personal reward");
+        save(screen, output.resolve("default-gold-chosen.png"), 1120, 630);
+        MvpItemsTest.pick(rig, "P2", MvpItemsTest.game(rig).itemOffers().getFirst());
+        clock.addAndGet(50_000_000L); publishDefault(screen, MvpItemsTest.game(rig));
+        key(screen, KeyEvent.VK_E, false); key(screen, KeyEvent.VK_E, true);
+        check(((javax.swing.JLabel) find(screen.component(), "inputLabel")).getText().contains("이미 선택"),
+                "An empty default golden room explains that the reward was already claimed");
+        screen.leaveRoom();
+    }
+
+    private static void publishDefault(MvpGameScreen screen, GameSnapshot game) {
+        screen.showGame(new VerifiedSnapshot(1, "R1", "1".repeat(32), MvpGameModule.RANDOM_PLAN.rulesVersion(),
+                1, "0".repeat(64), game));
     }
 
     private static void choiceAndInventory(Path output) throws Exception {

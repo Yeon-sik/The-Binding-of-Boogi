@@ -626,6 +626,9 @@ public final class MvpGameScreen implements GameScreen {
     // 현재 던전 방이 상점인지 확인한다.
     private boolean inShop() { return dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.SHOP; }
 
+    // 기본 던전과 아이템 모드에서 같은 황금방 상호작용을 사용한다.
+    private boolean inGoldRoom() { return dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.GOLD; }
+
     // 최신 게임 상태에서 내 플레이어를 찾는다.
     private GameSnapshot.Player localPlayer() {
         return latest == null ? null : latest.game().players().stream().filter(p -> p.playerId().equals(self)).findFirst().orElse(null);
@@ -645,9 +648,10 @@ public final class MvpGameScreen implements GameScreen {
         var player = localPlayer();
         boolean inventory = player != null && player.potions() >= 0;
         if (inventory) { hints += "    Q  포션 사용"; }
-        if (latest != null && latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
-            if (inShop()) { hints += "    E  가까운 상품 구매"; }
-            else if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.GOLD) { hints += "    E  내 보상 1개 선택"; }
+        if (inGoldRoom()) {
+            hints += "    E  내 보상 1개 선택";
+        } else if (inShop() && latest != null && latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion())) {
+            hints += "    E  가까운 상품 구매";
         } else if (inShop()) {
             hints += inventory ? "    E  포션 구매" : "    E  체력 +" + MvpGameModule.SHOP_HEAL + " (" + MvpGameModule.HEAL_PRICE + " G)";
         }
@@ -855,7 +859,7 @@ public final class MvpGameScreen implements GameScreen {
                 send(new GameInput.Interact());
                 return;
             }
-            if (latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion()) || !latest.game().itemOffers().isEmpty()) {
+            if (inGoldRoom() || latest.rulesVersion().equals(MvpGameModule.ITEM_PLAN.rulesVersion()) || !latest.game().itemOffers().isEmpty()) {
                 hint = interactionHint(player);
                 if (hint == null) { send(new GameInput.Interact()); return; }
             } else {
@@ -889,7 +893,7 @@ public final class MvpGameScreen implements GameScreen {
                 MvpRoomGrid.sizeOf(latest.game()).centerY() - player.y() - 14) <= 72) {
             return player.gold() >= MvpGameModule.HEAL_PRICE ? null : "골드 부족 · " + MvpGameModule.HEAL_PRICE + " G 필요";
         }
-        if (dungeon != null && dungeon.currentRoom().kind() == DungeonLayout.Kind.GOLD && offers.isEmpty()) {
+        if (inGoldRoom() && offers.isEmpty()) {
             return "이 방의 보상은 이미 선택했습니다";
         }
         return "아이템에 가까이 가세요";
