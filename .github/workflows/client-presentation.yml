@@ -50,4 +50,5 @@ jobs:
           name: presentation-client
           path: GameClient-Windows.zip
           if-no-files-found: error
-          retention-days: 14
+          retention-days: 1
+
